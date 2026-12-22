@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<goods-types>
+  <goods-type is-farmed="true" production-weight="2.0" id="model.goods.salt">
+    <market initial-price="3" initial-amount="3000" price-difference="1" />
+  </goods-type>
+</goods-types>

@@ -26,7 +26,6 @@ import javax.swing.plaf.ComponentUI;
 import javax.swing.plaf.basic.BasicTextAreaUI;
 
 import net.sf.freecol.client.gui.ImageLibrary;
-import net.sf.freecol.common.util.ImageUtils;
 
 
 /**
@@ -56,7 +55,7 @@ public class FreeColTextAreaUI extends BasicTextAreaUI {
     public void paintBackground(java.awt.Graphics g) {
         JComponent c = getComponent();
         if (c.isOpaque()) {
-            ImageUtils.drawTiledImage(ImageLibrary.getTextAreaBackground(),
+            LAFUtilities.drawTiledImage(ImageLibrary.getTextAreaBackground(),
                                       g, c, null);
         }
     }

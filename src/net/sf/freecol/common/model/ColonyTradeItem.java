@@ -110,6 +110,14 @@ public class ColonyTradeItem extends TradeItem {
      * {@inheritDoc}
      */
     @Override
+    public boolean isPhysical() {
+        return true;
+    }
+
+    /**
+     * {@inheritDoc}
+     */
+    @Override
     public StringTemplate getLabel() {
         return StringTemplate.template(Messages.descriptionKey("model.tradeItem.colony"))
             .addName("%colony%", colonyName);

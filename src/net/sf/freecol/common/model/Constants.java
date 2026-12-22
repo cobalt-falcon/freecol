@@ -134,7 +134,8 @@ public interface Constants {
     public static enum ScoutIndianSettlementAction {
         SCOUT_SETTLEMENT_SPEAK,
         SCOUT_SETTLEMENT_TRIBUTE,
-        SCOUT_SETTLEMENT_ATTACK
+        SCOUT_SETTLEMENT_ATTACK,
+        SCOUT_SETTLEMENT_HIRE   // Hire natives for pay (2026-12-13)
     }
 
     /** Price used to denote claiming land by stealing it. */

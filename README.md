@@ -1,5 +1,33 @@
 # FreeCol - Colonization Strategy Game
 
+## About this fork: 1.3 alpha
+
+This branch is an unofficial development version, based on the official
+FreeCol 1.2.0. It is not a release of the FreeCol team. The main changes:
+
+* **Artwork:** new terrain, forests, rivers, settlements, buildings, goods and
+  units, with settlement styles per culture.
+* **Interface:** a step-by-step new game wizard, restyled panels, a Manage menu,
+  a forces report and smoother image scaling.
+* **Heraldry:** flags and coats of arms are drawn from shared definitions, with
+  an editor in the game and a standalone one.
+* **Map generator:** land form, erosion, rivers, temperature and climate now
+  work together as one chain.
+* **Forts and land:** pioneers can build small and large forts and claim land
+  with an explicit order.
+* **Natives:** settlements in three sizes that grow, shrink and spread, nomadic
+  nations, warriors for hire and requests for help.
+* **Mother countries and colonial states:** permanent European homelands, and
+  several colonial states per culture, including splitting a colony.
+* **Diplomacy:** negotiation at a distance, lasting alliances, paid wars, trade
+  agreements and the exchange of maps.
+* **Computer players:** a personality per nation and changing strategies, with
+  better colony growth, naval warfare and invasions overseas.
+* **Mods and rules:** a mod selection screen, rules split into one file per
+  type, and mods for Africa, North America, Brandenburg, pirates and stone.
+
+The rest of this file is the README of the official project.
+
 <!-- [![Coverity Scan Build Status](https://img.shields.io/coverity/scan/13524.svg)](https://scan.coverity.com/projects/freecol-freecol) -->
 [![Weekly Downloads](https://img.shields.io/sourceforge/dw/freecol.svg)](https://sourceforge.net/projects/freecol/)
 [![Total Downloads](https://img.shields.io/sourceforge/dt/freecol.svg)](https://sourceforge.net/projects/freecol/)

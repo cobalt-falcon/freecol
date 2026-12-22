@@ -48,6 +48,9 @@ import net.sf.freecol.common.debug.FreeColDebugger;
 import net.sf.freecol.common.i18n.Messages;
 import net.sf.freecol.common.io.FreeColDataFile;
 import net.sf.freecol.common.io.FreeColDirectories;
+import net.sf.freecol.common.io.FreeColModFile;
+import net.sf.freecol.common.io.FreeColRules;
+import net.sf.freecol.common.io.ModManifest;
 import net.sf.freecol.common.io.FreeColSavegameFile;
 import net.sf.freecol.common.io.FreeColTcFile;
 import net.sf.freecol.common.model.Game;
@@ -128,11 +131,19 @@ public final class FreeColClient {
      */
     private boolean loggedIn = false;
 
+    /** A save load ends at a real map image, rather than at the login request. */
+    private long savedGameLoadStarted;
+    private Game savedGameLoadGame;
+
     /** Cached value of server state. */
     private ServerState cachedServerState = null;
 
     /** Cached list of vacant players. */
     private List<String> cachedVacantPlayerNames = new ArrayList<>();
+    private final java.util.Map<String, String> cachedVacantPlayerLabels = new java.util.HashMap<>();
+
+    public void setVacantPlayerLabel(String id, String label) { cachedVacantPlayerLabels.put(id, label); }
+    public String getVacantPlayerLabel(String id) { return cachedVacantPlayerLabels.get(id); }
 
 
     /**
@@ -217,7 +228,9 @@ public final class FreeColClient {
         // However, this step could probably be delayed.
         ResourceManager.setBaseData(baseData);
         
-        final FreeColTcFile tcData = FreeColTcFile.getFreeColTcFile(FreeCol.getTc());
+        // The complete standard resource set is already loaded from data/base.
+        final FreeColTcFile tcData = "base".equals(FreeCol.getTc()) ? null
+            : FreeColTcFile.getFreeColTcFile(FreeCol.getTc());
         ResourceManager.setTcData(tcData);
 
         actionManager = new ActionManager(this);
@@ -230,6 +243,7 @@ public final class FreeColClient {
 
         // Reset the mod resources as a result of the client option update.
         ResourceManager.setMods(this.clientOptions.getActiveMods());
+        Messages.loadActiveModMessageBundle(this.clientOptions.getActiveMods(), FreeCol.getLocale());
         
         if (this.clientOptions.getRange(ClientOptions.GRAPHICS_QUALITY) == ClientOptions.GRAPHICS_QUALITY_LOWEST) {
             ImageResource.forceLowestQuality(true);
@@ -512,6 +526,48 @@ public final class FreeColClient {
         this.game = game;
     }
 
+    /** Validate against fresh rules; failed selections never alter a running game. */
+    public void applyMenuMods(List<FreeColModFile> mods) throws IOException, XMLStreamException {
+        if (getGame() != null) throw new IllegalStateException("Mods can only be changed at the main menu");
+        ModManifest.encode(mods);
+        for (FreeColModFile rules : FreeColRules.getRulesList()) {
+            Specification candidate = rules.getSpecification();
+            if (candidate != null) candidate.loadMods(mods);
+        }
+        List<FreeColModFile> previous = clientOptions.getMenuMods();
+        clientOptions.setMenuMods(mods);
+        try {
+            if (!clientOptions.save(FreeColDirectories.getClientOptionsFile(), null, true))
+                throw new IOException(Messages.message("mods.saveFailed"));
+            reloadModResources();
+        } catch (IOException | RuntimeException ex) {
+            clientOptions.setMenuMods(previous);
+            clientOptions.save(FreeColDirectories.getClientOptionsFile(), null, true);
+            reloadModResources();
+            throw ex;
+        }
+    }
+
+    public void activateSessionMods(List<FreeColModFile> mods) {
+        boolean changed = !ModManifest.encode(clientOptions.getActiveMods()).equals(ModManifest.encode(mods));
+        clientOptions.setSessionMods(mods);
+        if (changed) reloadModResources();
+    }
+
+    /** A save's selection is temporary, including when leaving its lobby. */
+    public void restoreMenuMods() {
+        if (getGame() != null || !clientOptions.hasSessionMods()) return;
+        clientOptions.setSessionMods(null);
+        ResourceManager.setSavegameFile(null);
+        reloadModResources();
+    }
+
+    private void reloadModResources() {
+        Messages.loadMessageBundle(FreeCol.getLocale());
+        Messages.loadActiveModMessageBundle(clientOptions.getActiveMods(), FreeCol.getLocale());
+        gui.refreshGuiUsingClientOptions();
+    }
+
     /**
      * Gets the {@code Player} that uses this client.
      *
@@ -671,6 +727,7 @@ public final class FreeColClient {
      * @param names The new vacant player names.
      */
     public void setVacantPlayerNames(List<String> names) {
+        this.cachedVacantPlayerLabels.clear();
         this.cachedVacantPlayerNames.clear();
         this.cachedVacantPlayerNames.addAll(names);
     }
@@ -702,14 +759,20 @@ public final class FreeColClient {
      * @param specification The {@code Specification} to use.
      */
     public void addSpecificationActions(Specification specification) {
-        SwingUtilities.invokeLater(() -> {
+        Runnable installActions = () -> {
             actionManager.addSpecificationActions(specification);
-            // XXX: The actions are loaded asynchronously without a callback.
-            SwingUtilities.invokeLater(() -> {
+            // Login installs these before reconnectGUI builds the game controls.
+            // Do not queue another rebuild behind the first restored map.
+            if (isInGame() || isMapEditor()) {
                 getGUI().resetMenuBar();
                 getGUI().resetMapControls();
-            });
-        });
+            }
+        };
+        if (SwingUtilities.isEventDispatchThread()) {
+            installActions.run();
+        } else {
+            SwingUtilities.invokeLater(installActions);
+        }
     }
 
 
@@ -771,6 +834,22 @@ public final class FreeColClient {
         Unit u = player.restoreActiveUnit();
         getGUI().reconnectGUI((u != null && player.owns(u)) ? u : null,
                               player.getFallbackTile());
+    }
+
+    /** Start measuring a selected save, before reading its options or game data. */
+    public synchronized void beginSavedGameLoad(long started) {
+        savedGameLoadStarted = started;
+        savedGameLoadGame = null;
+    }
+
+    /** Record completion only after login and a real image of that game. */
+    public synchronized void savedGameMapReady() {
+        if (savedGameLoadStarted != 0 && savedGameLoadGame == getGame() && isInGame()) {
+            logger.info(String.format(java.util.Locale.ROOT,
+                "Saved game ready: total_ms=%.1f", (System.nanoTime() - savedGameLoadStarted) / 1e6));
+            savedGameLoadStarted = 0;
+            savedGameLoadGame = null;
+        }
     }
 
 
@@ -928,7 +1007,9 @@ public final class FreeColClient {
                                    boolean single) {
         this.loggedIn = true;
         changeClientState(inGame);
+        game.setClientPlayer(player);
         setGame(game);
+        if (savedGameLoadStarted != 0) savedGameLoadGame = game;
         setMyPlayer(player);
         setSinglePlayer(single);
         addSpecificationActions(game.getSpecification());
@@ -946,6 +1027,8 @@ public final class FreeColClient {
      * @param inGame Whether the server is in-game.
      */
     public synchronized void logout(@SuppressWarnings("unused") boolean inGame) {
+        savedGameLoadStarted = 0;
+        savedGameLoadGame = null;
         this.loggedIn = false;
         changeClientState(inGame);
         setGame(null);

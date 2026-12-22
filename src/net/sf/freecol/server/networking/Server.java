@@ -167,7 +167,7 @@ public final class Server extends Thread {
      */
     public void removeConnection(Connection connection) {
         synchronized (connections) {
-            this.connections.remove(connection.getSocket());
+            this.connections.values().removeIf(value -> value == connection);
         }
     }
 

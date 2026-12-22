@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- One rules type per file; see data/base/how-to.md, "Rules folders". -->
+<resource-types>
+  <resource-type id="model.resource.fish">
+    <modifier id="model.goods.fish" index="10"
+              type="additive" value="3"/>
+    <modifier id="model.goods.fish" index="10"
+              type="additive" value="3">
+      <scope type="model.unit.expertFisherman" matches-null="false"/>
+    </modifier>
+  </resource-type>
+</resource-types>

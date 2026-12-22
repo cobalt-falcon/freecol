@@ -58,6 +58,55 @@ public class FreeColModFile extends FreeColDataFile implements ObjectWithId {
     /** The identifier for the parent of this mod, if any. */
     private String parent;
 
+    private String version = "0";
+    private String displayName;
+    private String description;
+
+    public String getVersion() { return version; }
+    public String getDisplayName() { return displayName == null ? id : displayName; }
+    public String getDescription() { return description == null ? "" : description; }
+
+    /** The folder with the images the mods panel shows for this mod. */
+    public static final String PREVIEW_FOLDER = "previews";
+
+    /**
+     * The preview images of this mod: the images in {@code previews/},
+     * in name order, as paths within the mod.
+     */
+    public List<String> getPreviewNames() {
+        List<String> names = new ArrayList<>();
+        for (String name : listFiles(PREVIEW_FOLDER)) {
+            String lower = name.toLowerCase(java.util.Locale.ROOT);
+            if (lower.endsWith(".png") || lower.endsWith(".jpg")
+                || lower.endsWith(".jpeg") || lower.endsWith(".gif"))
+                names.add(PREVIEW_FOLDER + "/" + name);
+        }
+        return names;
+    }
+
+    /**
+     * The texts of this mod's own {@code strings/} for a locale, read even
+     * while the mod is not active (more specific locales override).
+     */
+    public Map<String, String> readOwnMessages(java.util.Locale locale) {
+        Map<String, String> texts = new HashMap<>();
+        for (String name : FreeColDirectories.getModMessageFileNames(locale)) {
+            try {
+                texts.putAll(Messages.readMessages(getInputStream(name)));
+            } catch (IOException ioe) {
+                ; // Normal: not every locale is translated.
+            }
+        }
+        return texts;
+    }
+
+    /** Rules folders can change gameplay even without specification.xml. */
+    public boolean changesGame() {
+        if (hasSpecification() || !listFiles("rules/nations").isEmpty()) return true;
+        return Specification.RULES_FOLDERS.stream()
+            .anyMatch(folder -> !listFiles("rules/" + folder).isEmpty());
+    }
+
 
     /**
      * Make a FreeColModFile from a File.
@@ -148,6 +197,11 @@ public class FreeColModFile extends FreeColDataFile implements ObjectWithId {
             xr.nextTag();
             id = xr.readId();
             parent = xr.getAttribute("parent", (String)null);
+            version = xr.getAttribute("version", "0");
+            displayName = xr.getAttribute("name", (String)null);
+            description = xr.getAttribute("description", (String)null);
+            if (!ModManifest.validToken(id) || !ModManifest.validToken(version))
+                throw new IOException("Invalid mod id or version in " + getPath());
         } catch (XMLStreamException xse) {
             throw new IOException(xse);
         }
@@ -199,14 +253,36 @@ public class FreeColModFile extends FreeColDataFile implements ObjectWithId {
      * Require all mods to be loaded.  This must be delayed until
      * the mods directories are defined.
      *
-     * User mods are loaded after standard mods to allow user override.
+     * All packs are discovered in the installation's data/mods directory.
      */
+    /**
+     * Register a mod read from another place than data/mods, such as a
+     * directory given to the heraldry editor.
+     *
+     * @param mod The {@code FreeColModFile}.
+     */
+    public static void addModFile(FreeColModFile mod) {
+        allMods.put(mod.getId(), mod);
+    }
+
     public static void loadMods() {
         if (allMods.isEmpty()) {
             for (FreeColModFile fcmf : FreeColModFile.getModsList()) {
                 allMods.put(fcmf.getId(), fcmf);
             }
         }
+    }
+
+    /** Discover newly installed/removed packs without exposing a partial registry. */
+    public static void reloadMods() throws IOException {
+        Map<String, FreeColModFile> discovered = new java.util.LinkedHashMap<>();
+        for (File file : FreeColDirectories.getModFileList()) {
+            FreeColModFile mod = new FreeColModFile(file);
+            if (discovered.putIfAbsent(mod.getId(), mod) != null)
+                throw new IOException("Duplicate mod id: " + mod.getId());
+        }
+        allMods.clear();
+        allMods.putAll(discovered);
     }
 
     /**

@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- One rules type per file; see data/base/how-to.md, "Rules folders". -->
+<founding-fathers>
+  <founding-father id="model.foundingFather.williamBrewster" type="religious"
+                   weight1="7" weight2="4" weight3="1">
+    <ability id="model.ability.selectRecruit"
+             value="true"/>
+    <ability id="model.ability.canRecruitUnit"
+             value="false">
+      <scope type="model.unit.indenturedServant"/>
+      <scope type="model.unit.pettyCriminal"/>
+    </ability>
+    <event id="model.event.newRecruits"/>
+  </founding-father>
+</founding-fathers>

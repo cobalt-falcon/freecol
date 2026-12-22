@@ -27,6 +27,39 @@ import net.sf.freecol.util.test.FreeColTestCase;
 
 
 public class PlayerTest extends FreeColTestCase {
+
+    public void testCombinedForceSummaryPrivacyAndRoundtrip() throws Exception {
+        Game game = getStandardGame();
+        Player dutch = game.getPlayerByNationId("model.nation.dutch");
+        Player french = game.getPlayerByNationId("model.nation.french");
+        Player mother = game.getPlayerByNationId("model.nation.dutchREF");
+        if (mother == null) {
+            mother = new ServerPlayer(game, false, spec().getNation("model.nation.dutchREF"));
+            game.addPlayer(mother);
+        }
+        dutch.setMotherCountry(mother);
+        mother.getMilitaryReserve();
+        new ServerUnit(game, dutch.getEurope(), dutch, spec().getUnitType("model.unit.caravel"));
+        assertTrue("Noncombat ships must be in the combined report",
+            new NationSummary(dutch, dutch).getArmedForces().stream()
+                .anyMatch(a -> a.getId().equals("model.unit.caravel")));
+        NationSummary summary = new NationSummary(mother, dutch);
+        assertNotNull(summary.getArmedForces());
+        assertNull("Other countries must not receive the unit composition",
+            new NationSummary(mother, french).getArmedForces());
+        int original = summary.getArmedForces().get(0).getNumber();
+        summary.getArmedForces().get(0).addToNumber(100);
+        assertEquals("Summary getter exposes mutable counts", original,
+            summary.getArmedForces().get(0).getNumber());
+        String xml = summary.serialize(net.sf.freecol.common.io.FreeColXMLWriter.WriteScope.toSave());
+        try (var xr = new net.sf.freecol.common.io.FreeColXMLReader(new java.io.StringReader(xml))) {
+            xr.nextTag();
+            NationSummary copy = new NationSummary();
+            copy.readFromXML(xr);
+            assertTrue(AbstractUnit.matchUnits(summary.getArmedForces(), copy.getArmedForces()));
+        }
+        assertFalse("Force counts must not include unit positions", xml.contains("location="));
+    }
     
     private static final UnitType freeColonist
         = spec().getUnitType("model.unit.freeColonist");

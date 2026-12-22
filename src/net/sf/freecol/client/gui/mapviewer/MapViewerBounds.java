@@ -287,6 +287,14 @@ public final class MapViewerBounds {
                 && (tile.getY() + 3 < bottomRightVisibleTile.getY());
     }
 
+    /** Includes partially visible tiles at the edge of the viewport. */
+    public boolean isTileInViewport(Tile tile) {
+        if (focus == null || !isTileVisible(tile)) return false;
+        Point p = tileToPoint(tile);
+        return p.x < size.width && p.y < size.height
+            && p.x + tileBounds.getWidth() > 0 && p.y + tileBounds.getHeight() > 0;
+    }
+
     /**
      * Gets the position of the given {@code Tile} on the visible map.
      *
@@ -433,8 +441,7 @@ public final class MapViewerBounds {
     /**
      * Convert tile coordinates to pixel coordinates.
      *
-     * Beware:  Only safe to call if the tile is known non-null and
-     * currently visible.
+     * The tile may be outside the viewport. The map must have a focus.
      *
      * @param tile The {@code Tile} to convert coordinates.
      * @return The new {@code Point}.
@@ -455,10 +462,8 @@ public final class MapViewerBounds {
      * screen.
      *
      * If the Tile is not on-screen an empty rectangle is returned.
-     * The bounds includes a one-tile padding area above the Tile and
-     * half a tile padding to each side. There is currently no padding
-     * below the tile. Feel free to add more padding if we start using
-     * larger images.
+     * The bounds include neighbouring tiles whose terrain masks, beaches or
+     * tall overlays can also change when this tile changes.
      *
      * @param tile The {@code Tile} on the screen.
      * @return The bounds {@code Rectangle}.
@@ -468,11 +473,17 @@ public final class MapViewerBounds {
             return new Rectangle(0, 0, 0, 0);
         }
             
+        return calculateDrawnTileBoundsIncludingOffscreen(tile);
+    }
+
+    /** Retained margins also need updates for tiles just outside the viewport. */
+    Rectangle calculateDrawnTileBoundsIncludingOffscreen(Tile tile) {
         final Point p = tileToPoint(tile);
-        return new Rectangle(p.x - tileBounds.getHalfWidth(),
+        // Terrain changes also alter the masks/beaches of adjacent tiles.
+        return new Rectangle(p.x - tileBounds.getWidth(),
                 p.y - tileBounds.getHeight(),
-                tileBounds.getWidth() * 2,
-                tileBounds.getHeight() * 2);
+                tileBounds.getWidth() * 3,
+                tileBounds.getHeight() * 3);
     }
 
     Map.Position getTopLeftVisibleTile() {

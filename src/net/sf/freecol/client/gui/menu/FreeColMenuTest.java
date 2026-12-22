@@ -56,7 +56,7 @@ public class FreeColMenuTest implements ActionListener, ItemListener {
         FreeColClient client = FreeCol.startTestClient(null);
 
         //Create the menu bar.
-        menuBar = new InGameMenuBar(client, null);
+        menuBar = new InGameMenuBar(client);
         client.updateActions();
         ((FreeColMenuBar)menuBar).update();
 

@@ -110,7 +110,7 @@ public class GrayLayer extends JComponent {
             ImageLibrary lib = this.freeColClient.getGUI()
                 .getFixedImageLibrary();
             coatOfArmsIcon
-                = new ImageIcon(lib.getNationImage(player.getNation(), 1f));
+                = new ImageIcon(lib.getNationImage(player, 1f));
             message = Messages.message(player.getWaitingLabel());
             colour = player.getNationColor();
         }

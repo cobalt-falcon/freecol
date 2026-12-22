@@ -51,6 +51,28 @@ public class EuropeanNationType extends NationType {
      */
     private final Map<String, Map<String, AbstractUnit>> startingUnitMap = new HashMap<>();
 
+    /**
+     * How an AI playing this nation type behaves: weights (e.g.
+     * military=1.2) and switches (e.g. aggressive=true).  Read from
+     * {@code <ai-preference id="..." value="..."/>} children, inherited
+     * through "extends".
+     */
+    private final Map<String, String> aiPreferences = new java.util.LinkedHashMap<>();
+
+    /**
+     * The AI behaviour that used to be hard coded per advantage, used
+     * for specifications (old saved games) that do not declare any.
+     */
+    private static final Map<String, String[]> LEGACY_AI_PREFERENCES = Map.of(
+        "model.nationType.conquest", new String[] { "military", "1.2", "fortify", "1.1",
+            "aggressive", "true", "attackNatives", "true",
+            "acceptNativeDemands", "true", "acceptMercenaries", "true" },
+        "model.nationType.immigration", new String[] { "immigration", "1.2", "aggressive", "true" },
+        "model.nationType.trade", new String[] { "production", "1.2", "export", "1.1",
+            "storage", "1.1", "transport", "1.1" },
+        "model.nationType.building", new String[] { "build", "1.1" },
+        "model.nationType.naval", new String[] { "repair", "1.1" });
+
 
     /**
      * Create a new European nation type.
@@ -62,6 +84,22 @@ public class EuropeanNationType extends NationType {
         super(id, specification);
     }
 
+
+    /**
+     * Get an AI preference.
+     *
+     * @param id The preference identifier, e.g. "military".
+     * @return The value, or null if not declared.
+     */
+    public String getAIPreference(String id) {
+        String v = aiPreferences.get(id);
+        if (v == null && aiPreferences.isEmpty()) {
+            String[] legacy = LEGACY_AI_PREFERENCES.get(getId());
+            if (legacy != null) for (int i = 0; i < legacy.length; i += 2)
+                if (legacy[i].equals(id)) return legacy[i + 1];
+        }
+        return v;
+    }
 
     /**
      * Get the starting unit map.
@@ -184,6 +222,8 @@ public class EuropeanNationType extends NationType {
         EuropeanNationType o = copyInCast(other, EuropeanNationType.class);
         if (o == null || !super.copyIn(o)) return false;
         this.setStartingUnitMap(o.getStartingUnitMap());
+        this.aiPreferences.clear();
+        this.aiPreferences.putAll(o.aiPreferences);
         return true;
     }
 
@@ -195,6 +235,8 @@ public class EuropeanNationType extends NationType {
     private static final String ROLE_TAG = "role";
     private static final String TYPE_TAG = "type";
     private static final String UNIT_TAG = "unit";
+    private static final String AI_PREFERENCE_TAG = "ai-preference";
+    private static final String VALUE_TAG = "value";
 
 
     /**
@@ -228,6 +270,12 @@ public class EuropeanNationType extends NationType {
                     writeUnit(xw, entry.getKey(), entry.getValue(), true);
                 }
             }
+        }
+        for (Map.Entry<String, String> e : aiPreferences.entrySet()) {
+            xw.writeStartElement(AI_PREFERENCE_TAG);
+            xw.writeAttribute(ID_ATTRIBUTE_TAG, e.getKey());
+            xw.writeAttribute(VALUE_TAG, e.getValue());
+            xw.writeEndElement();
         }
     }
 
@@ -271,6 +319,7 @@ public class EuropeanNationType extends NationType {
     protected void clearContainers(FreeColXMLReader xr) throws XMLStreamException {
         super.clearContainers(xr);
         startingUnitMap.clear();
+        aiPreferences.clear();
     }
     
     /**
@@ -283,6 +332,7 @@ public class EuropeanNationType extends NationType {
         if (parent != this) {
             forEachMapEntry(parent.startingUnitMap, e ->
                 startingUnitMap.put(e.getKey(), new HashMap<>(e.getValue())));
+            aiPreferences.putAll(parent.aiPreferences);
         }
 
         super.readChildren(xr);
@@ -307,6 +357,12 @@ public class EuropeanNationType extends NationType {
 
             addStartingUnit(id, new AbstractUnit(type, roleId, 1), ex);
             xr.closeTag(UNIT_TAG);
+
+        } else if (AI_PREFERENCE_TAG.equals(tag)) {
+            String id = xr.readId();
+            String value = xr.getAttribute(VALUE_TAG, (String)null);
+            if (id != null && value != null) aiPreferences.put(id, value);
+            xr.closeTag(AI_PREFERENCE_TAG);
 
         } else {
             super.readChild(xr);

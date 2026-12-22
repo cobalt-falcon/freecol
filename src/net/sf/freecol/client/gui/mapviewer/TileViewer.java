@@ -32,6 +32,8 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
 import java.util.List;
+import java.util.LinkedHashMap;
+import java.util.Iterator;
 import java.util.logging.Logger;
 import java.util.stream.Collectors;
 
@@ -47,6 +49,7 @@ import net.sf.freecol.common.model.Ability;
 import net.sf.freecol.common.model.Colony;
 import net.sf.freecol.common.model.ColonyTile;
 import net.sf.freecol.common.model.Direction;
+import net.sf.freecol.common.model.Fort;
 import net.sf.freecol.common.model.IndianSettlement;
 import net.sf.freecol.common.model.LostCityRumour;
 import net.sf.freecol.common.model.Player;
@@ -83,6 +86,49 @@ public final class TileViewer extends FreeColClientHolder {
                         new float[] { 0, 0, 0, 0 },
                         null);
 
+    /** Reuse filtered fog sprites; applying RescaleOp per tile otherwise allocates and
+     * filters identical forests/overlays repeatedly, especially after zooming. */
+    private final LinkedHashMap<BufferedImage, BufferedImage> rescaledImages = new LinkedHashMap<>(32, .75f, true);
+    private long rescaledImageBytes;
+    private RescaleOp cachedRescale;
+    private static final long RESCALED_IMAGE_LIMIT = 16L << 20;
+
+    private void drawRescaled(Graphics2D g, BufferedImage image, RescaleOp op, int x, int y) {
+        if (op == null || image == null) {
+            g.drawImage(image, x, y, null);
+            return;
+        }
+        if (cachedRescale != op) {
+            rescaledImages.clear();
+            rescaledImageBytes = 0;
+            cachedRescale = op;
+        }
+        BufferedImage filtered = rescaledImages.get(image);
+        if (filtered == null) {
+            filtered = new BufferedImage(image.getWidth(), image.getHeight(), BufferedImage.TYPE_INT_ARGB);
+            Graphics2D target = filtered.createGraphics();
+            BufferedImage input = image;
+            if (image.getColorModel() instanceof java.awt.image.IndexColorModel) {
+                // RescaleOp rejects indexed PNGs, including compact settlement sprites.
+                input = new BufferedImage(image.getWidth(), image.getHeight(), BufferedImage.TYPE_INT_ARGB);
+                Graphics2D normalize = input.createGraphics();
+                normalize.drawImage(image, 0, 0, null);
+                normalize.dispose();
+            }
+            try { target.drawImage(input, op, 0, 0); }
+            finally { target.dispose(); }
+            rescaledImages.put(image, filtered);
+            rescaledImageBytes += (long) filtered.getWidth() * filtered.getHeight() * 4;
+            Iterator<BufferedImage> entries = rescaledImages.values().iterator();
+            while (rescaledImageBytes > RESCALED_IMAGE_LIMIT && entries.hasNext()) {
+                BufferedImage old = entries.next();
+                rescaledImageBytes -= (long) old.getWidth() * old.getHeight() * 4;
+                entries.remove();
+            }
+        }
+        g.drawImage(filtered, x, y, null);
+    }
+
     /** The offset to paint the occupation indicator (in pixels). */
     public static final int STATE_OFFSET_X = 25, STATE_OFFSET_Y = 10;
 
@@ -101,9 +147,6 @@ public final class TileViewer extends FreeColClientHolder {
 
     /** Font for tile text. */
     private Font tinyFont;
-
-    /** Fonts for the colony population chip. */
-    private Font emphFont, normFont;
 
 
     /**
@@ -134,8 +177,6 @@ public final class TileViewer extends FreeColClientHolder {
         this.halfHeight = tileHeight/2;
         // Allow fonts to disappear if too small
         this.tinyFont = this.lib.getScaledFont("normal-plain-tiny", null);
-        this.emphFont = this.lib.getScaledFont("simple-bold+italic-smaller", null);
-        this.normFont = this.lib.getScaledFont("simple-bold-tiny", null);
     }
         
     /**
@@ -243,7 +284,7 @@ public final class TileViewer extends FreeColClientHolder {
                     g2d.translate(xx, yy);
                     BufferedImage overlayImage
                         = this.lib.getScaledOverlayImage(tiles[x][y]);
-                    displayColonyTile(g2d, tiles[x][y], colony, overlayImage);
+                    displayTile(g2d, tiles[x][y], colony.getOwner(), overlayImage);
                     g2d.translate(-xx, -yy);
                 }
             }
@@ -275,13 +316,18 @@ public final class TileViewer extends FreeColClientHolder {
         case NONE: case COLONY_CENTER: case CLAIM_REQUIRED:
             break;
         default:
-            g2d.drawImage(this.lib.getScaledImage(ImageLibrary.TILE_TAKEN),
+            // Water without docks is unavailable, rather than claimed by
+            // another colony. Keep the terrain visible beneath the warning.
+            String marker = !tile.isLand()
+                && !colony.hasAbility(Ability.PRODUCE_IN_WATER)
+                ? ImageLibrary.TILE_UNAVAILABLE : ImageLibrary.TILE_TAKEN;
+            g2d.drawImage(this.lib.getScaledImage(marker),
                           0, 0, null);
         }
         int price = colony.getOwner().getLandPrice(tile);
         if (price > 0 && !tile.hasSettlement()) {
             displayCenteredImage(g2d,
-                this.lib.getScaledImage(ImageLibrary.TILE_OWNED_BY_INDIANS));
+                this.lib.getNativeLandImage(tile.getOwner()));
         }
 
         Unit unit = colonyTile.getOccupyingUnit();
@@ -318,7 +364,7 @@ public final class TileViewer extends FreeColClientHolder {
         
         RescaleOp rop = (player.canSee(tile)) ? null : standardRescale;
         displayTileItems(g2d, tile, rop, overlayImage);
-        displaySettlementWithChipsOrPopulationNumber(g2d, tile, false, rop);
+        displaySettlement(g2d, tile, rop);
         displayOptionalTileText(g2d, tile);
     }
 
@@ -341,7 +387,7 @@ public final class TileViewer extends FreeColClientHolder {
      */
     public void displayCenteredImage(Graphics2D g2d, BufferedImage image,
                                      RescaleOp rop) {
-        g2d.drawImage(image, rop,
+        drawRescaled(g2d, image, rop,
                       (this.tileWidth - image.getWidth())/2,
                       (this.tileHeight - image.getHeight())/2);
     }
@@ -359,7 +405,7 @@ public final class TileViewer extends FreeColClientHolder {
         int x = (this.tileWidth - image.getWidth())/2,
             y = this.tileHeight - image.getHeight();
         if (y > 0) y /= 2;
-        g2d.drawImage(image, rop, x, y);
+        drawRescaled(g2d, image, rop, x, y);
     }
 
     /**
@@ -370,35 +416,28 @@ public final class TileViewer extends FreeColClientHolder {
      * @param freezeAnimation The animation is paused if set to {@code true}. 
      */
     public void displayAnimatedBaseTiles(Graphics2D g2d, Tile tile, boolean freezeAnimation) {
+        displayAnimatedBaseTiles(g2d, tile, freezeAnimation || !getClientOptions().isTerrainAnimationsEnabled()
+            ? 0L : System.currentTimeMillis() / 125);
+    }
+
+    /** Draw a complete map frame with one shared animation clock. */
+    public void displayAnimatedBaseTiles(Graphics2D g2d, Tile tile, long ticks) {
+        // The map also collects distant tiles for tall sprites. A base image
+        // never leaves its own tile rectangle, so do not prepare hidden coasts.
+        if (!g2d.hitClip(0, 0, tileWidth, tileHeight)) return;
         final TileType tileType = tile.getType();
-        if (tileType == null) {
-            return;
-        }
-        
-        /* 
-         * TODO: Add a single shared clock for MapViewer and TileViewer.
-         *       For now, just support water with 125ms frames.
-         */
-        final long ticks;
-        if (freezeAnimation || !getClientOptions().isTerrainAnimationsEnabled()) {
-            ticks = 0;
-        } else {
-            ticks = System.currentTimeMillis() / 125;
-        }
-        
+        if (tileType == null) return;
+
         if (tileType.isWater()) { // TODO: And animation enabled
-            final List<Direction> directionsWithLand = allDirectionsWithLand(tile);
-            if (directionsWithLand.isEmpty()) {
-                g2d.drawImage(this.lib.getAnimatedScaledTerrainImage(tileType, ticks), 0, 0, null);
-            } else {
-                g2d.drawImage(this.lib.getAnimatedScaledWaterAndBeachTerrainImage(tileType, directionsWithLand, ticks), 0, 0, null);
-            }
+            final BufferedImage coast = this.lib.getCoastalTerrainImage(tile, ticks);
+            g2d.drawImage(coast != null ? coast : this.lib.getAnimatedScaledTerrainImage(tileType, ticks), 0, 0, null);
             if (getClientOptions().isRiverAnimationEnabled() && hasRiverDelta(tile)) {
                 drawBaseTileTransitions(g2d, tile);
                 drawRiverMouth(g2d, tile, ticks);
             }
         } else if (getClientOptions().isRiverAnimationEnabled() && tile.hasRiver()) {
-            g2d.drawImage(this.lib.getScaledTerrainImage(tileType, tile.getX(), tile.getY()), 0, 0, null);
+            final BufferedImage coast = this.lib.getCoastalTerrainImage(tile, ticks);
+            g2d.drawImage(coast != null ? coast : this.lib.getScaledTerrainImage(tileType, tile.getX(), tile.getY()), 0, 0, null);
             drawBaseTileTransitions(g2d, tile);
             final BufferedImage img = this.lib.getAnimatedScaledRiverTerrainImage(tile, ticks);
             if (img != null) {
@@ -407,14 +446,6 @@ public final class TileViewer extends FreeColClientHolder {
         }
     }
 
-    private List<Direction> allDirectionsWithLand(Tile tile) {
-        final List<Direction> directionsWithLand = Arrays.asList(Direction.values()).stream().filter(d -> {
-            final Tile neighbour = tile.getNeighbourOrNull(d);
-            return neighbour != null && neighbour.isLand();
-        }).collect(Collectors.toList());
-        return directionsWithLand;
-    }
-    
     /**
      * Displays the given Tile onto the given Graphics2D object at the
      * location specified by the coordinates. Only base terrain will be drawn.
@@ -423,35 +454,34 @@ public final class TileViewer extends FreeColClientHolder {
      * @param tile The {@code Tile} to draw.
      */
     public void displayTileWithBeach(Graphics2D g2d, Tile tile) {
+        displayTileWithBeach(g2d, tile, false);
+    }
+
+    /** The main map has already filled its unknown ground in one buffer pass. */
+    public void displayTileWithBeach(Graphics2D g2d, Tile tile, boolean unknownBackgroundPainted) {
+        if (!g2d.hitClip(0, 0, tileWidth, tileHeight)) return;
         final TileType tileType = tile.getType();
+        if (tileType == null && unknownBackgroundPainted && tile.getX() > 0 && tile.getY() > 0
+                && tile.getX() < getGame().getMap().getWidth() - 1
+                && tile.getY() < getGame().getMap().getHeight() - 1) return;
         final int x = tile.getX();
         final int y = tile.getY();
 
         final boolean outForBaseTileAnimation = (tileType != null) && (tileType.isWater() || getClientOptions().isRiverAnimationEnabled() && tile.hasRiver());
+        if (unknownBackgroundPainted && outForBaseTileAnimation) {
+            // Animated ground lives in the buffer below this one. Keep its
+            // exact diamond transparent instead of covering water with wood.
+            java.awt.Composite composite = g2d.getComposite();
+            g2d.setComposite(java.awt.AlphaComposite.DstOut);
+            g2d.drawImage(this.lib.getTerrainMask(null), 0, 0, null);
+            g2d.setComposite(composite);
+        }
         if (!outForBaseTileAnimation) {
             // ATTENTION: we assume that all base tiles have the same size
-            g2d.drawImage(this.lib.getScaledTerrainImage(tileType, x, y), 0, 0, null);
+            final BufferedImage coast = this.lib.getCoastalTerrainImage(tile, 0);
+            g2d.drawImage(coast != null ? coast : this.lib.getScaledTerrainImage(tileType, x, y), 0, 0, null);
         }
 
-        if (!tile.isExplored()) return;
-        
-        /* 
-         * This is the old beach style. We might want to keep this as an option for
-         * systems with low memory.
-         *
-        if (!tile.isLand() && tile.getStyle() > 0) {
-            int edgeStyle = tile.getStyle() >> 4;
-            if (edgeStyle > 0) {
-                g2d.drawImage(this.lib.getBeachEdgeImage(edgeStyle, x, y),
-                              0, 0, null);
-            }
-            int cornerStyle = tile.getStyle() & 15;
-            if (cornerStyle > 0) {
-                g2d.drawImage(this.lib.getBeachCornerImage(cornerStyle, x, y),
-                              0, 0, null);
-            }
-        }
-        */
     }
     
     void drawBaseTileTransitions(Graphics2D g2d, Tile tile) {
@@ -463,11 +493,14 @@ public final class TileViewer extends FreeColClientHolder {
          * We are using masks for creating transitions between base tiles.
          */
         
-        drawBaseTileTransitionAtDirection(g2d, tile, Direction.NE);
-        drawBaseTileTransitionAtDirection(g2d, tile, Direction.SW);
-        
-        drawBaseTileTransitionAtDirection(g2d, tile, Direction.NW);
-        drawBaseTileTransitionAtDirection(g2d, tile, Direction.SE);
+        // A coastal base already contains its neighbouring grounds, sand and
+        // surf. Legacy edge overlays would reintroduce the diamond-shaped rim.
+        if (!this.lib.isCoastalTile(tile)) {
+            drawBaseTileTransitionAtDirection(g2d, tile, Direction.NE);
+            drawBaseTileTransitionAtDirection(g2d, tile, Direction.SW);
+            drawBaseTileTransitionAtDirection(g2d, tile, Direction.NW);
+            drawBaseTileTransitionAtDirection(g2d, tile, Direction.SE);
+        }
         
         if (!getClientOptions().isRiverAnimationEnabled()) {
             drawRiverMouth(g2d, tile, 0);
@@ -522,11 +555,6 @@ public final class TileViewer extends FreeColClientHolder {
             if (magnitude <= 0) {
                 continue;
             }
-
-            /*
-            final BufferedImage ri = this.lib.getRiverMouthImage(direction, magnitude, tile.getX(), tile.getY());
-            g2d.drawImage(ri, 0, 0, null);
-            */
 
             final BufferedImage riverDelta = lib.getAnimatedScaledRiverDeltaTerrainImage(direction, ticks);
             g2d.drawImage(riverDelta, 0, 0, null);
@@ -622,74 +650,21 @@ public final class TileViewer extends FreeColClientHolder {
     }
 
     /**
-     * Displays the given Tile onto the given Graphics2D object at the
-     * location specified by the coordinates. Settlements and Lost
-     * City Rumours will be shown.
+     * Draws the settlement sprite, if any, centered on the given tile.
      *
-     * @param g2d The Graphics2D object on which to draw the Tile.
-     * @param tile The Tile to draw.
-     * @param withNumber Whether to display the number of units present.
-     * @param rop An optional RescaleOp for fog of war.
+     * @param g2d The graphics on which to draw.
+     * @param tile The tile to draw.
+     * @param rop An optional rescale operation for fog of war.
      */
-    public void displaySettlementWithChipsOrPopulationNumber(Graphics2D g2d,
-        Tile tile, boolean withNumber, RescaleOp rop) {
-        final Player player = getMyPlayer();
+    public void displaySettlement(Graphics2D g2d, Tile tile, RescaleOp rop) {
         final Settlement settlement = tile.getSettlement();
         if (settlement == null) return;
-        
-        // Draw image of settlement in center of the tile
+
         BufferedImage sImage = this.lib.getScaledSettlementImage(settlement);
         displayLargeCenteredImage(g2d, sImage, rop);
 
-        if (settlement instanceof Colony) {
-            final Colony colony = (Colony)settlement;
-            if (withNumber) {
-                Font font = (colony.getPreferredSizeChange() > 0)
-                    ? this.emphFont : this.normFont;
-                if (font != null) {
-                    String populationString
-                        = Integer.toString(colony.getApparentUnitCount());
-                    String colorString = "color.map.productionBonus."
-                        + colony.getProductionBonus();
-                    // If more units can be added, go larger and use italic
-                    BufferedImage stringImage
-                        = this.lib.getStringImage(g2d, populationString,
-                            ImageLibrary.getColor(colorString), font);
-                    displayCenteredImage(g2d, stringImage, rop);
-                }
-            }
-
-        } else if (settlement instanceof IndianSettlement) {
-            IndianSettlement is = (IndianSettlement)settlement;
-            BufferedImage chip;
-            float xOffset = this.lib.scaleInt(STATE_OFFSET_X);
-            float yOffset = this.lib.scaleInt(STATE_OFFSET_Y);
-            final int colonyLabels = getClientOptions()
-                .getInteger(ClientOptions.DISPLAY_COLONY_LABELS);
-            if (colonyLabels != ClientOptions.COLONY_LABELS_MODERN) {
-                // Draw the settlement chip
-                chip = this.lib.getIndianSettlementChip(g2d, is);
-                int cWidth = chip.getWidth();
-                g2d.drawImage(chip, rop, (int)xOffset, (int)yOffset);
-                xOffset += cWidth + 2;
-
-                // Draw the mission chip if needed.
-                Unit missionary = is.getMissionary();
-                if (missionary != null) {
-                    boolean expert
-                        = missionary.hasAbility(Ability.EXPERT_MISSIONARY);
-                    g2d.drawImage(this.lib.getMissionChip(g2d,
-                            missionary.getOwner(), expert),
-                        rop, (int)xOffset, (int)yOffset);
-                    xOffset += cWidth + 2;
-                }
-            }
-
-            // Draw the alarm chip if needed.
-            if ((chip = this.lib.getAlarmChip(g2d, is, player)) != null) {
-                g2d.drawImage(chip, rop, (int)xOffset, (int)yOffset);
-            }
-        } else {
+        if (!(settlement instanceof Colony) && !(settlement instanceof IndianSettlement)
+            && !(settlement instanceof Fort)) {
             logger.warning("Bogus settlement: " + settlement);
         }
     }
@@ -726,7 +701,7 @@ public final class TileViewer extends FreeColClientHolder {
         }
         // Tile Overlays (eg. hills and mountains)
         if (overlayImage != null) {
-            g2d.drawImage(overlayImage, rop,
+            drawRescaled(g2d, overlayImage, rop,
                 0, (this.tileHeight - overlayImage.getHeight()));
         }
         for (int index = startIndex; index < tileItems.size(); index++) {
@@ -740,9 +715,8 @@ public final class TileViewer extends FreeColClientHolder {
         }
         // Forest
         if (tile.isForested()) {
-            BufferedImage forestImage = this.lib.getScaledForestImage(tile.getType(),
-                tile.getRiverStyle());
-            g2d.drawImage(forestImage, rop, 0, (this.tileHeight - forestImage.getHeight()));
+            BufferedImage forestImage = this.lib.getScaledForestImageForTile(tile);
+            drawRescaled(g2d, forestImage, rop, 0, (this.tileHeight - forestImage.getHeight()));
         } else if (getClientOptions().getRange(ClientOptions.GRAPHICS_QUALITY) >= ClientOptions.GRAPHICS_QUALITY_HIGH) {
             drawForestCornerImages(tile, g2d);
         }
@@ -794,6 +768,9 @@ public final class TileViewer extends FreeColClientHolder {
         if (item instanceof TileImprovement) {
             TileImprovement ti = (TileImprovement)item;
             if (!ti.isComplete()) return;
+            // A settlement hides cultivation, while roads remain continuous
+            // beneath its ground and building layers. Keep the model intact.
+            if (tile.hasSettlement() && "model.improvement.plow".equals(ti.getType().getId())) return;
             if (ti.isRoad()) {
                 this.rp.displayRoad(g2d, tile, rop);
             } else if (ti.isRiver()) {
@@ -803,11 +780,12 @@ public final class TileViewer extends FreeColClientHolder {
                 }
                 final BufferedImage img = this.lib.getAnimatedScaledRiverTerrainImage(tile, 0);
                 if (img != null) {
-                    g2d.drawImage(img, rop, 0, 0);
+                    drawRescaled(g2d, img, rop, 0, 0);
                 }
             } else {
-                BufferedImage img = this.lib.getTileImprovementImage(ti.getType().getId());
-                if (img != null) g2d.drawImage(img, rop, 0, 0);
+                BufferedImage img = this.lib.getTileImprovementImage(ti.getType().getId(),
+                        tile.getX(), tile.getY());
+                if (img != null) drawRescaled(g2d, img, rop, 0, 0);
             }
         } else if (item instanceof LostCityRumour) {
             displayCenteredImage(g2d,

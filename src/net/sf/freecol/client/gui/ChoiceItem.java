@@ -40,6 +40,8 @@ public class ChoiceItem<T> implements Comparable<ChoiceItem<T>> {
     private final T object;
     private ImageIcon icon;
     private boolean enabled;
+    private boolean visibleWhenDisabled;
+    private String toolTipText;
     private boolean optionOK = false;
     private boolean optionCancel = false;
     private boolean optionDefault = false;
@@ -131,6 +133,25 @@ public class ChoiceItem<T> implements Comparable<ChoiceItem<T>> {
         boolean ret = this.enabled;
         this.enabled = enable;
         return ret;
+    }
+
+    /** Keep this unavailable choice visible, instead of omitting it from the dialog. */
+    public ChoiceItem<T> showWhenDisabled() {
+        this.visibleWhenDisabled = true;
+        return this;
+    }
+
+    public boolean isVisibleWhenDisabled() {
+        return this.visibleWhenDisabled;
+    }
+
+    public String getToolTipText() {
+        return this.toolTipText;
+    }
+
+    public ChoiceItem<T> setToolTipText(String text) {
+        this.toolTipText = text;
+        return this;
     }
 
     /**

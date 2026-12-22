@@ -22,6 +22,7 @@ package net.sf.freecol.client.gui.action;
 import java.awt.event.ActionEvent;
 
 import net.sf.freecol.client.FreeColClient;
+import net.sf.freecol.common.model.Fort;
 import net.sf.freecol.common.model.Tile;
 import net.sf.freecol.common.model.TileImprovementType;
 import net.sf.freecol.common.model.Unit;
@@ -53,7 +54,18 @@ public class ImprovementAction extends UnitAction {
     }
 
 
-    // Override FreeColAction
+    @Override
+    public boolean isApplicable(Unit unit) {
+        if (!super.isApplicable(unit) || !unit.isOnTile() || !improvement.isWorkerAllowed(unit)) {
+            return false;
+        }
+        Tile tile = unit.getTile();
+        if (!tile.isImprovementTypeAllowed(improvement)
+                || !unit.getOwner().canAcquireForImprovement(tile)) return false;
+        if (Fort.BUILD_IMPROVEMENT.equals(improvement.getId())) return Fort.canBuildAt(unit.getOwner(), tile);
+        if (Fort.UPGRADE_IMPROVEMENT.equals(improvement.getId())) return Fort.canUpgradeAt(unit.getOwner(), tile);
+        return true;
+    }
 
     /**
      * {@inheritDoc}
@@ -61,11 +73,9 @@ public class ImprovementAction extends UnitAction {
     @Override
     protected boolean shouldBeEnabled() {
         if (!super.shouldBeEnabled()) return false;
-        Unit selectedUnit = getGUI().getActiveUnit();
-        Tile tile = selectedUnit.getTile();
-        return tile != null && tile.isImprovementTypeAllowed(improvement)
-            && improvement.isWorkerAllowed(selectedUnit)
-            && selectedUnit.checkSetState(Unit.UnitState.IMPROVING);
+        Unit unit = getGUI().getActiveUnit();
+        return isApplicable(unit) && unit.getRoleCount() >= improvement.getExpendedAmount()
+            && unit.checkSetState(Unit.UnitState.IMPROVING);
     }
 
 

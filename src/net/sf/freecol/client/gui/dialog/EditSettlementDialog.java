@@ -72,10 +72,13 @@ public final class EditSettlementDialog extends FreeColDialog<IndianSettlement>
     private final JTextField name;
 
     /** The selected settlement owner. */
-    private final JComboBox<Nation> owner;
+    private final JComboBox<Player> owner;
 
     /** Is this settlement the capital? */
     private final JCheckBox capital;
+
+    /** The size: small, medium or large. */
+    private final JComboBox<String> size;
 
     /** The skill to learn at the settlement. */
     private final JComboBox<UnitType> skill;
@@ -99,18 +102,32 @@ public final class EditSettlementDialog extends FreeColDialog<IndianSettlement>
 
         this.name = new JTextField(is.getName(), 30);
 
-        DefaultComboBoxModel<Nation> nationModel
-            = new DefaultComboBoxModel<>();
-        for (Nation n : getSpecification().getIndianNations()) {
-            nationModel.addElement(n);
-        }
+        DefaultComboBoxModel<Player> nationModel = new DefaultComboBoxModel<>();
+        for (Player p : getGame().getLiveNativePlayerList()) nationModel.addElement(p);
         this.owner = new JComboBox<>(nationModel);
-        this.owner.setSelectedItem(is.getOwner().getNation());
+        this.owner.setSelectedItem(is.getOwner());
         this.owner.addItemListener(this);
-        this.owner.setRenderer(new FreeColComboBoxRenderer<Nation>());
+        this.owner.setRenderer(new FreeColComboBoxRenderer<Player>() {
+            @Override
+            protected void setLabelValues(javax.swing.JLabel label, Player value) {
+                label.setText(value == null ? "" : Messages.message(value.getNationLabel())
+                    + " (" + value.getName() + ")");
+                label.setToolTipText(value == null ? null : value.getId());
+            }
+        });
 
         this.capital = new JCheckBox();
         this.capital.setSelected(is.isCapital());
+
+        this.size = new JComboBox<>(new String[] { IndianSettlement.SMALL,
+                IndianSettlement.MEDIUM, IndianSettlement.LARGE });
+        this.size.setSelectedItem(is.getSettlementSize());
+        this.size.setRenderer((list, value, index, sel, focus) -> {
+                javax.swing.JLabel l = new javax.swing.JLabel(
+                    Messages.message("indianSettlement.size." + value));
+                l.setOpaque(sel);
+                return l;
+            });
 
         this.skill = new JComboBox<>(getSkillModel());
         this.skill.setSelectedItem(is.getLearnableSkill());
@@ -129,6 +146,8 @@ public final class EditSettlementDialog extends FreeColDialog<IndianSettlement>
         panel.add(this.owner);
         panel.add(Utility.localizedLabel("capital"));
         panel.add(this.capital);
+        panel.add(Utility.localizedLabel("indianSettlement.size"));
+        panel.add(this.size);
         panel.add(Utility.localizedLabel("skillTaught"));
         panel.add(this.skill);
         panel.add(Utility.localizedLabel("units"));
@@ -144,7 +163,7 @@ public final class EditSettlementDialog extends FreeColDialog<IndianSettlement>
     }
 
     private Nation getOwnerNation() {
-        return (Nation)this.owner.getSelectedItem();
+        return getOwnerPlayer() == null ? null : getOwnerPlayer().getNation();
     }
 
     private IndianNationType getOwnerNationType() {
@@ -153,7 +172,7 @@ public final class EditSettlementDialog extends FreeColDialog<IndianSettlement>
     }
 
     private Player getOwnerPlayer() {
-        return is.getGame().getPlayerByNation(getOwnerNation());
+        return (Player)this.owner.getSelectedItem();
     }
 
     private SettlementType getSettlementType() {
@@ -205,20 +224,22 @@ public final class EditSettlementDialog extends FreeColDialog<IndianSettlement>
         if (options.get(0).equals(value)) { // OK
             is.setName(this.name.getText());
             Nation newNation = getOwnerNation();
-            if (newNation != is.getOwner().getNation()) {
-                Player newPlayer = getOwnerPlayer();
+            Player newPlayer = getOwnerPlayer();
+            if (newPlayer != is.getOwner()) {
                 // FIXME: recalculate tile ownership properly, taking
                 // settlement radius into account
-                is.setOwner(newPlayer);
+                is.changeOwner(newPlayer);
                 for (Unit u : is.getAllUnitsList()) {
-                    u.setOwner(newPlayer);
+                    boolean home = u.getHomeIndianSettlement() == is;
+                    u.changeOwner(newPlayer);
+                    if (home) u.changeHomeIndianSettlement(is);
                     u.setEthnicity(newNation.getId());
                     u.setNationality(newNation.getId());
                 }
                 for (Tile t : is.getOwnedTiles()) {
                     t.setOwner(newPlayer);//-til
                 }
-                MapEditorTransformPanel.setNativeNation(newNation);
+                MapEditorTransformPanel.setNativePlayer(newPlayer);
             }
             if (this.capital.isSelected() && !is.isCapital()) {
                 // make sure we downgrade the old capital
@@ -250,6 +271,10 @@ public final class EditSettlementDialog extends FreeColDialog<IndianSettlement>
             SettlementType type = getSettlementType();
             is.setType(type);
             is.getFeatureContainer().replaceSource(oldType, type);
+            // The size sets the territory: radius 1 small, 2 medium/large.
+            is.setSettlementSize((String)this.size.getSelectedItem());
+            net.sf.freecol.server.generator.NativeSettlementSizes.releaseBeyondRadius(is);
+            net.sf.freecol.server.generator.NativeSettlementSizes.claimTerritory(is);
             ret = is;
 
         } else if (options.get(1).equals(value)) {

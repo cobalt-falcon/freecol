@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- One rules type per file; see data/base/how-to.md, "Rules folders". -->
+<unit-types>
+  <unit-type id="model.unit.caravel" extends="ship" price="1000"
+             offence="0" defence="2" movement="12"
+             line-of-sight="1" space="2" spaceTaken="24" hit-points="6"
+             score-value="3">
+    <required-goods id="model.goods.hammers"
+                    value="128"/>
+    <required-goods id="model.goods.tools"
+                    value="40"/>
+  </unit-type>
+</unit-types>

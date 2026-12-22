@@ -41,7 +41,7 @@ import javax.imageio.ImageIO;
  */
 public class ForestMaker {
 
-    private static final String DESTDIR = "data/rules/classic/resources/images/forest";
+    private static final String DESTDIR = "data/base/graphics/map/terrain/forest";
 
     private static final int BASE_WIDTH = 128;
     private static final int BASE_HEIGHT = 64;
@@ -134,7 +134,7 @@ public class ForestMaker {
             System.exit(1);
         }
 
-        String riverName = "data/rules/classic/resources/images/terrain/"
+        String riverName = "data/base/graphics/map/terrain/"
                 + "ocean/center0.png";
         BufferedImage river = ImageIO.read(new File(riverName));
         // grab a rectangle completely filled with water

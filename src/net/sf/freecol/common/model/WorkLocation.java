@@ -769,7 +769,9 @@ public abstract class WorkLocation extends UnitLocation
             return NoAddReason.WORKER_DAMAGED;
         }
         
-        return (locatable instanceof Unit && ((Unit)locatable).isPerson())
+        // Hired natives fight; they do not work in settlements.
+        return (locatable instanceof Unit && ((Unit)locatable).isPerson()
+            && !NativeHire.AUXILIARY.equals(((Unit)locatable).getType().getId()))
             ? super.getNoAddReason(locatable)
             : NoAddReason.WRONG_TYPE;
     }

@@ -33,6 +33,7 @@ import net.sf.freecol.common.model.Unit;
 import net.sf.freecol.server.FreeColServer;
 import net.sf.freecol.server.ai.AIPlayer;
 import net.sf.freecol.server.control.InGameController;
+import net.sf.freecol.server.model.DiplomacySession;
 import net.sf.freecol.server.model.ServerPlayer;
 
 
@@ -181,6 +182,21 @@ public class DiplomacyMessage extends ObjectMessage {
 
 
     /**
+     * Is this part of a negotiation between a unit and a colony that is
+     * already underway?  Then the conditions to start one do not matter.
+     *
+     * @param unit The {@code Unit} that negotiates.
+     * @param colony The {@code Colony} it negotiates with.
+     * @return True if they are negotiating.
+     */
+    private static boolean isAnswer(Unit unit, Colony colony) {
+        final DiplomacySession session = (colony == null) ? null
+            : DiplomacySession.lookup(DiplomacySession.class,
+                DiplomacySession.makeDiplomacySessionKey(unit, colony));
+        return session != null && session.isCompatible(unit, colony);
+    }
+
+    /**
      * {@inheritDoc}
      */
     @Override
@@ -238,6 +254,21 @@ public class DiplomacyMessage extends ObjectMessage {
         if (agreement == null) {
             return serverPlayer.clientError("Null diplomatic agreement");
         }
+        // Governors negotiating at a distance: the players themselves.
+        if (agreement.getContext() == DiplomaticTrade.TradeContext.REMOTE
+            || getOurFCGO(game) instanceof Player
+            || getOtherFCGO(game) instanceof Player) {
+            final FreeColGameObject ours = getOurFCGO(game),
+                theirs = getOtherFCGO(game);
+            return (agreement.getContext() != DiplomaticTrade.TradeContext.REMOTE)
+                ? serverPlayer.clientError("Players negotiate only at a distance")
+                : (ours != serverPlayer)
+                ? serverPlayer.clientError("Not our player: " + ours)
+                : (!(theirs instanceof ServerPlayer))
+                ? serverPlayer.clientError("Not a player: " + theirs)
+                : freeColServer.getInGameController().remoteDiplomacy(serverPlayer,
+                    (ServerPlayer)theirs, agreement);
+        }
 
         Unit ourUnit = null;
         Colony ourColony = null;
@@ -283,7 +314,7 @@ public class DiplomacyMessage extends ObjectMessage {
                 && !ourUnit.getTile().isAdjacent(otherUnit.getTile())) {
                 cs = serverPlayer.clientError("Our unit " + ourId
                     + " is not adjacent to other unit " + otherId);
-            } else if (ourColony != null
+            } else if (ourColony != null && !isAnswer(otherUnit, ourColony)
                 && !ourColony.getTile().isAdjacent(otherUnit.getTile())) {
                 cs = serverPlayer.clientError("Our colony " + ourId
                     + " is not adjacent to other unit " + otherId);
@@ -295,7 +326,7 @@ public class DiplomacyMessage extends ObjectMessage {
             if (serverPlayer.owns(otherColony)) {
                 cs = serverPlayer.clientError("Contacting our colony? "
                     + otherId);
-            } else if (ourUnit != null
+            } else if (ourUnit != null && !isAnswer(ourUnit, otherColony)
                 && !ourUnit.getTile().isAdjacent(otherColony.getTile())) {
                 cs = serverPlayer.clientError("Our unit " + ourId
                     + " is not adjacent to other colony " + otherId);
@@ -333,14 +364,16 @@ public class DiplomacyMessage extends ObjectMessage {
             break;
         case DIPLOMATIC:
             cs = (ourUnit != null) 
-                ? ((!ourUnit.hasAbility(Ability.NEGOTIATE))
+                ? ((!ourUnit.hasAbility(Ability.NEGOTIATE)
+                        && !isAnswer(ourUnit, otherColony))
                     ? serverPlayer.clientError("Unit lacks ability"
                         + " to negotiate: " + ourUnit)
                     : (otherColony == null)
                     ? serverPlayer.clientError("Null other settlement")
                     : igc.diplomacy(serverPlayer, ourUnit, otherColony,
                                     agreement))
-                : ((!otherUnit.hasAbility(Ability.NEGOTIATE))
+                : ((!otherUnit.hasAbility(Ability.NEGOTIATE)
+                        && !isAnswer(otherUnit, ourColony))
                     ? serverPlayer.clientError("Unit lacks ability"
                         + " to negotiate: " + otherUnit)
                     : igc.diplomacy(serverPlayer, ourColony, otherUnit,
@@ -351,7 +384,8 @@ public class DiplomacyMessage extends ObjectMessage {
                 ? ((!ourUnit.isCarrier())
                     ? serverPlayer.clientError("Unit is not a carrier: "
                         + ourUnit)
-                    : (!serverPlayer.hasAbility(Ability.TRADE_WITH_FOREIGN_COLONIES))
+                    : (otherColony != null
+                        && !serverPlayer.canTradeWithColoniesOf(otherColony.getOwner()))
                     ? serverPlayer.clientError("Player lacks ability"
                         + " to trade with other Europeans: " + serverPlayer)
                     : (otherColony == null)
@@ -361,7 +395,7 @@ public class DiplomacyMessage extends ObjectMessage {
                 : ((!otherUnit.isCarrier())
                     ? serverPlayer.clientError("Unit is not a carrier: "
                         + otherUnit)
-                    : (!otherPlayer.hasAbility(Ability.TRADE_WITH_FOREIGN_COLONIES))
+                    : (!otherPlayer.canTradeWithColoniesOf(serverPlayer))
                     ? serverPlayer.clientError("Player lacks ability"
                         + " to trade with other Europeans: " + otherPlayer)
                     : igc.diplomacy(serverPlayer, ourColony, otherUnit,

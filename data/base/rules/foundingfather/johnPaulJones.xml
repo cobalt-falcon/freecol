@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- One rules type per file; see data/base/how-to.md, "Rules folders". -->
+<founding-fathers>
+  <founding-father id="model.foundingFather.johnPaulJones" type="military"
+                   weight1="0" weight2="6" weight3="7">
+    <unit id="model.unit.frigate"/>
+  </founding-father>
+</founding-fathers>

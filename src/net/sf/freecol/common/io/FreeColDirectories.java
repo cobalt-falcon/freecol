@@ -89,7 +89,6 @@ public class FreeColDirectories {
 
     private static final String MOD_FILE_SUFFIX = ".fmd";
 
-    private static final String MOD_MESSAGE_FILE_PREFIX = "ModMessages";
 
     private static final String PLURALS_FILE_NAME = "plurals.xml";
 
@@ -97,7 +96,7 @@ public class FreeColDirectories {
 
     private static final String RESOURCE_FILE_SUFFIX = ".properties";
 
-    private static final String RULES_DIRECTORY = "rules";
+    private static final String RULES_DIRECTORY = "rulesets";
 
     private static final String SAVE_DIRECTORY = "save";
 
@@ -588,8 +587,8 @@ public class FreeColDirectories {
         // TODO: Drop trace when BR#3097b is settled
         File dir = deriveAutosaveDirectory();
         setAutosaveDirectory(dir);
-        userModsDirectory = new File(getUserDataDirectory(), MODS_DIRECTORY);
-        if (!insistDirectory(userModsDirectory)) userModsDirectory = null;
+        // Mods belong to the installation, alongside the other game data.
+        userModsDirectory = null;
 
         return null;
     }
@@ -807,7 +806,7 @@ public class FreeColDirectories {
      * @return The FreeCol i18n directory.
      */
     public static File getI18nDirectory() {
-        return new File(getDataDirectory(), I18N_DIRECTORY);
+        return new File(getBaseDirectory(), I18N_DIRECTORY);
     }
 
     /**
@@ -993,17 +992,26 @@ public class FreeColDirectories {
      * @return The predefined maps.
      */
     public static File getMapsDirectory() {
-        return new File(getDataDirectory(), MAPS_DIRECTORY);
+        return new File(getBaseDirectory(), MAPS_DIRECTORY);
     }
 
     /**
-     * Get the map files.
+     * Get the map files of the base game, the given mods and the user,
+     * in that order.  A mod's maps are in its own maps folder, so they
+     * are only offered while the mod is active.
      *
+     * @param mods The active mods.
      * @return A list of map files which may be empty.
      */
-    public static List<File> getMapFileList() {
+    public static List<File> getMapFileList(List<? extends FreeColDataFile> mods) {
+        List<File> dirs = new ArrayList<>();
+        dirs.add(getMapsDirectory());
+        for (FreeColDataFile mod : mods) {
+            dirs.add(new File(mod.getPath(), MAPS_DIRECTORY));
+        }
+        dirs.add(getUserMapsDirectory());
         List<File> ret = new ArrayList<>();
-        for (File f : new File[] { getMapsDirectory(), getUserMapsDirectory() }) {
+        for (File f : dirs) {
             if (f != null && f.isDirectory()) {
                 ret.addAll(collectFiles(f, mapFilter));
             }
@@ -1029,19 +1037,21 @@ public class FreeColDirectories {
      * @return A list of potential mod message file names.
      */
     public static List<String> getModMessageFileNames(Locale locale) {
-        return getLocaleFileNames(MOD_MESSAGE_FILE_PREFIX, MESSAGE_FILE_SUFFIX,
-                                  locale);
+        List<String> result = new ArrayList<>();
+        for (String name : getMessageFileNameList(locale)) {
+            result.add(I18N_DIRECTORY + "/" + name);
+        }
+        return result;
     }
 
     /**
-     * Get a list of the standard and current user mod files.
+     * Get the mod packs installed in data/mods.
      *
      * @return A list of mod {@code File}s.
      */
     public static List<File> getModFileList() {
         List<File> ret = new ArrayList<>();
         ret.addAll(collectFiles(getStandardModsDirectory(), modFileFilter));
-        ret.addAll(collectFiles(getUserModsDirectory(), modFileFilter));
         return ret;
     }
 
@@ -1092,7 +1102,7 @@ public class FreeColDirectories {
      * @return The ruleset directory.
      */
     public static File getRulesDirectory() {
-        return new File(getDataDirectory(), RULES_DIRECTORY);
+        return new File(getBaseDirectory(), RULES_DIRECTORY);
     }
 
     /**

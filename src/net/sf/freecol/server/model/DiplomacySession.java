@@ -47,6 +47,10 @@ public class DiplomacySession extends TimedSession {
     /** The agreement under consideration. */
     private DiplomaticTrade agreement;
 
+    /** The war declarations asked for in the last proposal. */
+    private final java.util.List<net.sf.freecol.common.model.InciteTradeItem> proposedIncites
+        = new java.util.ArrayList<>();
+
     /** The initiating unit. */
     private final Unit unit;
 
@@ -55,6 +59,12 @@ public class DiplomacySession extends TimedSession {
 
     /** The other player's unit (only non-null in first contact cases). */
     private final Unit otherUnit;
+
+    /**
+     * The two governors in a negotiation at a distance, where no unit
+     * or settlement takes part (TradeContext.REMOTE); otherwise null.
+     */
+    private final ServerPlayer remoteOwner, remoteOther;
 
 
     /**
@@ -72,6 +82,7 @@ public class DiplomacySession extends TimedSession {
         this.unit = unit;
         this.settlement = settlement;
         this.otherUnit = null;
+        this.remoteOwner = this.remoteOther = null;
     }
 
     /**
@@ -88,6 +99,46 @@ public class DiplomacySession extends TimedSession {
         this.unit = unit;
         this.settlement = null;
         this.otherUnit = otherUnit;
+        this.remoteOwner = this.remoteOther = null;
+    }
+
+    /**
+     * Start a new diplomacy session at a distance, between the
+     * governors themselves.
+     *
+     * @param owner The {@code ServerPlayer} that proposes.
+     * @param other The {@code ServerPlayer} that is asked.
+     * @param timeout The amount of time to wait for a response.
+     */
+    public DiplomacySession(ServerPlayer owner, ServerPlayer other, long timeout) {
+        super(makeSessionKey(DiplomacySession.class, owner, other), timeout);
+        this.agreement = null;
+        this.unit = null;
+        this.settlement = null;
+        this.otherUnit = null;
+        this.remoteOwner = owner;
+        this.remoteOther = other;
+    }
+
+    /**
+     * Is this a negotiation at a distance?
+     *
+     * @return True if no unit takes part.
+     */
+    public boolean isRemote() {
+        return this.remoteOwner != null;
+    }
+
+    /**
+     * Get the key of the session between two players.  The same for all
+     * kinds of session: two players negotiate about one thing at a time.
+     *
+     * @param p1 The first {@code Player}.
+     * @param p2 The second {@code Player}.
+     * @return A diplomacy session key.
+     */
+    public static String makeDiplomacySessionKey(Player p1, Player p2) {
+        return makeSessionKey(DiplomacySession.class, p1, p2);
     }
 
     /**
@@ -104,12 +155,25 @@ public class DiplomacySession extends TimedSession {
 
 
     /**
+     * Are two players negotiating?
+     *
+     * @param p1 The first {@code Player}.
+     * @param p2 The second {@code Player}.
+     * @return True if there is a session between them.
+     */
+    public static boolean isUnderway(Player p1, Player p2) {
+        return lookup(DiplomacySession.class,
+            makeSessionKey(DiplomacySession.class, p1, p2)) != null;
+    }
+
+    /**
      * Get the game this session is in.
      *
      * @return The enclosing {@code ServerGame}.
      */
     private ServerGame getGame() {
-        return (ServerGame)this.unit.getGame();
+        return (ServerGame)((isRemote()) ? this.remoteOwner.getGame()
+            : this.unit.getGame());
     }
 
     /**
@@ -128,6 +192,25 @@ public class DiplomacySession extends TimedSession {
      */
     public void setAgreement(DiplomaticTrade agreement) {
         this.agreement = agreement;
+        this.proposedIncites.clear();
+        if (agreement != null) {
+            for (net.sf.freecol.common.model.TradeItem ti : agreement.getItems()) {
+                if (ti instanceof net.sf.freecol.common.model.InciteTradeItem) {
+                    this.proposedIncites.add((net.sf.freecol.common.model.InciteTradeItem)ti);
+                }
+            }
+        }
+    }
+
+    /**
+     * Get the war declarations asked for in the last proposal.  Kept
+     * apart from the agreement, which the other side may change in
+     * place while answering.
+     *
+     * @return The proposed {@code InciteTradeItem}s.
+     */
+    public java.util.List<net.sf.freecol.common.model.InciteTradeItem> getProposedIncites() {
+        return new java.util.ArrayList<>(this.proposedIncites);
     }
     
     /**
@@ -163,7 +246,8 @@ public class DiplomacySession extends TimedSession {
      * @return The {@code ServerPlayer} that owns the initiating unit.
      */
     private ServerPlayer getOwner() {
-        return (ServerPlayer)this.unit.getOwner();
+        return (isRemote()) ? this.remoteOwner
+            : (ServerPlayer)this.unit.getOwner();
     }
 
     /**
@@ -172,6 +256,7 @@ public class DiplomacySession extends TimedSession {
      * @return The {@code ServerPlayer} that owns the other settlement or unit.
      */
     private ServerPlayer getOtherPlayer() {
+        if (isRemote()) return this.remoteOther;
         return (ServerPlayer)((this.settlement != null)
             ? this.settlement.getOwner()
             : this.otherUnit.getOwner());
@@ -196,6 +281,11 @@ public class DiplomacySession extends TimedSession {
      * @return A new {@code DiplomacyMessage} for the destination player.
      */
     public DiplomacyMessage getMessage(Player destination) {
+        if (isRemote()) {
+            return new DiplomacyMessage(destination,
+                (destination == this.remoteOwner) ? this.remoteOther
+                    : this.remoteOwner, this.agreement);
+        }
         return (destination.owns(this.unit))
             ? ((this.otherUnit == null)
                 ? new DiplomacyMessage(this.unit, this.settlement, this.agreement)
@@ -214,6 +304,10 @@ public class DiplomacySession extends TimedSession {
      */
     public boolean isCompatible(FreeColGameObject fcgo1,
                                 FreeColGameObject fcgo2) {
+        if (isRemote()) {
+            return (fcgo1 == this.remoteOwner && fcgo2 == this.remoteOther)
+                || (fcgo1 == this.remoteOther && fcgo2 == this.remoteOwner);
+        }
         return (fcgo1 == (FreeColGameObject)this.unit
             && (fcgo2 == (FreeColGameObject)this.settlement
                 || fcgo2 == (FreeColGameObject)this.otherUnit))
@@ -286,8 +380,10 @@ public class DiplomacySession extends TimedSession {
             Player rp = this.agreement.getRecipient();
             cs.add(See.only(rp), getMessage(rp));
         }
-        this.unit.setMovesLeft(0);
-        cs.add(See.only(getOwner()), this.unit);
+        if (this.unit != null) {
+            this.unit.setMovesLeft(0);
+            cs.add(See.only(getOwner()), this.unit);
+        }
     }
 
     /**

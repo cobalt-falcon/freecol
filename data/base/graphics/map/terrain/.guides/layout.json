@@ -1,0 +1,2901 @@
+{
+  "canvas": {
+    "base": [
+      128,
+      64
+    ],
+    "relief": [
+      128,
+      96
+    ],
+    "forest": [
+      128,
+      84
+    ]
+  },
+  "diamond": [
+    [
+      64,
+      0
+    ],
+    [
+      128,
+      32
+    ],
+    [
+      64,
+      64
+    ],
+    [
+      0,
+      32
+    ]
+  ],
+  "bit_order": [
+    "ne",
+    "se",
+    "sw",
+    "nw"
+  ],
+  "edge_midpoints": [
+    [
+      96,
+      16
+    ],
+    [
+      96,
+      48
+    ],
+    [
+      32,
+      48
+    ],
+    [
+      32,
+      16
+    ]
+  ],
+  "relief_edge_elevation": 4,
+  "relief": {
+    "masks": 16,
+    "phases": 8,
+    "phase_formula": "floorMod(x,2) + 2*floorMod(y,4)",
+    "logical_images_per_kind": 121,
+    "resource_pattern": "image.tileoverlay.model.tile.<kind>.connected.m<mask>.p<phase>"
+  },
+  "forest": {
+    "mask_digits": "NE, SE, SW, NW; nonzero river magnitude becomes 1",
+    "no_river": "base forest image",
+    "river_0000_editor_fallback": "0100",
+    "corners": [
+      "n",
+      "e",
+      "s",
+      "w"
+    ]
+  },
+  "river": {
+    "connection_sides": [
+      "ne",
+      "se",
+      "sw",
+      "nw"
+    ],
+    "magnitudes": [
+      1,
+      2
+    ],
+    "minor_major_share_ports": true
+  },
+  "coast": {
+    "mask_alpha": "water coverage; low alpha reveals sand",
+    "names": "alphabetically sorted land-neighbour directions; corner names covered by edges are omitted"
+  },
+  "guide_sizes": [
+    128,
+    512
+  ],
+  "records": [
+    {
+      "name": "geometry/tile",
+      "canvas": [
+        128,
+        64
+      ],
+      "map_offset": [
+        0,
+        0
+      ],
+      "kind": "geometry"
+    },
+    {
+      "name": "geometry/relief",
+      "canvas": [
+        128,
+        96
+      ],
+      "map_offset": [
+        0,
+        -32
+      ],
+      "kind": "height-guide"
+    },
+    {
+      "name": "geometry/forest",
+      "canvas": [
+        128,
+        84
+      ],
+      "map_offset": [
+        0,
+        -20
+      ],
+      "kind": "height-guide"
+    },
+    {
+      "name": "edges/ne",
+      "canvas": [
+        128,
+        64
+      ],
+      "map_offset": [
+        0,
+        0
+      ],
+      "kind": "shared-edge",
+      "opposite": "sw"
+    },
+    {
+      "name": "edges/se",
+      "canvas": [
+        128,
+        64
+      ],
+      "map_offset": [
+        0,
+        0
+      ],
+      "kind": "shared-edge",
+      "opposite": "nw"
+    },
+    {
+      "name": "edges/sw",
+      "canvas": [
+        128,
+        64
+      ],
+      "map_offset": [
+        0,
+        0
+      ],
+      "kind": "shared-edge",
+      "opposite": "ne"
+    },
+    {
+      "name": "edges/nw",
+      "canvas": [
+        128,
+        64
+      ],
+      "map_offset": [
+        0,
+        0
+      ],
+      "kind": "shared-edge",
+      "opposite": "se"
+    },
+    {
+      "name": "relief/m00",
+      "canvas": [
+        128,
+        96
+      ],
+      "map_offset": [
+        0,
+        -32
+      ],
+      "kind": "relief",
+      "mask": 0,
+      "directions": [],
+      "river_style": "0000"
+    },
+    {
+      "name": "river/m00",
+      "canvas": [
+        128,
+        64
+      ],
+      "map_offset": [
+        0,
+        0
+      ],
+      "kind": "river",
+      "mask": 0,
+      "directions": [],
+      "river_style": "0000"
+    },
+    {
+      "name": "forest/m00",
+      "canvas": [
+        128,
+        84
+      ],
+      "map_offset": [
+        0,
+        -20
+      ],
+      "kind": "forest",
+      "mask": 0,
+      "directions": [],
+      "river_style": "0000"
+    },
+    {
+      "name": "relief/m01",
+      "canvas": [
+        128,
+        96
+      ],
+      "map_offset": [
+        0,
+        -32
+      ],
+      "kind": "relief",
+      "mask": 1,
+      "directions": [
+        "ne"
+      ],
+      "river_style": "1000"
+    },
+    {
+      "name": "river/m01",
+      "canvas": [
+        128,
+        64
+      ],
+      "map_offset": [
+        0,
+        0
+      ],
+      "kind": "river",
+      "mask": 1,
+      "directions": [
+        "ne"
+      ],
+      "river_style": "1000"
+    },
+    {
+      "name": "forest/m01",
+      "canvas": [
+        128,
+        84
+      ],
+      "map_offset": [
+        0,
+        -20
+      ],
+      "kind": "forest",
+      "mask": 1,
+      "directions": [
+        "ne"
+      ],
+      "river_style": "1000"
+    },
+    {
+      "name": "relief/m02",
+      "canvas": [
+        128,
+        96
+      ],
+      "map_offset": [
+        0,
+        -32
+      ],
+      "kind": "relief",
+      "mask": 2,
+      "directions": [
+        "se"
+      ],
+      "river_style": "0100"
+    },
+    {
+      "name": "river/m02",
+      "canvas": [
+        128,
+        64
+      ],
+      "map_offset": [
+        0,
+        0
+      ],
+      "kind": "river",
+      "mask": 2,
+      "directions": [
+        "se"
+      ],
+      "river_style": "0100"
+    },
+    {
+      "name": "forest/m02",
+      "canvas": [
+        128,
+        84
+      ],
+      "map_offset": [
+        0,
+        -20
+      ],
+      "kind": "forest",
+      "mask": 2,
+      "directions": [
+        "se"
+      ],
+      "river_style": "0100"
+    },
+    {
+      "name": "relief/m03",
+      "canvas": [
+        128,
+        96
+      ],
+      "map_offset": [
+        0,
+        -32
+      ],
+      "kind": "relief",
+      "mask": 3,
+      "directions": [
+        "ne",
+        "se"
+      ],
+      "river_style": "1100"
+    },
+    {
+      "name": "river/m03",
+      "canvas": [
+        128,
+        64
+      ],
+      "map_offset": [
+        0,
+        0
+      ],
+      "kind": "river",
+      "mask": 3,
+      "directions": [
+        "ne",
+        "se"
+      ],
+      "river_style": "1100"
+    },
+    {
+      "name": "forest/m03",
+      "canvas": [
+        128,
+        84
+      ],
+      "map_offset": [
+        0,
+        -20
+      ],
+      "kind": "forest",
+      "mask": 3,
+      "directions": [
+        "ne",
+        "se"
+      ],
+      "river_style": "1100"
+    },
+    {
+      "name": "relief/m04",
+      "canvas": [
+        128,
+        96
+      ],
+      "map_offset": [
+        0,
+        -32
+      ],
+      "kind": "relief",
+      "mask": 4,
+      "directions": [
+        "sw"
+      ],
+      "river_style": "0010"
+    },
+    {
+      "name": "river/m04",
+      "canvas": [
+        128,
+        64
+      ],
+      "map_offset": [
+        0,
+        0
+      ],
+      "kind": "river",
+      "mask": 4,
+      "directions": [
+        "sw"
+      ],
+      "river_style": "0010"
+    },
+    {
+      "name": "forest/m04",
+      "canvas": [
+        128,
+        84
+      ],
+      "map_offset": [
+        0,
+        -20
+      ],
+      "kind": "forest",
+      "mask": 4,
+      "directions": [
+        "sw"
+      ],
+      "river_style": "0010"
+    },
+    {
+      "name": "relief/m05",
+      "canvas": [
+        128,
+        96
+      ],
+      "map_offset": [
+        0,
+        -32
+      ],
+      "kind": "relief",
+      "mask": 5,
+      "directions": [
+        "ne",
+        "sw"
+      ],
+      "river_style": "1010"
+    },
+    {
+      "name": "river/m05",
+      "canvas": [
+        128,
+        64
+      ],
+      "map_offset": [
+        0,
+        0
+      ],
+      "kind": "river",
+      "mask": 5,
+      "directions": [
+        "ne",
+        "sw"
+      ],
+      "river_style": "1010"
+    },
+    {
+      "name": "forest/m05",
+      "canvas": [
+        128,
+        84
+      ],
+      "map_offset": [
+        0,
+        -20
+      ],
+      "kind": "forest",
+      "mask": 5,
+      "directions": [
+        "ne",
+        "sw"
+      ],
+      "river_style": "1010"
+    },
+    {
+      "name": "relief/m06",
+      "canvas": [
+        128,
+        96
+      ],
+      "map_offset": [
+        0,
+        -32
+      ],
+      "kind": "relief",
+      "mask": 6,
+      "directions": [
+        "se",
+        "sw"
+      ],
+      "river_style": "0110"
+    },
+    {
+      "name": "river/m06",
+      "canvas": [
+        128,
+        64
+      ],
+      "map_offset": [
+        0,
+        0
+      ],
+      "kind": "river",
+      "mask": 6,
+      "directions": [
+        "se",
+        "sw"
+      ],
+      "river_style": "0110"
+    },
+    {
+      "name": "forest/m06",
+      "canvas": [
+        128,
+        84
+      ],
+      "map_offset": [
+        0,
+        -20
+      ],
+      "kind": "forest",
+      "mask": 6,
+      "directions": [
+        "se",
+        "sw"
+      ],
+      "river_style": "0110"
+    },
+    {
+      "name": "relief/m07",
+      "canvas": [
+        128,
+        96
+      ],
+      "map_offset": [
+        0,
+        -32
+      ],
+      "kind": "relief",
+      "mask": 7,
+      "directions": [
+        "ne",
+        "se",
+        "sw"
+      ],
+      "river_style": "1110"
+    },
+    {
+      "name": "river/m07",
+      "canvas": [
+        128,
+        64
+      ],
+      "map_offset": [
+        0,
+        0
+      ],
+      "kind": "river",
+      "mask": 7,
+      "directions": [
+        "ne",
+        "se",
+        "sw"
+      ],
+      "river_style": "1110"
+    },
+    {
+      "name": "forest/m07",
+      "canvas": [
+        128,
+        84
+      ],
+      "map_offset": [
+        0,
+        -20
+      ],
+      "kind": "forest",
+      "mask": 7,
+      "directions": [
+        "ne",
+        "se",
+        "sw"
+      ],
+      "river_style": "1110"
+    },
+    {
+      "name": "relief/m08",
+      "canvas": [
+        128,
+        96
+      ],
+      "map_offset": [
+        0,
+        -32
+      ],
+      "kind": "relief",
+      "mask": 8,
+      "directions": [
+        "nw"
+      ],
+      "river_style": "0001"
+    },
+    {
+      "name": "river/m08",
+      "canvas": [
+        128,
+        64
+      ],
+      "map_offset": [
+        0,
+        0
+      ],
+      "kind": "river",
+      "mask": 8,
+      "directions": [
+        "nw"
+      ],
+      "river_style": "0001"
+    },
+    {
+      "name": "forest/m08",
+      "canvas": [
+        128,
+        84
+      ],
+      "map_offset": [
+        0,
+        -20
+      ],
+      "kind": "forest",
+      "mask": 8,
+      "directions": [
+        "nw"
+      ],
+      "river_style": "0001"
+    },
+    {
+      "name": "relief/m09",
+      "canvas": [
+        128,
+        96
+      ],
+      "map_offset": [
+        0,
+        -32
+      ],
+      "kind": "relief",
+      "mask": 9,
+      "directions": [
+        "ne",
+        "nw"
+      ],
+      "river_style": "1001"
+    },
+    {
+      "name": "river/m09",
+      "canvas": [
+        128,
+        64
+      ],
+      "map_offset": [
+        0,
+        0
+      ],
+      "kind": "river",
+      "mask": 9,
+      "directions": [
+        "ne",
+        "nw"
+      ],
+      "river_style": "1001"
+    },
+    {
+      "name": "forest/m09",
+      "canvas": [
+        128,
+        84
+      ],
+      "map_offset": [
+        0,
+        -20
+      ],
+      "kind": "forest",
+      "mask": 9,
+      "directions": [
+        "ne",
+        "nw"
+      ],
+      "river_style": "1001"
+    },
+    {
+      "name": "relief/m10",
+      "canvas": [
+        128,
+        96
+      ],
+      "map_offset": [
+        0,
+        -32
+      ],
+      "kind": "relief",
+      "mask": 10,
+      "directions": [
+        "se",
+        "nw"
+      ],
+      "river_style": "0101"
+    },
+    {
+      "name": "river/m10",
+      "canvas": [
+        128,
+        64
+      ],
+      "map_offset": [
+        0,
+        0
+      ],
+      "kind": "river",
+      "mask": 10,
+      "directions": [
+        "se",
+        "nw"
+      ],
+      "river_style": "0101"
+    },
+    {
+      "name": "forest/m10",
+      "canvas": [
+        128,
+        84
+      ],
+      "map_offset": [
+        0,
+        -20
+      ],
+      "kind": "forest",
+      "mask": 10,
+      "directions": [
+        "se",
+        "nw"
+      ],
+      "river_style": "0101"
+    },
+    {
+      "name": "relief/m11",
+      "canvas": [
+        128,
+        96
+      ],
+      "map_offset": [
+        0,
+        -32
+      ],
+      "kind": "relief",
+      "mask": 11,
+      "directions": [
+        "ne",
+        "se",
+        "nw"
+      ],
+      "river_style": "1101"
+    },
+    {
+      "name": "river/m11",
+      "canvas": [
+        128,
+        64
+      ],
+      "map_offset": [
+        0,
+        0
+      ],
+      "kind": "river",
+      "mask": 11,
+      "directions": [
+        "ne",
+        "se",
+        "nw"
+      ],
+      "river_style": "1101"
+    },
+    {
+      "name": "forest/m11",
+      "canvas": [
+        128,
+        84
+      ],
+      "map_offset": [
+        0,
+        -20
+      ],
+      "kind": "forest",
+      "mask": 11,
+      "directions": [
+        "ne",
+        "se",
+        "nw"
+      ],
+      "river_style": "1101"
+    },
+    {
+      "name": "relief/m12",
+      "canvas": [
+        128,
+        96
+      ],
+      "map_offset": [
+        0,
+        -32
+      ],
+      "kind": "relief",
+      "mask": 12,
+      "directions": [
+        "sw",
+        "nw"
+      ],
+      "river_style": "0011"
+    },
+    {
+      "name": "river/m12",
+      "canvas": [
+        128,
+        64
+      ],
+      "map_offset": [
+        0,
+        0
+      ],
+      "kind": "river",
+      "mask": 12,
+      "directions": [
+        "sw",
+        "nw"
+      ],
+      "river_style": "0011"
+    },
+    {
+      "name": "forest/m12",
+      "canvas": [
+        128,
+        84
+      ],
+      "map_offset": [
+        0,
+        -20
+      ],
+      "kind": "forest",
+      "mask": 12,
+      "directions": [
+        "sw",
+        "nw"
+      ],
+      "river_style": "0011"
+    },
+    {
+      "name": "relief/m13",
+      "canvas": [
+        128,
+        96
+      ],
+      "map_offset": [
+        0,
+        -32
+      ],
+      "kind": "relief",
+      "mask": 13,
+      "directions": [
+        "ne",
+        "sw",
+        "nw"
+      ],
+      "river_style": "1011"
+    },
+    {
+      "name": "river/m13",
+      "canvas": [
+        128,
+        64
+      ],
+      "map_offset": [
+        0,
+        0
+      ],
+      "kind": "river",
+      "mask": 13,
+      "directions": [
+        "ne",
+        "sw",
+        "nw"
+      ],
+      "river_style": "1011"
+    },
+    {
+      "name": "forest/m13",
+      "canvas": [
+        128,
+        84
+      ],
+      "map_offset": [
+        0,
+        -20
+      ],
+      "kind": "forest",
+      "mask": 13,
+      "directions": [
+        "ne",
+        "sw",
+        "nw"
+      ],
+      "river_style": "1011"
+    },
+    {
+      "name": "relief/m14",
+      "canvas": [
+        128,
+        96
+      ],
+      "map_offset": [
+        0,
+        -32
+      ],
+      "kind": "relief",
+      "mask": 14,
+      "directions": [
+        "se",
+        "sw",
+        "nw"
+      ],
+      "river_style": "0111"
+    },
+    {
+      "name": "river/m14",
+      "canvas": [
+        128,
+        64
+      ],
+      "map_offset": [
+        0,
+        0
+      ],
+      "kind": "river",
+      "mask": 14,
+      "directions": [
+        "se",
+        "sw",
+        "nw"
+      ],
+      "river_style": "0111"
+    },
+    {
+      "name": "forest/m14",
+      "canvas": [
+        128,
+        84
+      ],
+      "map_offset": [
+        0,
+        -20
+      ],
+      "kind": "forest",
+      "mask": 14,
+      "directions": [
+        "se",
+        "sw",
+        "nw"
+      ],
+      "river_style": "0111"
+    },
+    {
+      "name": "relief/m15",
+      "canvas": [
+        128,
+        96
+      ],
+      "map_offset": [
+        0,
+        -32
+      ],
+      "kind": "relief",
+      "mask": 15,
+      "directions": [
+        "ne",
+        "se",
+        "sw",
+        "nw"
+      ],
+      "river_style": "1111"
+    },
+    {
+      "name": "river/m15",
+      "canvas": [
+        128,
+        64
+      ],
+      "map_offset": [
+        0,
+        0
+      ],
+      "kind": "river",
+      "mask": 15,
+      "directions": [
+        "ne",
+        "se",
+        "sw",
+        "nw"
+      ],
+      "river_style": "1111"
+    },
+    {
+      "name": "forest/m15",
+      "canvas": [
+        128,
+        84
+      ],
+      "map_offset": [
+        0,
+        -20
+      ],
+      "kind": "forest",
+      "mask": 15,
+      "directions": [
+        "ne",
+        "se",
+        "sw",
+        "nw"
+      ],
+      "river_style": "1111"
+    },
+    {
+      "name": "coast/beach_mask_e",
+      "canvas": [
+        128,
+        64
+      ],
+      "map_offset": [
+        0,
+        0
+      ],
+      "kind": "existing-coast-mask",
+      "source": "data/base/graphics/map/terrain/beach_masks/beach_mask_e.png",
+      "alpha_role": "water coverage; low alpha reveals sand"
+    },
+    {
+      "name": "coast/beach_mask_e_n",
+      "canvas": [
+        128,
+        64
+      ],
+      "map_offset": [
+        0,
+        0
+      ],
+      "kind": "existing-coast-mask",
+      "source": "data/base/graphics/map/terrain/beach_masks/beach_mask_e_n.png",
+      "alpha_role": "water coverage; low alpha reveals sand"
+    },
+    {
+      "name": "coast/beach_mask_e_n_s",
+      "canvas": [
+        128,
+        64
+      ],
+      "map_offset": [
+        0,
+        0
+      ],
+      "kind": "existing-coast-mask",
+      "source": "data/base/graphics/map/terrain/beach_masks/beach_mask_e_n_s.png",
+      "alpha_role": "water coverage; low alpha reveals sand"
+    },
+    {
+      "name": "coast/beach_mask_e_n_s_w",
+      "canvas": [
+        128,
+        64
+      ],
+      "map_offset": [
+        0,
+        0
+      ],
+      "kind": "existing-coast-mask",
+      "source": "data/base/graphics/map/terrain/beach_masks/beach_mask_e_n_s_w.png",
+      "alpha_role": "water coverage; low alpha reveals sand"
+    },
+    {
+      "name": "coast/beach_mask_e_n_sw",
+      "canvas": [
+        128,
+        64
+      ],
+      "map_offset": [
+        0,
+        0
+      ],
+      "kind": "existing-coast-mask",
+      "source": "data/base/graphics/map/terrain/beach_masks/beach_mask_e_n_sw.png",
+      "alpha_role": "water coverage; low alpha reveals sand"
+    },
+    {
+      "name": "coast/beach_mask_e_n_w",
+      "canvas": [
+        128,
+        64
+      ],
+      "map_offset": [
+        0,
+        0
+      ],
+      "kind": "existing-coast-mask",
+      "source": "data/base/graphics/map/terrain/beach_masks/beach_mask_e_n_w.png",
+      "alpha_role": "water coverage; low alpha reveals sand"
+    },
+    {
+      "name": "coast/beach_mask_e_nw",
+      "canvas": [
+        128,
+        64
+      ],
+      "map_offset": [
+        0,
+        0
+      ],
+      "kind": "existing-coast-mask",
+      "source": "data/base/graphics/map/terrain/beach_masks/beach_mask_e_nw.png",
+      "alpha_role": "water coverage; low alpha reveals sand"
+    },
+    {
+      "name": "coast/beach_mask_e_nw_s",
+      "canvas": [
+        128,
+        64
+      ],
+      "map_offset": [
+        0,
+        0
+      ],
+      "kind": "existing-coast-mask",
+      "source": "data/base/graphics/map/terrain/beach_masks/beach_mask_e_nw_s.png",
+      "alpha_role": "water coverage; low alpha reveals sand"
+    },
+    {
+      "name": "coast/beach_mask_e_nw_sw",
+      "canvas": [
+        128,
+        64
+      ],
+      "map_offset": [
+        0,
+        0
+      ],
+      "kind": "existing-coast-mask",
+      "source": "data/base/graphics/map/terrain/beach_masks/beach_mask_e_nw_sw.png",
+      "alpha_role": "water coverage; low alpha reveals sand"
+    },
+    {
+      "name": "coast/beach_mask_e_s",
+      "canvas": [
+        128,
+        64
+      ],
+      "map_offset": [
+        0,
+        0
+      ],
+      "kind": "existing-coast-mask",
+      "source": "data/base/graphics/map/terrain/beach_masks/beach_mask_e_s.png",
+      "alpha_role": "water coverage; low alpha reveals sand"
+    },
+    {
+      "name": "coast/beach_mask_e_s_w",
+      "canvas": [
+        128,
+        64
+      ],
+      "map_offset": [
+        0,
+        0
+      ],
+      "kind": "existing-coast-mask",
+      "source": "data/base/graphics/map/terrain/beach_masks/beach_mask_e_s_w.png",
+      "alpha_role": "water coverage; low alpha reveals sand"
+    },
+    {
+      "name": "coast/beach_mask_e_sw",
+      "canvas": [
+        128,
+        64
+      ],
+      "map_offset": [
+        0,
+        0
+      ],
+      "kind": "existing-coast-mask",
+      "source": "data/base/graphics/map/terrain/beach_masks/beach_mask_e_sw.png",
+      "alpha_role": "water coverage; low alpha reveals sand"
+    },
+    {
+      "name": "coast/beach_mask_e_w",
+      "canvas": [
+        128,
+        64
+      ],
+      "map_offset": [
+        0,
+        0
+      ],
+      "kind": "existing-coast-mask",
+      "source": "data/base/graphics/map/terrain/beach_masks/beach_mask_e_w.png",
+      "alpha_role": "water coverage; low alpha reveals sand"
+    },
+    {
+      "name": "coast/beach_mask_n",
+      "canvas": [
+        128,
+        64
+      ],
+      "map_offset": [
+        0,
+        0
+      ],
+      "kind": "existing-coast-mask",
+      "source": "data/base/graphics/map/terrain/beach_masks/beach_mask_n.png",
+      "alpha_role": "water coverage; low alpha reveals sand"
+    },
+    {
+      "name": "coast/beach_mask_n_s",
+      "canvas": [
+        128,
+        64
+      ],
+      "map_offset": [
+        0,
+        0
+      ],
+      "kind": "existing-coast-mask",
+      "source": "data/base/graphics/map/terrain/beach_masks/beach_mask_n_s.png",
+      "alpha_role": "water coverage; low alpha reveals sand"
+    },
+    {
+      "name": "coast/beach_mask_n_s_w",
+      "canvas": [
+        128,
+        64
+      ],
+      "map_offset": [
+        0,
+        0
+      ],
+      "kind": "existing-coast-mask",
+      "source": "data/base/graphics/map/terrain/beach_masks/beach_mask_n_s_w.png",
+      "alpha_role": "water coverage; low alpha reveals sand"
+    },
+    {
+      "name": "coast/beach_mask_n_se",
+      "canvas": [
+        128,
+        64
+      ],
+      "map_offset": [
+        0,
+        0
+      ],
+      "kind": "existing-coast-mask",
+      "source": "data/base/graphics/map/terrain/beach_masks/beach_mask_n_se.png",
+      "alpha_role": "water coverage; low alpha reveals sand"
+    },
+    {
+      "name": "coast/beach_mask_n_se_sw",
+      "canvas": [
+        128,
+        64
+      ],
+      "map_offset": [
+        0,
+        0
+      ],
+      "kind": "existing-coast-mask",
+      "source": "data/base/graphics/map/terrain/beach_masks/beach_mask_n_se_sw.png",
+      "alpha_role": "water coverage; low alpha reveals sand"
+    },
+    {
+      "name": "coast/beach_mask_n_se_w",
+      "canvas": [
+        128,
+        64
+      ],
+      "map_offset": [
+        0,
+        0
+      ],
+      "kind": "existing-coast-mask",
+      "source": "data/base/graphics/map/terrain/beach_masks/beach_mask_n_se_w.png",
+      "alpha_role": "water coverage; low alpha reveals sand"
+    },
+    {
+      "name": "coast/beach_mask_n_sw",
+      "canvas": [
+        128,
+        64
+      ],
+      "map_offset": [
+        0,
+        0
+      ],
+      "kind": "existing-coast-mask",
+      "source": "data/base/graphics/map/terrain/beach_masks/beach_mask_n_sw.png",
+      "alpha_role": "water coverage; low alpha reveals sand"
+    },
+    {
+      "name": "coast/beach_mask_n_w",
+      "canvas": [
+        128,
+        64
+      ],
+      "map_offset": [
+        0,
+        0
+      ],
+      "kind": "existing-coast-mask",
+      "source": "data/base/graphics/map/terrain/beach_masks/beach_mask_n_w.png",
+      "alpha_role": "water coverage; low alpha reveals sand"
+    },
+    {
+      "name": "coast/beach_mask_ne",
+      "canvas": [
+        128,
+        64
+      ],
+      "map_offset": [
+        0,
+        0
+      ],
+      "kind": "existing-coast-mask",
+      "source": "data/base/graphics/map/terrain/beach_masks/beach_mask_ne.png",
+      "alpha_role": "water coverage; low alpha reveals sand"
+    },
+    {
+      "name": "coast/beach_mask_ne_nw",
+      "canvas": [
+        128,
+        64
+      ],
+      "map_offset": [
+        0,
+        0
+      ],
+      "kind": "existing-coast-mask",
+      "source": "data/base/graphics/map/terrain/beach_masks/beach_mask_ne_nw.png",
+      "alpha_role": "water coverage; low alpha reveals sand"
+    },
+    {
+      "name": "coast/beach_mask_ne_nw_s",
+      "canvas": [
+        128,
+        64
+      ],
+      "map_offset": [
+        0,
+        0
+      ],
+      "kind": "existing-coast-mask",
+      "source": "data/base/graphics/map/terrain/beach_masks/beach_mask_ne_nw_s.png",
+      "alpha_role": "water coverage; low alpha reveals sand"
+    },
+    {
+      "name": "coast/beach_mask_ne_nw_se",
+      "canvas": [
+        128,
+        64
+      ],
+      "map_offset": [
+        0,
+        0
+      ],
+      "kind": "existing-coast-mask",
+      "source": "data/base/graphics/map/terrain/beach_masks/beach_mask_ne_nw_se.png",
+      "alpha_role": "water coverage; low alpha reveals sand"
+    },
+    {
+      "name": "coast/beach_mask_ne_nw_se_sw",
+      "canvas": [
+        128,
+        64
+      ],
+      "map_offset": [
+        0,
+        0
+      ],
+      "kind": "existing-coast-mask",
+      "source": "data/base/graphics/map/terrain/beach_masks/beach_mask_ne_nw_se_sw.png",
+      "alpha_role": "water coverage; low alpha reveals sand"
+    },
+    {
+      "name": "coast/beach_mask_ne_nw_sw",
+      "canvas": [
+        128,
+        64
+      ],
+      "map_offset": [
+        0,
+        0
+      ],
+      "kind": "existing-coast-mask",
+      "source": "data/base/graphics/map/terrain/beach_masks/beach_mask_ne_nw_sw.png",
+      "alpha_role": "water coverage; low alpha reveals sand"
+    },
+    {
+      "name": "coast/beach_mask_ne_s",
+      "canvas": [
+        128,
+        64
+      ],
+      "map_offset": [
+        0,
+        0
+      ],
+      "kind": "existing-coast-mask",
+      "source": "data/base/graphics/map/terrain/beach_masks/beach_mask_ne_s.png",
+      "alpha_role": "water coverage; low alpha reveals sand"
+    },
+    {
+      "name": "coast/beach_mask_ne_s_w",
+      "canvas": [
+        128,
+        64
+      ],
+      "map_offset": [
+        0,
+        0
+      ],
+      "kind": "existing-coast-mask",
+      "source": "data/base/graphics/map/terrain/beach_masks/beach_mask_ne_s_w.png",
+      "alpha_role": "water coverage; low alpha reveals sand"
+    },
+    {
+      "name": "coast/beach_mask_ne_se",
+      "canvas": [
+        128,
+        64
+      ],
+      "map_offset": [
+        0,
+        0
+      ],
+      "kind": "existing-coast-mask",
+      "source": "data/base/graphics/map/terrain/beach_masks/beach_mask_ne_se.png",
+      "alpha_role": "water coverage; low alpha reveals sand"
+    },
+    {
+      "name": "coast/beach_mask_ne_se_sw",
+      "canvas": [
+        128,
+        64
+      ],
+      "map_offset": [
+        0,
+        0
+      ],
+      "kind": "existing-coast-mask",
+      "source": "data/base/graphics/map/terrain/beach_masks/beach_mask_ne_se_sw.png",
+      "alpha_role": "water coverage; low alpha reveals sand"
+    },
+    {
+      "name": "coast/beach_mask_ne_se_w",
+      "canvas": [
+        128,
+        64
+      ],
+      "map_offset": [
+        0,
+        0
+      ],
+      "kind": "existing-coast-mask",
+      "source": "data/base/graphics/map/terrain/beach_masks/beach_mask_ne_se_w.png",
+      "alpha_role": "water coverage; low alpha reveals sand"
+    },
+    {
+      "name": "coast/beach_mask_ne_sw",
+      "canvas": [
+        128,
+        64
+      ],
+      "map_offset": [
+        0,
+        0
+      ],
+      "kind": "existing-coast-mask",
+      "source": "data/base/graphics/map/terrain/beach_masks/beach_mask_ne_sw.png",
+      "alpha_role": "water coverage; low alpha reveals sand"
+    },
+    {
+      "name": "coast/beach_mask_ne_w",
+      "canvas": [
+        128,
+        64
+      ],
+      "map_offset": [
+        0,
+        0
+      ],
+      "kind": "existing-coast-mask",
+      "source": "data/base/graphics/map/terrain/beach_masks/beach_mask_ne_w.png",
+      "alpha_role": "water coverage; low alpha reveals sand"
+    },
+    {
+      "name": "coast/beach_mask_nw",
+      "canvas": [
+        128,
+        64
+      ],
+      "map_offset": [
+        0,
+        0
+      ],
+      "kind": "existing-coast-mask",
+      "source": "data/base/graphics/map/terrain/beach_masks/beach_mask_nw.png",
+      "alpha_role": "water coverage; low alpha reveals sand"
+    },
+    {
+      "name": "coast/beach_mask_nw_s",
+      "canvas": [
+        128,
+        64
+      ],
+      "map_offset": [
+        0,
+        0
+      ],
+      "kind": "existing-coast-mask",
+      "source": "data/base/graphics/map/terrain/beach_masks/beach_mask_nw_s.png",
+      "alpha_role": "water coverage; low alpha reveals sand"
+    },
+    {
+      "name": "coast/beach_mask_nw_se",
+      "canvas": [
+        128,
+        64
+      ],
+      "map_offset": [
+        0,
+        0
+      ],
+      "kind": "existing-coast-mask",
+      "source": "data/base/graphics/map/terrain/beach_masks/beach_mask_nw_se.png",
+      "alpha_role": "water coverage; low alpha reveals sand"
+    },
+    {
+      "name": "coast/beach_mask_nw_se_sw",
+      "canvas": [
+        128,
+        64
+      ],
+      "map_offset": [
+        0,
+        0
+      ],
+      "kind": "existing-coast-mask",
+      "source": "data/base/graphics/map/terrain/beach_masks/beach_mask_nw_se_sw.png",
+      "alpha_role": "water coverage; low alpha reveals sand"
+    },
+    {
+      "name": "coast/beach_mask_nw_sw",
+      "canvas": [
+        128,
+        64
+      ],
+      "map_offset": [
+        0,
+        0
+      ],
+      "kind": "existing-coast-mask",
+      "source": "data/base/graphics/map/terrain/beach_masks/beach_mask_nw_sw.png",
+      "alpha_role": "water coverage; low alpha reveals sand"
+    },
+    {
+      "name": "coast/beach_mask_s",
+      "canvas": [
+        128,
+        64
+      ],
+      "map_offset": [
+        0,
+        0
+      ],
+      "kind": "existing-coast-mask",
+      "source": "data/base/graphics/map/terrain/beach_masks/beach_mask_s.png",
+      "alpha_role": "water coverage; low alpha reveals sand"
+    },
+    {
+      "name": "coast/beach_mask_s_w",
+      "canvas": [
+        128,
+        64
+      ],
+      "map_offset": [
+        0,
+        0
+      ],
+      "kind": "existing-coast-mask",
+      "source": "data/base/graphics/map/terrain/beach_masks/beach_mask_s_w.png",
+      "alpha_role": "water coverage; low alpha reveals sand"
+    },
+    {
+      "name": "coast/beach_mask_se",
+      "canvas": [
+        128,
+        64
+      ],
+      "map_offset": [
+        0,
+        0
+      ],
+      "kind": "existing-coast-mask",
+      "source": "data/base/graphics/map/terrain/beach_masks/beach_mask_se.png",
+      "alpha_role": "water coverage; low alpha reveals sand"
+    },
+    {
+      "name": "coast/beach_mask_se_sw",
+      "canvas": [
+        128,
+        64
+      ],
+      "map_offset": [
+        0,
+        0
+      ],
+      "kind": "existing-coast-mask",
+      "source": "data/base/graphics/map/terrain/beach_masks/beach_mask_se_sw.png",
+      "alpha_role": "water coverage; low alpha reveals sand"
+    },
+    {
+      "name": "coast/beach_mask_se_w",
+      "canvas": [
+        128,
+        64
+      ],
+      "map_offset": [
+        0,
+        0
+      ],
+      "kind": "existing-coast-mask",
+      "source": "data/base/graphics/map/terrain/beach_masks/beach_mask_se_w.png",
+      "alpha_role": "water coverage; low alpha reveals sand"
+    },
+    {
+      "name": "coast/beach_mask_sw",
+      "canvas": [
+        128,
+        64
+      ],
+      "map_offset": [
+        0,
+        0
+      ],
+      "kind": "existing-coast-mask",
+      "source": "data/base/graphics/map/terrain/beach_masks/beach_mask_sw.png",
+      "alpha_role": "water coverage; low alpha reveals sand"
+    },
+    {
+      "name": "coast/beach_mask_w",
+      "canvas": [
+        128,
+        64
+      ],
+      "map_offset": [
+        0,
+        0
+      ],
+      "kind": "existing-coast-mask",
+      "source": "data/base/graphics/map/terrain/beach_masks/beach_mask_w.png",
+      "alpha_role": "water coverage; low alpha reveals sand"
+    },
+    {
+      "name": "masks/mask-center-ne",
+      "canvas": [
+        128,
+        64
+      ],
+      "map_offset": [
+        0,
+        0
+      ],
+      "kind": "existing-alpha-mask",
+      "source": "data/base/graphics/map/terrain/terrain_masks/mask-center-ne.png"
+    },
+    {
+      "name": "masks/mask-center-ne2",
+      "canvas": [
+        128,
+        64
+      ],
+      "map_offset": [
+        0,
+        0
+      ],
+      "kind": "existing-alpha-mask",
+      "source": "data/base/graphics/map/terrain/terrain_masks/mask-center-ne2.png"
+    },
+    {
+      "name": "masks/mask-center-ne3",
+      "canvas": [
+        128,
+        64
+      ],
+      "map_offset": [
+        0,
+        0
+      ],
+      "kind": "existing-alpha-mask",
+      "source": "data/base/graphics/map/terrain/terrain_masks/mask-center-ne3.png"
+    },
+    {
+      "name": "masks/mask-center-ne4",
+      "canvas": [
+        128,
+        64
+      ],
+      "map_offset": [
+        0,
+        0
+      ],
+      "kind": "existing-alpha-mask",
+      "source": "data/base/graphics/map/terrain/terrain_masks/mask-center-ne4.png"
+    },
+    {
+      "name": "masks/mask-center-nw",
+      "canvas": [
+        128,
+        64
+      ],
+      "map_offset": [
+        0,
+        0
+      ],
+      "kind": "existing-alpha-mask",
+      "source": "data/base/graphics/map/terrain/terrain_masks/mask-center-nw.png"
+    },
+    {
+      "name": "masks/mask-center-nw2",
+      "canvas": [
+        128,
+        64
+      ],
+      "map_offset": [
+        0,
+        0
+      ],
+      "kind": "existing-alpha-mask",
+      "source": "data/base/graphics/map/terrain/terrain_masks/mask-center-nw2.png"
+    },
+    {
+      "name": "masks/mask-center-nw3",
+      "canvas": [
+        128,
+        64
+      ],
+      "map_offset": [
+        0,
+        0
+      ],
+      "kind": "existing-alpha-mask",
+      "source": "data/base/graphics/map/terrain/terrain_masks/mask-center-nw3.png"
+    },
+    {
+      "name": "masks/mask-center-nw4",
+      "canvas": [
+        128,
+        64
+      ],
+      "map_offset": [
+        0,
+        0
+      ],
+      "kind": "existing-alpha-mask",
+      "source": "data/base/graphics/map/terrain/terrain_masks/mask-center-nw4.png"
+    },
+    {
+      "name": "masks/mask-center-se",
+      "canvas": [
+        128,
+        64
+      ],
+      "map_offset": [
+        0,
+        0
+      ],
+      "kind": "existing-alpha-mask",
+      "source": "data/base/graphics/map/terrain/terrain_masks/mask-center-se.png"
+    },
+    {
+      "name": "masks/mask-center-se2",
+      "canvas": [
+        128,
+        64
+      ],
+      "map_offset": [
+        0,
+        0
+      ],
+      "kind": "existing-alpha-mask",
+      "source": "data/base/graphics/map/terrain/terrain_masks/mask-center-se2.png"
+    },
+    {
+      "name": "masks/mask-center-se3",
+      "canvas": [
+        128,
+        64
+      ],
+      "map_offset": [
+        0,
+        0
+      ],
+      "kind": "existing-alpha-mask",
+      "source": "data/base/graphics/map/terrain/terrain_masks/mask-center-se3.png"
+    },
+    {
+      "name": "masks/mask-center-se4",
+      "canvas": [
+        128,
+        64
+      ],
+      "map_offset": [
+        0,
+        0
+      ],
+      "kind": "existing-alpha-mask",
+      "source": "data/base/graphics/map/terrain/terrain_masks/mask-center-se4.png"
+    },
+    {
+      "name": "masks/mask-center-sw",
+      "canvas": [
+        128,
+        64
+      ],
+      "map_offset": [
+        0,
+        0
+      ],
+      "kind": "existing-alpha-mask",
+      "source": "data/base/graphics/map/terrain/terrain_masks/mask-center-sw.png"
+    },
+    {
+      "name": "masks/mask-center-sw2",
+      "canvas": [
+        128,
+        64
+      ],
+      "map_offset": [
+        0,
+        0
+      ],
+      "kind": "existing-alpha-mask",
+      "source": "data/base/graphics/map/terrain/terrain_masks/mask-center-sw2.png"
+    },
+    {
+      "name": "masks/mask-center-sw3",
+      "canvas": [
+        128,
+        64
+      ],
+      "map_offset": [
+        0,
+        0
+      ],
+      "kind": "existing-alpha-mask",
+      "source": "data/base/graphics/map/terrain/terrain_masks/mask-center-sw3.png"
+    },
+    {
+      "name": "masks/mask-center-sw4",
+      "canvas": [
+        128,
+        64
+      ],
+      "map_offset": [
+        0,
+        0
+      ],
+      "kind": "existing-alpha-mask",
+      "source": "data/base/graphics/map/terrain/terrain_masks/mask-center-sw4.png"
+    },
+    {
+      "name": "masks/mask-center",
+      "canvas": [
+        128,
+        64
+      ],
+      "map_offset": [
+        0,
+        0
+      ],
+      "kind": "existing-alpha-mask",
+      "source": "data/base/graphics/map/terrain/terrain_masks/mask-center.png"
+    },
+    {
+      "name": "masks/mask-special-beach_ne",
+      "canvas": [
+        128,
+        64
+      ],
+      "map_offset": [
+        0,
+        0
+      ],
+      "kind": "existing-alpha-mask",
+      "source": "data/base/graphics/map/terrain/terrain_masks/mask-special-beach_ne.png"
+    },
+    {
+      "name": "masks/mask-special-beach_sw",
+      "canvas": [
+        128,
+        64
+      ],
+      "map_offset": [
+        0,
+        0
+      ],
+      "kind": "existing-alpha-mask",
+      "source": "data/base/graphics/map/terrain/terrain_masks/mask-special-beach_sw.png"
+    }
+  ],
+  "active_resource_paths": {
+    "image.mask": "graphics/map/terrain/terrain_masks/mask-center.png",
+    "image.mask.sw": "graphics/map/terrain/terrain_masks/mask-center-sw.png",
+    "image.mask.ne": "graphics/map/terrain/terrain_masks/mask-center-ne.png",
+    "image.mask.nw": "graphics/map/terrain/terrain_masks/mask-center-nw.png",
+    "image.mask.se": "graphics/map/terrain/terrain_masks/mask-center-se.png",
+    "image.mask.special.beach.ne": "graphics/map/terrain/terrain_masks/mask-special-beach_ne.png",
+    "image.mask.special.beach.sw": "graphics/map/terrain/terrain_masks/mask-special-beach_sw.png",
+    "image.tile.model.tile.arctic.center": "graphics/map/terrain/arctic/center0.png",
+    "image.tile.model.tile.desert.center": "graphics/map/terrain/flatlands/desert/center0.png",
+    "image.tile.model.tile.grassland.center": "graphics/map/terrain/flatlands/grassland/center0.png",
+    "image.tile.model.tile.marsh.center": "graphics/map/terrain/flatlands/marsh/center0.png",
+    "image.tile.model.tile.ocean.center": "graphics/map/terrain/ocean/center0.png",
+    "image.tile.model.tile.plains.center": "graphics/map/terrain/flatlands/plains/center0.png",
+    "image.tile.model.tile.prairie.center": "graphics/map/terrain/flatlands/prairie/center0.png",
+    "image.tile.model.tile.savannah.center": "graphics/map/terrain/flatlands/savannah/center0.png",
+    "image.tile.model.tile.swamp.center": "graphics/map/terrain/flatlands/swamp/center0.png",
+    "image.tile.model.tile.tundra.center": "graphics/map/terrain/flatlands/tundra/center0.png",
+    "image.tileforest.model.tile.tropicalForest": "graphics/map/terrain/forest/savannah_tropical/savannah_tropical.png",
+    "image.tileforest.model.tile.tropicalForest.e": "graphics/map/terrain/forest/savannah_tropical/savannah_tropical-e.png",
+    "image.tileforest.model.tile.tropicalForest.n": "graphics/map/terrain/forest/savannah_tropical/savannah_tropical-n.png",
+    "image.tileforest.model.tile.tropicalForest.s": "graphics/map/terrain/forest/savannah_tropical/savannah_tropical-s.png",
+    "image.tileforest.model.tile.tropicalForest.w": "graphics/map/terrain/forest/savannah_tropical/savannah_tropical-w.png",
+    "image.tileforest.model.tile.tropicalForest.s0001": "graphics/map/terrain/forest/savannah_tropical/savannah_tropical0001.png",
+    "image.tileforest.model.tile.tropicalForest.s0010": "graphics/map/terrain/forest/savannah_tropical/savannah_tropical0010.png",
+    "image.tileforest.model.tile.tropicalForest.s0011": "graphics/map/terrain/forest/savannah_tropical/savannah_tropical0011.png",
+    "image.tileforest.model.tile.tropicalForest.s0100": "graphics/map/terrain/forest/savannah_tropical/savannah_tropical0100.png",
+    "image.tileforest.model.tile.tropicalForest.s0101": "graphics/map/terrain/forest/savannah_tropical/savannah_tropical0101.png",
+    "image.tileforest.model.tile.tropicalForest.s0110": "graphics/map/terrain/forest/savannah_tropical/savannah_tropical0110.png",
+    "image.tileforest.model.tile.tropicalForest.s0111": "graphics/map/terrain/forest/savannah_tropical/savannah_tropical0111.png",
+    "image.tileforest.model.tile.tropicalForest.s1000": "graphics/map/terrain/forest/savannah_tropical/savannah_tropical1000.png",
+    "image.tileforest.model.tile.tropicalForest.s1001": "graphics/map/terrain/forest/savannah_tropical/savannah_tropical1001.png",
+    "image.tileforest.model.tile.tropicalForest.s1010": "graphics/map/terrain/forest/savannah_tropical/savannah_tropical1010.png",
+    "image.tileforest.model.tile.tropicalForest.s1011": "graphics/map/terrain/forest/savannah_tropical/savannah_tropical1011.png",
+    "image.tileforest.model.tile.tropicalForest.s1100": "graphics/map/terrain/forest/savannah_tropical/savannah_tropical1100.png",
+    "image.tileforest.model.tile.tropicalForest.s1101": "graphics/map/terrain/forest/savannah_tropical/savannah_tropical1101.png",
+    "image.tileforest.model.tile.tropicalForest.s1110": "graphics/map/terrain/forest/savannah_tropical/savannah_tropical1110.png",
+    "image.tileforest.model.tile.tropicalForest.s1111": "graphics/map/terrain/forest/savannah_tropical/savannah_tropical1111.png",
+    "image.tileforest.model.tile.wetlandForest": "graphics/map/terrain/forest/marsh_wetland/marsh_wetland.png",
+    "image.tileforest.model.tile.wetlandForest.e": "graphics/map/terrain/forest/marsh_wetland/marsh_wetland-e.png",
+    "image.tileforest.model.tile.wetlandForest.n": "graphics/map/terrain/forest/marsh_wetland/marsh_wetland-n.png",
+    "image.tileforest.model.tile.wetlandForest.s": "graphics/map/terrain/forest/marsh_wetland/marsh_wetland-s.png",
+    "image.tileforest.model.tile.wetlandForest.w": "graphics/map/terrain/forest/marsh_wetland/marsh_wetland-w.png",
+    "image.tileforest.model.tile.wetlandForest.s0001": "graphics/map/terrain/forest/marsh_wetland/marsh_wetland0001.png",
+    "image.tileforest.model.tile.wetlandForest.s0010": "graphics/map/terrain/forest/marsh_wetland/marsh_wetland0010.png",
+    "image.tileforest.model.tile.wetlandForest.s0011": "graphics/map/terrain/forest/marsh_wetland/marsh_wetland0011.png",
+    "image.tileforest.model.tile.wetlandForest.s0100": "graphics/map/terrain/forest/marsh_wetland/marsh_wetland0100.png",
+    "image.tileforest.model.tile.wetlandForest.s0101": "graphics/map/terrain/forest/marsh_wetland/marsh_wetland0101.png",
+    "image.tileforest.model.tile.wetlandForest.s0110": "graphics/map/terrain/forest/marsh_wetland/marsh_wetland0110.png",
+    "image.tileforest.model.tile.wetlandForest.s0111": "graphics/map/terrain/forest/marsh_wetland/marsh_wetland0111.png",
+    "image.tileforest.model.tile.wetlandForest.s1000": "graphics/map/terrain/forest/marsh_wetland/marsh_wetland1000.png",
+    "image.tileforest.model.tile.wetlandForest.s1001": "graphics/map/terrain/forest/marsh_wetland/marsh_wetland1001.png",
+    "image.tileforest.model.tile.wetlandForest.s1010": "graphics/map/terrain/forest/marsh_wetland/marsh_wetland1010.png",
+    "image.tileforest.model.tile.wetlandForest.s1011": "graphics/map/terrain/forest/marsh_wetland/marsh_wetland1011.png",
+    "image.tileforest.model.tile.wetlandForest.s1100": "graphics/map/terrain/forest/marsh_wetland/marsh_wetland1100.png",
+    "image.tileforest.model.tile.wetlandForest.s1101": "graphics/map/terrain/forest/marsh_wetland/marsh_wetland1101.png",
+    "image.tileforest.model.tile.wetlandForest.s1110": "graphics/map/terrain/forest/marsh_wetland/marsh_wetland1110.png",
+    "image.tileforest.model.tile.wetlandForest.s1111": "graphics/map/terrain/forest/marsh_wetland/marsh_wetland1111.png",
+    "image.tileforest.model.tile.scrubForest": "graphics/map/terrain/forest/desert_scrub/desert_scrub.png",
+    "image.tileforest.model.tile.scrubForest.e": "graphics/map/terrain/forest/desert_scrub/desert_scrub-e.png",
+    "image.tileforest.model.tile.scrubForest.n": "graphics/map/terrain/forest/desert_scrub/desert_scrub-n.png",
+    "image.tileforest.model.tile.scrubForest.s": "graphics/map/terrain/forest/desert_scrub/desert_scrub-s.png",
+    "image.tileforest.model.tile.scrubForest.w": "graphics/map/terrain/forest/desert_scrub/desert_scrub-w.png",
+    "image.tileforest.model.tile.scrubForest.s0001": "graphics/map/terrain/forest/desert_scrub/desert_scrub0001.png",
+    "image.tileforest.model.tile.scrubForest.s0010": "graphics/map/terrain/forest/desert_scrub/desert_scrub0010.png",
+    "image.tileforest.model.tile.scrubForest.s0011": "graphics/map/terrain/forest/desert_scrub/desert_scrub0011.png",
+    "image.tileforest.model.tile.scrubForest.s0100": "graphics/map/terrain/forest/desert_scrub/desert_scrub0100.png",
+    "image.tileforest.model.tile.scrubForest.s0101": "graphics/map/terrain/forest/desert_scrub/desert_scrub0101.png",
+    "image.tileforest.model.tile.scrubForest.s0110": "graphics/map/terrain/forest/desert_scrub/desert_scrub0110.png",
+    "image.tileforest.model.tile.scrubForest.s0111": "graphics/map/terrain/forest/desert_scrub/desert_scrub0111.png",
+    "image.tileforest.model.tile.scrubForest.s1000": "graphics/map/terrain/forest/desert_scrub/desert_scrub1000.png",
+    "image.tileforest.model.tile.scrubForest.s1001": "graphics/map/terrain/forest/desert_scrub/desert_scrub1001.png",
+    "image.tileforest.model.tile.scrubForest.s1010": "graphics/map/terrain/forest/desert_scrub/desert_scrub1010.png",
+    "image.tileforest.model.tile.scrubForest.s1011": "graphics/map/terrain/forest/desert_scrub/desert_scrub1011.png",
+    "image.tileforest.model.tile.scrubForest.s1100": "graphics/map/terrain/forest/desert_scrub/desert_scrub1100.png",
+    "image.tileforest.model.tile.scrubForest.s1101": "graphics/map/terrain/forest/desert_scrub/desert_scrub1101.png",
+    "image.tileforest.model.tile.scrubForest.s1110": "graphics/map/terrain/forest/desert_scrub/desert_scrub1110.png",
+    "image.tileforest.model.tile.scrubForest.s1111": "graphics/map/terrain/forest/desert_scrub/desert_scrub1111.png",
+    "image.tileforest.model.tile.broadleafForest": "graphics/map/terrain/forest/prairie_broadleaf/prairie_broadleaf.png",
+    "image.tileforest.model.tile.broadleafForest.e": "graphics/map/terrain/forest/prairie_broadleaf/prairie_broadleaf-e.png",
+    "image.tileforest.model.tile.broadleafForest.n": "graphics/map/terrain/forest/prairie_broadleaf/prairie_broadleaf-n.png",
+    "image.tileforest.model.tile.broadleafForest.s": "graphics/map/terrain/forest/prairie_broadleaf/prairie_broadleaf-s.png",
+    "image.tileforest.model.tile.broadleafForest.w": "graphics/map/terrain/forest/prairie_broadleaf/prairie_broadleaf-w.png",
+    "image.tileforest.model.tile.broadleafForest.s0001": "graphics/map/terrain/forest/prairie_broadleaf/prairie_broadleaf0001.png",
+    "image.tileforest.model.tile.broadleafForest.s0010": "graphics/map/terrain/forest/prairie_broadleaf/prairie_broadleaf0010.png",
+    "image.tileforest.model.tile.broadleafForest.s0011": "graphics/map/terrain/forest/prairie_broadleaf/prairie_broadleaf0011.png",
+    "image.tileforest.model.tile.broadleafForest.s0100": "graphics/map/terrain/forest/prairie_broadleaf/prairie_broadleaf0100.png",
+    "image.tileforest.model.tile.broadleafForest.s0101": "graphics/map/terrain/forest/prairie_broadleaf/prairie_broadleaf0101.png",
+    "image.tileforest.model.tile.broadleafForest.s0110": "graphics/map/terrain/forest/prairie_broadleaf/prairie_broadleaf0110.png",
+    "image.tileforest.model.tile.broadleafForest.s0111": "graphics/map/terrain/forest/prairie_broadleaf/prairie_broadleaf0111.png",
+    "image.tileforest.model.tile.broadleafForest.s1000": "graphics/map/terrain/forest/prairie_broadleaf/prairie_broadleaf1000.png",
+    "image.tileforest.model.tile.broadleafForest.s1001": "graphics/map/terrain/forest/prairie_broadleaf/prairie_broadleaf1001.png",
+    "image.tileforest.model.tile.broadleafForest.s1010": "graphics/map/terrain/forest/prairie_broadleaf/prairie_broadleaf1010.png",
+    "image.tileforest.model.tile.broadleafForest.s1011": "graphics/map/terrain/forest/prairie_broadleaf/prairie_broadleaf1011.png",
+    "image.tileforest.model.tile.broadleafForest.s1100": "graphics/map/terrain/forest/prairie_broadleaf/prairie_broadleaf1100.png",
+    "image.tileforest.model.tile.broadleafForest.s1101": "graphics/map/terrain/forest/prairie_broadleaf/prairie_broadleaf1101.png",
+    "image.tileforest.model.tile.broadleafForest.s1110": "graphics/map/terrain/forest/prairie_broadleaf/prairie_broadleaf1110.png",
+    "image.tileforest.model.tile.broadleafForest.s1111": "graphics/map/terrain/forest/prairie_broadleaf/prairie_broadleaf1111.png",
+    "image.tileforest.model.tile.borealForest": "graphics/map/terrain/forest/tundra_boreal/tundra_boreal.png",
+    "image.tileforest.model.tile.borealForest.e": "graphics/map/terrain/forest/tundra_boreal/tundra_boreal-e.png",
+    "image.tileforest.model.tile.borealForest.n": "graphics/map/terrain/forest/tundra_boreal/tundra_boreal-n.png",
+    "image.tileforest.model.tile.borealForest.s": "graphics/map/terrain/forest/tundra_boreal/tundra_boreal-s.png",
+    "image.tileforest.model.tile.borealForest.w": "graphics/map/terrain/forest/tundra_boreal/tundra_boreal-w.png",
+    "image.tileforest.model.tile.borealForest.s0001": "graphics/map/terrain/forest/tundra_boreal/tundra_boreal0001.png",
+    "image.tileforest.model.tile.borealForest.s0010": "graphics/map/terrain/forest/tundra_boreal/tundra_boreal0010.png",
+    "image.tileforest.model.tile.borealForest.s0011": "graphics/map/terrain/forest/tundra_boreal/tundra_boreal0011.png",
+    "image.tileforest.model.tile.borealForest.s0100": "graphics/map/terrain/forest/tundra_boreal/tundra_boreal0100.png",
+    "image.tileforest.model.tile.borealForest.s0101": "graphics/map/terrain/forest/tundra_boreal/tundra_boreal0101.png",
+    "image.tileforest.model.tile.borealForest.s0110": "graphics/map/terrain/forest/tundra_boreal/tundra_boreal0110.png",
+    "image.tileforest.model.tile.borealForest.s0111": "graphics/map/terrain/forest/tundra_boreal/tundra_boreal0111.png",
+    "image.tileforest.model.tile.borealForest.s1000": "graphics/map/terrain/forest/tundra_boreal/tundra_boreal1000.png",
+    "image.tileforest.model.tile.borealForest.s1001": "graphics/map/terrain/forest/tundra_boreal/tundra_boreal1001.png",
+    "image.tileforest.model.tile.borealForest.s1010": "graphics/map/terrain/forest/tundra_boreal/tundra_boreal1010.png",
+    "image.tileforest.model.tile.borealForest.s1011": "graphics/map/terrain/forest/tundra_boreal/tundra_boreal1011.png",
+    "image.tileforest.model.tile.borealForest.s1100": "graphics/map/terrain/forest/tundra_boreal/tundra_boreal1100.png",
+    "image.tileforest.model.tile.borealForest.s1101": "graphics/map/terrain/forest/tundra_boreal/tundra_boreal1101.png",
+    "image.tileforest.model.tile.borealForest.s1110": "graphics/map/terrain/forest/tundra_boreal/tundra_boreal1110.png",
+    "image.tileforest.model.tile.borealForest.s1111": "graphics/map/terrain/forest/tundra_boreal/tundra_boreal1111.png",
+    "image.tileforest.model.tile.coniferForest": "graphics/map/terrain/forest/grassland_conifer/grassland_conifer.png",
+    "image.tileforest.model.tile.coniferForest.e": "graphics/map/terrain/forest/grassland_conifer/grassland_conifer-e.png",
+    "image.tileforest.model.tile.coniferForest.n": "graphics/map/terrain/forest/grassland_conifer/grassland_conifer-n.png",
+    "image.tileforest.model.tile.coniferForest.s": "graphics/map/terrain/forest/grassland_conifer/grassland_conifer-s.png",
+    "image.tileforest.model.tile.coniferForest.w": "graphics/map/terrain/forest/grassland_conifer/grassland_conifer-w.png",
+    "image.tileforest.model.tile.coniferForest.s0001": "graphics/map/terrain/forest/grassland_conifer/grassland_conifer0001.png",
+    "image.tileforest.model.tile.coniferForest.s0010": "graphics/map/terrain/forest/grassland_conifer/grassland_conifer0010.png",
+    "image.tileforest.model.tile.coniferForest.s0011": "graphics/map/terrain/forest/grassland_conifer/grassland_conifer0011.png",
+    "image.tileforest.model.tile.coniferForest.s0100": "graphics/map/terrain/forest/grassland_conifer/grassland_conifer0100.png",
+    "image.tileforest.model.tile.coniferForest.s0101": "graphics/map/terrain/forest/grassland_conifer/grassland_conifer0101.png",
+    "image.tileforest.model.tile.coniferForest.s0110": "graphics/map/terrain/forest/grassland_conifer/grassland_conifer0110.png",
+    "image.tileforest.model.tile.coniferForest.s0111": "graphics/map/terrain/forest/grassland_conifer/grassland_conifer0111.png",
+    "image.tileforest.model.tile.coniferForest.s1000": "graphics/map/terrain/forest/grassland_conifer/grassland_conifer1000.png",
+    "image.tileforest.model.tile.coniferForest.s1001": "graphics/map/terrain/forest/grassland_conifer/grassland_conifer1001.png",
+    "image.tileforest.model.tile.coniferForest.s1010": "graphics/map/terrain/forest/grassland_conifer/grassland_conifer1010.png",
+    "image.tileforest.model.tile.coniferForest.s1011": "graphics/map/terrain/forest/grassland_conifer/grassland_conifer1011.png",
+    "image.tileforest.model.tile.coniferForest.s1100": "graphics/map/terrain/forest/grassland_conifer/grassland_conifer1100.png",
+    "image.tileforest.model.tile.coniferForest.s1101": "graphics/map/terrain/forest/grassland_conifer/grassland_conifer1101.png",
+    "image.tileforest.model.tile.coniferForest.s1110": "graphics/map/terrain/forest/grassland_conifer/grassland_conifer1110.png",
+    "image.tileforest.model.tile.coniferForest.s1111": "graphics/map/terrain/forest/grassland_conifer/grassland_conifer1111.png",
+    "image.tileforest.model.tile.mixedForest": "graphics/map/terrain/forest/plains_mixed/plains_mixed.png",
+    "image.tileforest.model.tile.mixedForest.e": "graphics/map/terrain/forest/plains_mixed/plains_mixed-e.png",
+    "image.tileforest.model.tile.mixedForest.n": "graphics/map/terrain/forest/plains_mixed/plains_mixed-n.png",
+    "image.tileforest.model.tile.mixedForest.s": "graphics/map/terrain/forest/plains_mixed/plains_mixed-s.png",
+    "image.tileforest.model.tile.mixedForest.w": "graphics/map/terrain/forest/plains_mixed/plains_mixed-w.png",
+    "image.tileforest.model.tile.mixedForest.s0001": "graphics/map/terrain/forest/plains_mixed/plains_mixed0001.png",
+    "image.tileforest.model.tile.mixedForest.s0010": "graphics/map/terrain/forest/plains_mixed/plains_mixed0010.png",
+    "image.tileforest.model.tile.mixedForest.s0011": "graphics/map/terrain/forest/plains_mixed/plains_mixed0011.png",
+    "image.tileforest.model.tile.mixedForest.s0100": "graphics/map/terrain/forest/plains_mixed/plains_mixed0100.png",
+    "image.tileforest.model.tile.mixedForest.s0101": "graphics/map/terrain/forest/plains_mixed/plains_mixed0101.png",
+    "image.tileforest.model.tile.mixedForest.s0110": "graphics/map/terrain/forest/plains_mixed/plains_mixed0110.png",
+    "image.tileforest.model.tile.mixedForest.s0111": "graphics/map/terrain/forest/plains_mixed/plains_mixed0111.png",
+    "image.tileforest.model.tile.mixedForest.s1000": "graphics/map/terrain/forest/plains_mixed/plains_mixed1000.png",
+    "image.tileforest.model.tile.mixedForest.s1001": "graphics/map/terrain/forest/plains_mixed/plains_mixed1001.png",
+    "image.tileforest.model.tile.mixedForest.s1010": "graphics/map/terrain/forest/plains_mixed/plains_mixed1010.png",
+    "image.tileforest.model.tile.mixedForest.s1011": "graphics/map/terrain/forest/plains_mixed/plains_mixed1011.png",
+    "image.tileforest.model.tile.mixedForest.s1100": "graphics/map/terrain/forest/plains_mixed/plains_mixed1100.png",
+    "image.tileforest.model.tile.mixedForest.s1101": "graphics/map/terrain/forest/plains_mixed/plains_mixed1101.png",
+    "image.tileforest.model.tile.mixedForest.s1110": "graphics/map/terrain/forest/plains_mixed/plains_mixed1110.png",
+    "image.tileforest.model.tile.mixedForest.s1111": "graphics/map/terrain/forest/plains_mixed/plains_mixed1111.png",
+    "image.tileforest.model.tile.rainForest": "graphics/map/terrain/forest/swamp_rain/swamp_rain.png",
+    "image.tileforest.model.tile.rainForest.e": "graphics/map/terrain/forest/swamp_rain/swamp_rain-e.png",
+    "image.tileforest.model.tile.rainForest.n": "graphics/map/terrain/forest/swamp_rain/swamp_rain-n.png",
+    "image.tileforest.model.tile.rainForest.s": "graphics/map/terrain/forest/swamp_rain/swamp_rain-s.png",
+    "image.tileforest.model.tile.rainForest.w": "graphics/map/terrain/forest/swamp_rain/swamp_rain-w.png",
+    "image.tileforest.model.tile.rainForest.s0001": "graphics/map/terrain/forest/swamp_rain/swamp_rain0001.png",
+    "image.tileforest.model.tile.rainForest.s0010": "graphics/map/terrain/forest/swamp_rain/swamp_rain0010.png",
+    "image.tileforest.model.tile.rainForest.s0011": "graphics/map/terrain/forest/swamp_rain/swamp_rain0011.png",
+    "image.tileforest.model.tile.rainForest.s0100": "graphics/map/terrain/forest/swamp_rain/swamp_rain0100.png",
+    "image.tileforest.model.tile.rainForest.s0101": "graphics/map/terrain/forest/swamp_rain/swamp_rain0101.png",
+    "image.tileforest.model.tile.rainForest.s0110": "graphics/map/terrain/forest/swamp_rain/swamp_rain0110.png",
+    "image.tileforest.model.tile.rainForest.s0111": "graphics/map/terrain/forest/swamp_rain/swamp_rain0111.png",
+    "image.tileforest.model.tile.rainForest.s1000": "graphics/map/terrain/forest/swamp_rain/swamp_rain1000.png",
+    "image.tileforest.model.tile.rainForest.s1001": "graphics/map/terrain/forest/swamp_rain/swamp_rain1001.png",
+    "image.tileforest.model.tile.rainForest.s1010": "graphics/map/terrain/forest/swamp_rain/swamp_rain1010.png",
+    "image.tileforest.model.tile.rainForest.s1011": "graphics/map/terrain/forest/swamp_rain/swamp_rain1011.png",
+    "image.tileforest.model.tile.rainForest.s1100": "graphics/map/terrain/forest/swamp_rain/swamp_rain1100.png",
+    "image.tileforest.model.tile.rainForest.s1101": "graphics/map/terrain/forest/swamp_rain/swamp_rain1101.png",
+    "image.tileforest.model.tile.rainForest.s1110": "graphics/map/terrain/forest/swamp_rain/swamp_rain1110.png",
+    "image.tileforest.model.tile.rainForest.s1111": "graphics/map/terrain/forest/swamp_rain/swamp_rain1111.png",
+    "image.tile.model.tile.beach": "graphics/map/terrain/beach/center0.png",
+    "image.tile.model.tile.beach.corner1": "graphics/map/terrain/beach/corner1_0.png",
+    "image.tile.model.tile.beach.corner2": "graphics/map/terrain/beach/corner2_0.png",
+    "image.tile.model.tile.beach.corner3": "graphics/map/terrain/beach/corner3_0.png",
+    "image.tile.model.tile.beach.corner4": "graphics/map/terrain/beach/corner4_0.png",
+    "image.tile.model.tile.beach.corner5": "graphics/map/terrain/beach/corner5_0.png",
+    "image.tile.model.tile.beach.corner6": "graphics/map/terrain/beach/corner6_0.png",
+    "image.tile.model.tile.beach.corner7": "graphics/map/terrain/beach/corner7_0.png",
+    "image.tile.model.tile.beach.corner8": "graphics/map/terrain/beach/corner8_0.png",
+    "image.tile.model.tile.beach.corner9": "graphics/map/terrain/beach/corner9_0.png",
+    "image.tile.model.tile.beach.corner10": "graphics/map/terrain/beach/corner10_0.png",
+    "image.tile.model.tile.beach.corner11": "graphics/map/terrain/beach/corner11_0.png",
+    "image.tile.model.tile.beach.corner12": "graphics/map/terrain/beach/corner12_0.png",
+    "image.tile.model.tile.beach.corner13": "graphics/map/terrain/beach/corner13_0.png",
+    "image.tile.model.tile.beach.corner14": "graphics/map/terrain/beach/corner14_0.png",
+    "image.tile.model.tile.beach.corner15": "graphics/map/terrain/beach/corner15_0.png",
+    "image.tile.model.tile.beach.edge1": "graphics/map/terrain/beach/edge1_0.png",
+    "image.tile.model.tile.beach.edge2": "graphics/map/terrain/beach/edge2_0.png",
+    "image.tile.model.tile.beach.edge3": "graphics/map/terrain/beach/edge3_0.png",
+    "image.tile.model.tile.beach.edge4": "graphics/map/terrain/beach/edge4_0.png",
+    "image.tile.model.tile.beach.edge5": "graphics/map/terrain/beach/edge5_0.png",
+    "image.tile.model.tile.beach.edge6": "graphics/map/terrain/beach/edge6_0.png",
+    "image.tile.model.tile.beach.edge7": "graphics/map/terrain/beach/edge7_0.png",
+    "image.tile.model.tile.beach.edge8": "graphics/map/terrain/beach/edge8_0.png",
+    "image.tile.model.tile.beach.edge9": "graphics/map/terrain/beach/edge9_0.png",
+    "image.tile.model.tile.beach.edge10": "graphics/map/terrain/beach/edge10_0.png",
+    "image.tile.model.tile.beach.edge11": "graphics/map/terrain/beach/edge11_0.png",
+    "image.tile.model.tile.beach.edge12": "graphics/map/terrain/beach/edge12_0.png",
+    "image.tile.model.tile.beach.edge13": "graphics/map/terrain/beach/edge13_0.png",
+    "image.tile.model.tile.beach.edge14": "graphics/map/terrain/beach/edge14_0.png",
+    "image.tile.model.tile.beach.edge15": "graphics/map/terrain/beach/edge15_0.png",
+    "image.tile.model.improvement.river.s0000": "graphics/map/terrain/river/river0.png",
+    "image.tile.model.improvement.river.s1000": "graphics/map/terrain/river/river1.png",
+    "image.tile.model.improvement.river.s2000": "graphics/map/terrain/river/river2.png",
+    "image.tile.model.improvement.river.s0100": "graphics/map/terrain/river/river3.png",
+    "image.tile.model.improvement.river.s1100": "graphics/map/terrain/river/river4.png",
+    "image.tile.model.improvement.river.s2100": "graphics/map/terrain/river/river5.png",
+    "image.tile.model.improvement.river.s0200": "graphics/map/terrain/river/river6.png",
+    "image.tile.model.improvement.river.s1200": "graphics/map/terrain/river/river7.png",
+    "image.tile.model.improvement.river.s2200": "graphics/map/terrain/river/river8.png",
+    "image.tile.model.improvement.river.s0010": "graphics/map/terrain/river/river9.png",
+    "image.tile.model.improvement.river.s1010": "graphics/map/terrain/river/river10.png",
+    "image.tile.model.improvement.river.s2010": "graphics/map/terrain/river/river11.png",
+    "image.tile.model.improvement.river.s0110": "graphics/map/terrain/river/river12.png",
+    "image.tile.model.improvement.river.s1110": "graphics/map/terrain/river/river13.png",
+    "image.tile.model.improvement.river.s2110": "graphics/map/terrain/river/river14.png",
+    "image.tile.model.improvement.river.s0210": "graphics/map/terrain/river/river15.png",
+    "image.tile.model.improvement.river.s1210": "graphics/map/terrain/river/river16.png",
+    "image.tile.model.improvement.river.s2210": "graphics/map/terrain/river/river17.png",
+    "image.tile.model.improvement.river.s0020": "graphics/map/terrain/river/river18.png",
+    "image.tile.model.improvement.river.s1020": "graphics/map/terrain/river/river19.png",
+    "image.tile.model.improvement.river.s2020": "graphics/map/terrain/river/river20.png",
+    "image.tile.model.improvement.river.s0120": "graphics/map/terrain/river/river21.png",
+    "image.tile.model.improvement.river.s1120": "graphics/map/terrain/river/river22.png",
+    "image.tile.model.improvement.river.s2120": "graphics/map/terrain/river/river23.png",
+    "image.tile.model.improvement.river.s0220": "graphics/map/terrain/river/river24.png",
+    "image.tile.model.improvement.river.s1220": "graphics/map/terrain/river/river25.png",
+    "image.tile.model.improvement.river.s2220": "graphics/map/terrain/river/river26.png",
+    "image.tile.model.improvement.river.s0001": "graphics/map/terrain/river/river27.png",
+    "image.tile.model.improvement.river.s1001": "graphics/map/terrain/river/river28.png",
+    "image.tile.model.improvement.river.s2001": "graphics/map/terrain/river/river29.png",
+    "image.tile.model.improvement.river.s0101": "graphics/map/terrain/river/river30.png",
+    "image.tile.model.improvement.river.s1101": "graphics/map/terrain/river/river31.png",
+    "image.tile.model.improvement.river.s2101": "graphics/map/terrain/river/river32.png",
+    "image.tile.model.improvement.river.s0201": "graphics/map/terrain/river/river33.png",
+    "image.tile.model.improvement.river.s1201": "graphics/map/terrain/river/river34.png",
+    "image.tile.model.improvement.river.s2201": "graphics/map/terrain/river/river35.png",
+    "image.tile.model.improvement.river.s0011": "graphics/map/terrain/river/river36.png",
+    "image.tile.model.improvement.river.s1011": "graphics/map/terrain/river/river37.png",
+    "image.tile.model.improvement.river.s2011": "graphics/map/terrain/river/river38.png",
+    "image.tile.model.improvement.river.s0111": "graphics/map/terrain/river/river39.png",
+    "image.tile.model.improvement.river.s1111": "graphics/map/terrain/river/river40.png",
+    "image.tile.model.improvement.river.s2111": "graphics/map/terrain/river/river41.png",
+    "image.tile.model.improvement.river.s0211": "graphics/map/terrain/river/river42.png",
+    "image.tile.model.improvement.river.s1211": "graphics/map/terrain/river/river43.png",
+    "image.tile.model.improvement.river.s2211": "graphics/map/terrain/river/river44.png",
+    "image.tile.model.improvement.river.s0021": "graphics/map/terrain/river/river45.png",
+    "image.tile.model.improvement.river.s1021": "graphics/map/terrain/river/river46.png",
+    "image.tile.model.improvement.river.s2021": "graphics/map/terrain/river/river47.png",
+    "image.tile.model.improvement.river.s0121": "graphics/map/terrain/river/river48.png",
+    "image.tile.model.improvement.river.s1121": "graphics/map/terrain/river/river49.png",
+    "image.tile.model.improvement.river.s2121": "graphics/map/terrain/river/river50.png",
+    "image.tile.model.improvement.river.s0221": "graphics/map/terrain/river/river51.png",
+    "image.tile.model.improvement.river.s1221": "graphics/map/terrain/river/river52.png",
+    "image.tile.model.improvement.river.s2221": "graphics/map/terrain/river/river53.png",
+    "image.tile.model.improvement.river.s0002": "graphics/map/terrain/river/river54.png",
+    "image.tile.model.improvement.river.s1002": "graphics/map/terrain/river/river55.png",
+    "image.tile.model.improvement.river.s2002": "graphics/map/terrain/river/river56.png",
+    "image.tile.model.improvement.river.s0102": "graphics/map/terrain/river/river57.png",
+    "image.tile.model.improvement.river.s1102": "graphics/map/terrain/river/river58.png",
+    "image.tile.model.improvement.river.s2102": "graphics/map/terrain/river/river59.png",
+    "image.tile.model.improvement.river.s0202": "graphics/map/terrain/river/river60.png",
+    "image.tile.model.improvement.river.s1202": "graphics/map/terrain/river/river61.png",
+    "image.tile.model.improvement.river.s2202": "graphics/map/terrain/river/river62.png",
+    "image.tile.model.improvement.river.s0012": "graphics/map/terrain/river/river63.png",
+    "image.tile.model.improvement.river.s1012": "graphics/map/terrain/river/river64.png",
+    "image.tile.model.improvement.river.s2012": "graphics/map/terrain/river/river65.png",
+    "image.tile.model.improvement.river.s0112": "graphics/map/terrain/river/river66.png",
+    "image.tile.model.improvement.river.s1112": "graphics/map/terrain/river/river67.png",
+    "image.tile.model.improvement.river.s2112": "graphics/map/terrain/river/river68.png",
+    "image.tile.model.improvement.river.s0212": "graphics/map/terrain/river/river69.png",
+    "image.tile.model.improvement.river.s1212": "graphics/map/terrain/river/river70.png",
+    "image.tile.model.improvement.river.s2212": "graphics/map/terrain/river/river71.png",
+    "image.tile.model.improvement.river.s0022": "graphics/map/terrain/river/river72.png",
+    "image.tile.model.improvement.river.s1022": "graphics/map/terrain/river/river73.png",
+    "image.tile.model.improvement.river.s2022": "graphics/map/terrain/river/river74.png",
+    "image.tile.model.improvement.river.s0122": "graphics/map/terrain/river/river75.png",
+    "image.tile.model.improvement.river.s1122": "graphics/map/terrain/river/river76.png",
+    "image.tile.model.improvement.river.s2122": "graphics/map/terrain/river/river77.png",
+    "image.tile.model.improvement.river.s0222": "graphics/map/terrain/river/river78.png",
+    "image.tile.model.improvement.river.s1222": "graphics/map/terrain/river/river79.png",
+    "image.tile.model.improvement.river.s2222": "graphics/map/terrain/river/river80.png",
+    "image.tile.model.tile.delta.NE.large": "graphics/map/terrain/river/delta_NE_large.png",
+    "image.tile.model.tile.delta.NE.small": "graphics/map/terrain/river/delta_NE_small.png",
+    "image.tile.model.tile.delta.NW.large": "graphics/map/terrain/river/delta_NW_large.png",
+    "image.tile.model.tile.delta.NW.small": "graphics/map/terrain/river/delta_NW_small.png",
+    "image.tile.model.tile.delta.SE.large": "graphics/map/terrain/river/delta_SE_large.png",
+    "image.tile.model.tile.delta.SE.small": "graphics/map/terrain/river/delta_SE_small.png",
+    "image.tile.model.tile.delta.SW.large": "graphics/map/terrain/river/delta_SW_large.png",
+    "image.tile.model.tile.delta.SW.small": "graphics/map/terrain/river/delta_SW_small.png",
+    "image.tile.river.pebbles": "graphics/map/terrain/river/pebbles.png",
+    "image.tile.river.water": "graphics/map/terrain/river/center0.png",
+    "image.mask.river.delta.ne": "graphics/map/terrain/river_masks/river_delta_mask_ne.png",
+    "image.mask.river.delta.nw": "graphics/map/terrain/river_masks/river_delta_mask_nw.png",
+    "image.mask.river.delta.se": "graphics/map/terrain/river_masks/river_delta_mask_se.png",
+    "image.mask.river.delta.sw": "graphics/map/terrain/river_masks/river_delta_mask_sw.png",
+    "image.mask.river.delta.pebbles.ne": "graphics/map/terrain/river_masks/river_delta_pebbles_mask_ne.png",
+    "image.mask.river.delta.pebbles.nw": "graphics/map/terrain/river_masks/river_delta_pebbles_mask_nw.png",
+    "image.mask.river.delta.pebbles.se": "graphics/map/terrain/river_masks/river_delta_pebbles_mask_se.png",
+    "image.mask.river.delta.pebbles.sw": "graphics/map/terrain/river_masks/river_delta_pebbles_mask_sw.png",
+    "image.mask.river.to_major.ne": "graphics/map/terrain/river_masks/river_mask_to_major_ne.png",
+    "image.mask.river.to_major.nw": "graphics/map/terrain/river_masks/river_mask_to_major_nw.png",
+    "image.mask.river.to_major.se": "graphics/map/terrain/river_masks/river_mask_to_major_se.png",
+    "image.mask.river.to_major.sw": "graphics/map/terrain/river_masks/river_mask_to_major_sw.png",
+    "image.mask.river.minor": "graphics/map/terrain/river_masks/river_mask_minor.png",
+    "image.mask.river.minor.ne_nw": "graphics/map/terrain/river_masks/river_mask_minor_ne_nw.png",
+    "image.mask.river.minor.ne_nw_se": "graphics/map/terrain/river_masks/river_mask_minor_ne_nw_se.png",
+    "image.mask.river.minor.ne_nw_se_sw": "graphics/map/terrain/river_masks/river_mask_minor_ne_nw_se_sw.png",
+    "image.mask.river.minor.ne_nw_sw": "graphics/map/terrain/river_masks/river_mask_minor_ne_nw_sw.png",
+    "image.mask.river.minor.ne": "graphics/map/terrain/river_masks/river_mask_minor_ne.png",
+    "image.mask.river.minor.ne_se": "graphics/map/terrain/river_masks/river_mask_minor_ne_se.png",
+    "image.mask.river.minor.ne_se_sw": "graphics/map/terrain/river_masks/river_mask_minor_ne_se_sw.png",
+    "image.mask.river.minor.ne_sw": "graphics/map/terrain/river_masks/river_mask_minor_ne_sw.png",
+    "image.mask.river.minor.nw": "graphics/map/terrain/river_masks/river_mask_minor_nw.png",
+    "image.mask.river.minor.nw_se": "graphics/map/terrain/river_masks/river_mask_minor_nw_se.png",
+    "image.mask.river.minor.nw_se_sw": "graphics/map/terrain/river_masks/river_mask_minor_nw_se_sw.png",
+    "image.mask.river.minor.nw_sw": "graphics/map/terrain/river_masks/river_mask_minor_nw_sw.png",
+    "image.mask.river.minor.se": "graphics/map/terrain/river_masks/river_mask_minor_se.png",
+    "image.mask.river.minor.se_sw": "graphics/map/terrain/river_masks/river_mask_minor_se_sw.png",
+    "image.mask.river.minor.sw": "graphics/map/terrain/river_masks/river_mask_minor_sw.png",
+    "image.mask.river": "graphics/map/terrain/river_masks/river_mask.png",
+    "image.mask.river.ne_nw": "graphics/map/terrain/river_masks/river_mask_ne_nw.png",
+    "image.mask.river.ne_nw_se": "graphics/map/terrain/river_masks/river_mask_ne_nw_se.png",
+    "image.mask.river.ne_nw_se_sw": "graphics/map/terrain/river_masks/river_mask_ne_nw_se_sw.png",
+    "image.mask.river.ne_nw_sw": "graphics/map/terrain/river_masks/river_mask_ne_nw_sw.png",
+    "image.mask.river.ne": "graphics/map/terrain/river_masks/river_mask_ne.png",
+    "image.mask.river.ne_se": "graphics/map/terrain/river_masks/river_mask_ne_se.png",
+    "image.mask.river.ne_se_sw": "graphics/map/terrain/river_masks/river_mask_ne_se_sw.png",
+    "image.mask.river.ne_sw": "graphics/map/terrain/river_masks/river_mask_ne_sw.png",
+    "image.mask.river.nw": "graphics/map/terrain/river_masks/river_mask_nw.png",
+    "image.mask.river.nw_se": "graphics/map/terrain/river_masks/river_mask_nw_se.png",
+    "image.mask.river.nw_se_sw": "graphics/map/terrain/river_masks/river_mask_nw_se_sw.png",
+    "image.mask.river.nw_sw": "graphics/map/terrain/river_masks/river_mask_nw_sw.png",
+    "image.mask.river.se": "graphics/map/terrain/river_masks/river_mask_se.png",
+    "image.mask.river.se_sw": "graphics/map/terrain/river_masks/river_mask_se_sw.png",
+    "image.mask.river.sw": "graphics/map/terrain/river_masks/river_mask_sw.png",
+    "image.mask.beach.ne": "graphics/map/terrain/beach_masks/beach_mask_ne.png",
+    "image.mask.beach.nw": "graphics/map/terrain/beach_masks/beach_mask_nw.png",
+    "image.mask.beach.se": "graphics/map/terrain/beach_masks/beach_mask_se.png",
+    "image.mask.beach.sw": "graphics/map/terrain/beach_masks/beach_mask_sw.png",
+    "image.mask.beach.n": "graphics/map/terrain/beach_masks/beach_mask_n.png",
+    "image.mask.beach.s": "graphics/map/terrain/beach_masks/beach_mask_s.png",
+    "image.mask.beach.e": "graphics/map/terrain/beach_masks/beach_mask_e.png",
+    "image.mask.beach.w": "graphics/map/terrain/beach_masks/beach_mask_w.png",
+    "image.mask.beach.e_n": "graphics/map/terrain/beach_masks/beach_mask_e_n.png",
+    "image.mask.beach.e_s": "graphics/map/terrain/beach_masks/beach_mask_e_s.png",
+    "image.mask.beach.e_w": "graphics/map/terrain/beach_masks/beach_mask_e_w.png",
+    "image.mask.beach.n_s": "graphics/map/terrain/beach_masks/beach_mask_n_s.png",
+    "image.mask.beach.n_w": "graphics/map/terrain/beach_masks/beach_mask_n_w.png",
+    "image.mask.beach.s_w": "graphics/map/terrain/beach_masks/beach_mask_s_w.png",
+    "image.mask.beach.e_n_w": "graphics/map/terrain/beach_masks/beach_mask_e_n_w.png",
+    "image.mask.beach.e_n_s": "graphics/map/terrain/beach_masks/beach_mask_e_n_s.png",
+    "image.mask.beach.e_s_w": "graphics/map/terrain/beach_masks/beach_mask_e_s_w.png",
+    "image.mask.beach.n_s_w": "graphics/map/terrain/beach_masks/beach_mask_n_s_w.png",
+    "image.mask.beach.e_n_s_w": "graphics/map/terrain/beach_masks/beach_mask_e_n_s_w.png",
+    "image.mask.beach.ne_nw": "graphics/map/terrain/beach_masks/beach_mask_ne_nw.png",
+    "image.mask.beach.se_sw": "graphics/map/terrain/beach_masks/beach_mask_se_sw.png",
+    "image.mask.beach.ne_se": "graphics/map/terrain/beach_masks/beach_mask_ne_se.png",
+    "image.mask.beach.nw_sw": "graphics/map/terrain/beach_masks/beach_mask_nw_sw.png",
+    "image.mask.beach.nw_se": "graphics/map/terrain/beach_masks/beach_mask_nw_se.png",
+    "image.mask.beach.ne_sw": "graphics/map/terrain/beach_masks/beach_mask_ne_sw.png",
+    "image.mask.beach.ne_nw_se": "graphics/map/terrain/beach_masks/beach_mask_ne_nw_se.png",
+    "image.mask.beach.ne_nw_sw": "graphics/map/terrain/beach_masks/beach_mask_ne_nw_sw.png",
+    "image.mask.beach.ne_se_sw": "graphics/map/terrain/beach_masks/beach_mask_ne_se_sw.png",
+    "image.mask.beach.nw_se_sw": "graphics/map/terrain/beach_masks/beach_mask_nw_se_sw.png",
+    "image.mask.beach.ne_nw_se_sw": "graphics/map/terrain/beach_masks/beach_mask_ne_nw_se_sw.png",
+    "image.mask.beach.nw_s": "graphics/map/terrain/beach_masks/beach_mask_nw_s.png",
+    "image.mask.beach.e_nw": "graphics/map/terrain/beach_masks/beach_mask_e_nw.png",
+    "image.mask.beach.e_nw_s": "graphics/map/terrain/beach_masks/beach_mask_e_nw_s.png",
+    "image.mask.beach.ne_s": "graphics/map/terrain/beach_masks/beach_mask_ne_s.png",
+    "image.mask.beach.ne_w": "graphics/map/terrain/beach_masks/beach_mask_ne_w.png",
+    "image.mask.beach.ne_s_w": "graphics/map/terrain/beach_masks/beach_mask_ne_s_w.png",
+    "image.mask.beach.n_sw": "graphics/map/terrain/beach_masks/beach_mask_n_sw.png",
+    "image.mask.beach.e_sw": "graphics/map/terrain/beach_masks/beach_mask_e_sw.png",
+    "image.mask.beach.e_n_sw": "graphics/map/terrain/beach_masks/beach_mask_e_n_sw.png",
+    "image.mask.beach.n_se": "graphics/map/terrain/beach_masks/beach_mask_n_se.png",
+    "image.mask.beach.se_w": "graphics/map/terrain/beach_masks/beach_mask_se_w.png",
+    "image.mask.beach.n_se_w": "graphics/map/terrain/beach_masks/beach_mask_n_se_w.png",
+    "image.mask.beach.ne_nw_s": "graphics/map/terrain/beach_masks/beach_mask_ne_nw_s.png",
+    "image.mask.beach.n_se_sw": "graphics/map/terrain/beach_masks/beach_mask_n_se_sw.png",
+    "image.mask.beach.e_nw_sw": "graphics/map/terrain/beach_masks/beach_mask_e_nw_sw.png",
+    "image.mask.beach.ne_se_w": "graphics/map/terrain/beach_masks/beach_mask_ne_se_w.png",
+    "image.tileoverlay.model.tile.hills": "graphics/map/terrain/hills/hills.png",
+    "image.tileoverlay.model.tile.hills.connected.m1.p0": "graphics/map/terrain/hills/hills_ne_phase_a.png",
+    "image.tileoverlay.model.tile.hills.connected.m2.p0": "graphics/map/terrain/hills/hills_se_phase_a.png",
+    "image.tileoverlay.model.tile.hills.connected.m3.p0": "graphics/map/terrain/hills/hills_ne_se_phase_a.png",
+    "image.tileoverlay.model.tile.hills.connected.m4.p0": "graphics/map/terrain/hills/hills_sw_phase_a.png",
+    "image.tileoverlay.model.tile.hills.connected.m5.p0": "graphics/map/terrain/hills/hills_ne_sw_phase_a.png",
+    "image.tileoverlay.model.tile.hills.connected.m6.p0": "graphics/map/terrain/hills/hills_se_sw_phase_a.png",
+    "image.tileoverlay.model.tile.hills.connected.m7.p0": "graphics/map/terrain/hills/hills_ne_se_sw_phase_a.png",
+    "image.tileoverlay.model.tile.hills.connected.m8.p0": "graphics/map/terrain/hills/hills_nw_phase_a.png",
+    "image.tileoverlay.model.tile.hills.connected.m9.p0": "graphics/map/terrain/hills/hills_ne_nw_phase_a.png",
+    "image.tileoverlay.model.tile.hills.connected.m10.p0": "graphics/map/terrain/hills/hills_nw_se_phase_a.png",
+    "image.tileoverlay.model.tile.hills.connected.m11.p0": "graphics/map/terrain/hills/hills_ne_nw_se_phase_a.png",
+    "image.tileoverlay.model.tile.hills.connected.m12.p0": "graphics/map/terrain/hills/hills_nw_sw_phase_a.png",
+    "image.tileoverlay.model.tile.hills.connected.m13.p0": "graphics/map/terrain/hills/hills_ne_nw_sw_phase_a.png",
+    "image.tileoverlay.model.tile.hills.connected.m14.p0": "graphics/map/terrain/hills/hills_nw_se_sw_phase_a.png",
+    "image.tileoverlay.model.tile.hills.connected.m15.p0": "graphics/map/terrain/hills/hills_ne_nw_se_sw_phase_a.png",
+    "image.tileoverlay.model.tile.hills.connected.m1.p1": "graphics/map/terrain/hills/hills_ne_phase_b.png",
+    "image.tileoverlay.model.tile.hills.connected.m2.p1": "graphics/map/terrain/hills/hills_se_phase_b.png",
+    "image.tileoverlay.model.tile.hills.connected.m3.p1": "graphics/map/terrain/hills/hills_ne_se_phase_b.png",
+    "image.tileoverlay.model.tile.hills.connected.m4.p1": "graphics/map/terrain/hills/hills_sw_phase_b.png",
+    "image.tileoverlay.model.tile.hills.connected.m5.p1": "graphics/map/terrain/hills/hills_ne_sw_phase_b.png",
+    "image.tileoverlay.model.tile.hills.connected.m6.p1": "graphics/map/terrain/hills/hills_se_sw_phase_b.png",
+    "image.tileoverlay.model.tile.hills.connected.m7.p1": "graphics/map/terrain/hills/hills_ne_se_sw_phase_b.png",
+    "image.tileoverlay.model.tile.hills.connected.m8.p1": "graphics/map/terrain/hills/hills_nw_phase_b.png",
+    "image.tileoverlay.model.tile.hills.connected.m9.p1": "graphics/map/terrain/hills/hills_ne_nw_phase_b.png",
+    "image.tileoverlay.model.tile.hills.connected.m10.p1": "graphics/map/terrain/hills/hills_nw_se_phase_b.png",
+    "image.tileoverlay.model.tile.hills.connected.m11.p1": "graphics/map/terrain/hills/hills_ne_nw_se_phase_b.png",
+    "image.tileoverlay.model.tile.hills.connected.m12.p1": "graphics/map/terrain/hills/hills_nw_sw_phase_b.png",
+    "image.tileoverlay.model.tile.hills.connected.m13.p1": "graphics/map/terrain/hills/hills_ne_nw_sw_phase_b.png",
+    "image.tileoverlay.model.tile.hills.connected.m14.p1": "graphics/map/terrain/hills/hills_nw_se_sw_phase_b.png",
+    "image.tileoverlay.model.tile.hills.connected.m15.p1": "graphics/map/terrain/hills/hills_ne_nw_se_sw_phase_b.png",
+    "image.tileoverlay.model.tile.hills.connected.m1.p2": "graphics/map/terrain/hills/hills_ne_phase_c.png",
+    "image.tileoverlay.model.tile.hills.connected.m2.p2": "graphics/map/terrain/hills/hills_se_phase_c.png",
+    "image.tileoverlay.model.tile.hills.connected.m3.p2": "graphics/map/terrain/hills/hills_ne_se_phase_c.png",
+    "image.tileoverlay.model.tile.hills.connected.m4.p2": "graphics/map/terrain/hills/hills_sw_phase_c.png",
+    "image.tileoverlay.model.tile.hills.connected.m5.p2": "graphics/map/terrain/hills/hills_ne_sw_phase_c.png",
+    "image.tileoverlay.model.tile.hills.connected.m6.p2": "graphics/map/terrain/hills/hills_se_sw_phase_c.png",
+    "image.tileoverlay.model.tile.hills.connected.m7.p2": "graphics/map/terrain/hills/hills_ne_se_sw_phase_c.png",
+    "image.tileoverlay.model.tile.hills.connected.m8.p2": "graphics/map/terrain/hills/hills_nw_phase_c.png",
+    "image.tileoverlay.model.tile.hills.connected.m9.p2": "graphics/map/terrain/hills/hills_ne_nw_phase_c.png",
+    "image.tileoverlay.model.tile.hills.connected.m10.p2": "graphics/map/terrain/hills/hills_nw_se_phase_c.png",
+    "image.tileoverlay.model.tile.hills.connected.m11.p2": "graphics/map/terrain/hills/hills_ne_nw_se_phase_c.png",
+    "image.tileoverlay.model.tile.hills.connected.m12.p2": "graphics/map/terrain/hills/hills_nw_sw_phase_c.png",
+    "image.tileoverlay.model.tile.hills.connected.m13.p2": "graphics/map/terrain/hills/hills_ne_nw_sw_phase_c.png",
+    "image.tileoverlay.model.tile.hills.connected.m14.p2": "graphics/map/terrain/hills/hills_nw_se_sw_phase_c.png",
+    "image.tileoverlay.model.tile.hills.connected.m15.p2": "graphics/map/terrain/hills/hills_ne_nw_se_sw_phase_c.png",
+    "image.tileoverlay.model.tile.hills.connected.m1.p3": "graphics/map/terrain/hills/hills_ne_phase_d.png",
+    "image.tileoverlay.model.tile.hills.connected.m2.p3": "graphics/map/terrain/hills/hills_se_phase_d.png",
+    "image.tileoverlay.model.tile.hills.connected.m3.p3": "graphics/map/terrain/hills/hills_ne_se_phase_d.png",
+    "image.tileoverlay.model.tile.hills.connected.m4.p3": "graphics/map/terrain/hills/hills_sw_phase_d.png",
+    "image.tileoverlay.model.tile.hills.connected.m5.p3": "graphics/map/terrain/hills/hills_ne_sw_phase_d.png",
+    "image.tileoverlay.model.tile.hills.connected.m6.p3": "graphics/map/terrain/hills/hills_se_sw_phase_d.png",
+    "image.tileoverlay.model.tile.hills.connected.m7.p3": "graphics/map/terrain/hills/hills_ne_se_sw_phase_d.png",
+    "image.tileoverlay.model.tile.hills.connected.m8.p3": "graphics/map/terrain/hills/hills_nw_phase_d.png",
+    "image.tileoverlay.model.tile.hills.connected.m9.p3": "graphics/map/terrain/hills/hills_ne_nw_phase_d.png",
+    "image.tileoverlay.model.tile.hills.connected.m10.p3": "graphics/map/terrain/hills/hills_nw_se_phase_d.png",
+    "image.tileoverlay.model.tile.hills.connected.m11.p3": "graphics/map/terrain/hills/hills_ne_nw_se_phase_d.png",
+    "image.tileoverlay.model.tile.hills.connected.m12.p3": "graphics/map/terrain/hills/hills_nw_sw_phase_d.png",
+    "image.tileoverlay.model.tile.hills.connected.m13.p3": "graphics/map/terrain/hills/hills_ne_nw_sw_phase_d.png",
+    "image.tileoverlay.model.tile.hills.connected.m14.p3": "graphics/map/terrain/hills/hills_nw_se_sw_phase_d.png",
+    "image.tileoverlay.model.tile.hills.connected.m15.p3": "graphics/map/terrain/hills/hills_ne_nw_se_sw_phase_d.png",
+    "image.tileoverlay.model.tile.hills.connected.m1.p4": "graphics/map/terrain/hills/hills_ne_phase_e.png",
+    "image.tileoverlay.model.tile.hills.connected.m2.p4": "graphics/map/terrain/hills/hills_se_phase_e.png",
+    "image.tileoverlay.model.tile.hills.connected.m3.p4": "graphics/map/terrain/hills/hills_ne_se_phase_e.png",
+    "image.tileoverlay.model.tile.hills.connected.m4.p4": "graphics/map/terrain/hills/hills_sw_phase_e.png",
+    "image.tileoverlay.model.tile.hills.connected.m5.p4": "graphics/map/terrain/hills/hills_ne_sw_phase_e.png",
+    "image.tileoverlay.model.tile.hills.connected.m6.p4": "graphics/map/terrain/hills/hills_se_sw_phase_e.png",
+    "image.tileoverlay.model.tile.hills.connected.m7.p4": "graphics/map/terrain/hills/hills_ne_se_sw_phase_e.png",
+    "image.tileoverlay.model.tile.hills.connected.m8.p4": "graphics/map/terrain/hills/hills_nw_phase_e.png",
+    "image.tileoverlay.model.tile.hills.connected.m9.p4": "graphics/map/terrain/hills/hills_ne_nw_phase_e.png",
+    "image.tileoverlay.model.tile.hills.connected.m10.p4": "graphics/map/terrain/hills/hills_nw_se_phase_e.png",
+    "image.tileoverlay.model.tile.hills.connected.m11.p4": "graphics/map/terrain/hills/hills_ne_nw_se_phase_e.png",
+    "image.tileoverlay.model.tile.hills.connected.m12.p4": "graphics/map/terrain/hills/hills_nw_sw_phase_e.png",
+    "image.tileoverlay.model.tile.hills.connected.m13.p4": "graphics/map/terrain/hills/hills_ne_nw_sw_phase_e.png",
+    "image.tileoverlay.model.tile.hills.connected.m14.p4": "graphics/map/terrain/hills/hills_nw_se_sw_phase_e.png",
+    "image.tileoverlay.model.tile.hills.connected.m15.p4": "graphics/map/terrain/hills/hills_ne_nw_se_sw_phase_e.png",
+    "image.tileoverlay.model.tile.hills.connected.m1.p5": "graphics/map/terrain/hills/hills_ne_phase_f.png",
+    "image.tileoverlay.model.tile.hills.connected.m2.p5": "graphics/map/terrain/hills/hills_se_phase_f.png",
+    "image.tileoverlay.model.tile.hills.connected.m3.p5": "graphics/map/terrain/hills/hills_ne_se_phase_f.png",
+    "image.tileoverlay.model.tile.hills.connected.m4.p5": "graphics/map/terrain/hills/hills_sw_phase_f.png",
+    "image.tileoverlay.model.tile.hills.connected.m5.p5": "graphics/map/terrain/hills/hills_ne_sw_phase_f.png",
+    "image.tileoverlay.model.tile.hills.connected.m6.p5": "graphics/map/terrain/hills/hills_se_sw_phase_f.png",
+    "image.tileoverlay.model.tile.hills.connected.m7.p5": "graphics/map/terrain/hills/hills_ne_se_sw_phase_f.png",
+    "image.tileoverlay.model.tile.hills.connected.m8.p5": "graphics/map/terrain/hills/hills_nw_phase_f.png",
+    "image.tileoverlay.model.tile.hills.connected.m9.p5": "graphics/map/terrain/hills/hills_ne_nw_phase_f.png",
+    "image.tileoverlay.model.tile.hills.connected.m10.p5": "graphics/map/terrain/hills/hills_nw_se_phase_f.png",
+    "image.tileoverlay.model.tile.hills.connected.m11.p5": "graphics/map/terrain/hills/hills_ne_nw_se_phase_f.png",
+    "image.tileoverlay.model.tile.hills.connected.m12.p5": "graphics/map/terrain/hills/hills_nw_sw_phase_f.png",
+    "image.tileoverlay.model.tile.hills.connected.m13.p5": "graphics/map/terrain/hills/hills_ne_nw_sw_phase_f.png",
+    "image.tileoverlay.model.tile.hills.connected.m14.p5": "graphics/map/terrain/hills/hills_nw_se_sw_phase_f.png",
+    "image.tileoverlay.model.tile.hills.connected.m15.p5": "graphics/map/terrain/hills/hills_ne_nw_se_sw_phase_f.png",
+    "image.tileoverlay.model.tile.hills.connected.m1.p6": "graphics/map/terrain/hills/hills_ne_phase_g.png",
+    "image.tileoverlay.model.tile.hills.connected.m2.p6": "graphics/map/terrain/hills/hills_se_phase_g.png",
+    "image.tileoverlay.model.tile.hills.connected.m3.p6": "graphics/map/terrain/hills/hills_ne_se_phase_g.png",
+    "image.tileoverlay.model.tile.hills.connected.m4.p6": "graphics/map/terrain/hills/hills_sw_phase_g.png",
+    "image.tileoverlay.model.tile.hills.connected.m5.p6": "graphics/map/terrain/hills/hills_ne_sw_phase_g.png",
+    "image.tileoverlay.model.tile.hills.connected.m6.p6": "graphics/map/terrain/hills/hills_se_sw_phase_g.png",
+    "image.tileoverlay.model.tile.hills.connected.m7.p6": "graphics/map/terrain/hills/hills_ne_se_sw_phase_g.png",
+    "image.tileoverlay.model.tile.hills.connected.m8.p6": "graphics/map/terrain/hills/hills_nw_phase_g.png",
+    "image.tileoverlay.model.tile.hills.connected.m9.p6": "graphics/map/terrain/hills/hills_ne_nw_phase_g.png",
+    "image.tileoverlay.model.tile.hills.connected.m10.p6": "graphics/map/terrain/hills/hills_nw_se_phase_g.png",
+    "image.tileoverlay.model.tile.hills.connected.m11.p6": "graphics/map/terrain/hills/hills_ne_nw_se_phase_g.png",
+    "image.tileoverlay.model.tile.hills.connected.m12.p6": "graphics/map/terrain/hills/hills_nw_sw_phase_g.png",
+    "image.tileoverlay.model.tile.hills.connected.m13.p6": "graphics/map/terrain/hills/hills_ne_nw_sw_phase_g.png",
+    "image.tileoverlay.model.tile.hills.connected.m14.p6": "graphics/map/terrain/hills/hills_nw_se_sw_phase_g.png",
+    "image.tileoverlay.model.tile.hills.connected.m15.p6": "graphics/map/terrain/hills/hills_ne_nw_se_sw_phase_g.png",
+    "image.tileoverlay.model.tile.hills.connected.m1.p7": "graphics/map/terrain/hills/hills_ne_phase_h.png",
+    "image.tileoverlay.model.tile.hills.connected.m2.p7": "graphics/map/terrain/hills/hills_se_phase_h.png",
+    "image.tileoverlay.model.tile.hills.connected.m3.p7": "graphics/map/terrain/hills/hills_ne_se_phase_h.png",
+    "image.tileoverlay.model.tile.hills.connected.m4.p7": "graphics/map/terrain/hills/hills_sw_phase_h.png",
+    "image.tileoverlay.model.tile.hills.connected.m5.p7": "graphics/map/terrain/hills/hills_ne_sw_phase_h.png",
+    "image.tileoverlay.model.tile.hills.connected.m6.p7": "graphics/map/terrain/hills/hills_se_sw_phase_h.png",
+    "image.tileoverlay.model.tile.hills.connected.m7.p7": "graphics/map/terrain/hills/hills_ne_se_sw_phase_h.png",
+    "image.tileoverlay.model.tile.hills.connected.m8.p7": "graphics/map/terrain/hills/hills_nw_phase_h.png",
+    "image.tileoverlay.model.tile.hills.connected.m9.p7": "graphics/map/terrain/hills/hills_ne_nw_phase_h.png",
+    "image.tileoverlay.model.tile.hills.connected.m10.p7": "graphics/map/terrain/hills/hills_nw_se_phase_h.png",
+    "image.tileoverlay.model.tile.hills.connected.m11.p7": "graphics/map/terrain/hills/hills_ne_nw_se_phase_h.png",
+    "image.tileoverlay.model.tile.hills.connected.m12.p7": "graphics/map/terrain/hills/hills_nw_sw_phase_h.png",
+    "image.tileoverlay.model.tile.hills.connected.m13.p7": "graphics/map/terrain/hills/hills_ne_nw_sw_phase_h.png",
+    "image.tileoverlay.model.tile.hills.connected.m14.p7": "graphics/map/terrain/hills/hills_nw_se_sw_phase_h.png",
+    "image.tileoverlay.model.tile.hills.connected.m15.p7": "graphics/map/terrain/hills/hills_ne_nw_se_sw_phase_h.png",
+    "image.tileoverlay.model.tile.mountains": "graphics/map/terrain/mountains/mountains.png",
+    "image.tileoverlay.model.tile.mountains.connected.m1.p0": "graphics/map/terrain/mountains/mountains_ne_phase_a.png",
+    "image.tileoverlay.model.tile.mountains.connected.m2.p0": "graphics/map/terrain/mountains/mountains_se_phase_a.png",
+    "image.tileoverlay.model.tile.mountains.connected.m3.p0": "graphics/map/terrain/mountains/mountains_ne_se_phase_a.png",
+    "image.tileoverlay.model.tile.mountains.connected.m4.p0": "graphics/map/terrain/mountains/mountains_sw_phase_a.png",
+    "image.tileoverlay.model.tile.mountains.connected.m5.p0": "graphics/map/terrain/mountains/mountains_ne_sw_phase_a.png",
+    "image.tileoverlay.model.tile.mountains.connected.m6.p0": "graphics/map/terrain/mountains/mountains_se_sw_phase_a.png",
+    "image.tileoverlay.model.tile.mountains.connected.m7.p0": "graphics/map/terrain/mountains/mountains_ne_se_sw_phase_a.png",
+    "image.tileoverlay.model.tile.mountains.connected.m8.p0": "graphics/map/terrain/mountains/mountains_nw_phase_a.png",
+    "image.tileoverlay.model.tile.mountains.connected.m9.p0": "graphics/map/terrain/mountains/mountains_ne_nw_phase_a.png",
+    "image.tileoverlay.model.tile.mountains.connected.m10.p0": "graphics/map/terrain/mountains/mountains_nw_se_phase_a.png",
+    "image.tileoverlay.model.tile.mountains.connected.m11.p0": "graphics/map/terrain/mountains/mountains_ne_nw_se_phase_a.png",
+    "image.tileoverlay.model.tile.mountains.connected.m12.p0": "graphics/map/terrain/mountains/mountains_nw_sw_phase_a.png",
+    "image.tileoverlay.model.tile.mountains.connected.m13.p0": "graphics/map/terrain/mountains/mountains_ne_nw_sw_phase_a.png",
+    "image.tileoverlay.model.tile.mountains.connected.m14.p0": "graphics/map/terrain/mountains/mountains_nw_se_sw_phase_a.png",
+    "image.tileoverlay.model.tile.mountains.connected.m15.p0": "graphics/map/terrain/mountains/mountains_ne_nw_se_sw_phase_a.png",
+    "image.tileoverlay.model.tile.mountains.connected.m1.p1": "graphics/map/terrain/mountains/mountains_ne_phase_b.png",
+    "image.tileoverlay.model.tile.mountains.connected.m2.p1": "graphics/map/terrain/mountains/mountains_se_phase_b.png",
+    "image.tileoverlay.model.tile.mountains.connected.m3.p1": "graphics/map/terrain/mountains/mountains_ne_se_phase_b.png",
+    "image.tileoverlay.model.tile.mountains.connected.m4.p1": "graphics/map/terrain/mountains/mountains_sw_phase_b.png",
+    "image.tileoverlay.model.tile.mountains.connected.m5.p1": "graphics/map/terrain/mountains/mountains_ne_sw_phase_b.png",
+    "image.tileoverlay.model.tile.mountains.connected.m6.p1": "graphics/map/terrain/mountains/mountains_se_sw_phase_b.png",
+    "image.tileoverlay.model.tile.mountains.connected.m7.p1": "graphics/map/terrain/mountains/mountains_ne_se_sw_phase_b.png",
+    "image.tileoverlay.model.tile.mountains.connected.m8.p1": "graphics/map/terrain/mountains/mountains_nw_phase_b.png",
+    "image.tileoverlay.model.tile.mountains.connected.m9.p1": "graphics/map/terrain/mountains/mountains_ne_nw_phase_b.png",
+    "image.tileoverlay.model.tile.mountains.connected.m10.p1": "graphics/map/terrain/mountains/mountains_nw_se_phase_b.png",
+    "image.tileoverlay.model.tile.mountains.connected.m11.p1": "graphics/map/terrain/mountains/mountains_ne_nw_se_phase_b.png",
+    "image.tileoverlay.model.tile.mountains.connected.m12.p1": "graphics/map/terrain/mountains/mountains_nw_sw_phase_b.png",
+    "image.tileoverlay.model.tile.mountains.connected.m13.p1": "graphics/map/terrain/mountains/mountains_ne_nw_sw_phase_b.png",
+    "image.tileoverlay.model.tile.mountains.connected.m14.p1": "graphics/map/terrain/mountains/mountains_nw_se_sw_phase_b.png",
+    "image.tileoverlay.model.tile.mountains.connected.m15.p1": "graphics/map/terrain/mountains/mountains_ne_nw_se_sw_phase_b.png",
+    "image.tileoverlay.model.tile.mountains.connected.m1.p2": "graphics/map/terrain/mountains/mountains_ne_phase_c.png",
+    "image.tileoverlay.model.tile.mountains.connected.m2.p2": "graphics/map/terrain/mountains/mountains_se_phase_c.png",
+    "image.tileoverlay.model.tile.mountains.connected.m3.p2": "graphics/map/terrain/mountains/mountains_ne_se_phase_c.png",
+    "image.tileoverlay.model.tile.mountains.connected.m4.p2": "graphics/map/terrain/mountains/mountains_sw_phase_c.png",
+    "image.tileoverlay.model.tile.mountains.connected.m5.p2": "graphics/map/terrain/mountains/mountains_ne_sw_phase_c.png",
+    "image.tileoverlay.model.tile.mountains.connected.m6.p2": "graphics/map/terrain/mountains/mountains_se_sw_phase_c.png",
+    "image.tileoverlay.model.tile.mountains.connected.m7.p2": "graphics/map/terrain/mountains/mountains_ne_se_sw_phase_c.png",
+    "image.tileoverlay.model.tile.mountains.connected.m8.p2": "graphics/map/terrain/mountains/mountains_nw_phase_c.png",
+    "image.tileoverlay.model.tile.mountains.connected.m9.p2": "graphics/map/terrain/mountains/mountains_ne_nw_phase_c.png",
+    "image.tileoverlay.model.tile.mountains.connected.m10.p2": "graphics/map/terrain/mountains/mountains_nw_se_phase_c.png",
+    "image.tileoverlay.model.tile.mountains.connected.m11.p2": "graphics/map/terrain/mountains/mountains_ne_nw_se_phase_c.png",
+    "image.tileoverlay.model.tile.mountains.connected.m12.p2": "graphics/map/terrain/mountains/mountains_nw_sw_phase_c.png",
+    "image.tileoverlay.model.tile.mountains.connected.m13.p2": "graphics/map/terrain/mountains/mountains_ne_nw_sw_phase_c.png",
+    "image.tileoverlay.model.tile.mountains.connected.m14.p2": "graphics/map/terrain/mountains/mountains_nw_se_sw_phase_c.png",
+    "image.tileoverlay.model.tile.mountains.connected.m15.p2": "graphics/map/terrain/mountains/mountains_ne_nw_se_sw_phase_c.png",
+    "image.tileoverlay.model.tile.mountains.connected.m1.p3": "graphics/map/terrain/mountains/mountains_ne_phase_d.png",
+    "image.tileoverlay.model.tile.mountains.connected.m2.p3": "graphics/map/terrain/mountains/mountains_se_phase_d.png",
+    "image.tileoverlay.model.tile.mountains.connected.m3.p3": "graphics/map/terrain/mountains/mountains_ne_se_phase_d.png",
+    "image.tileoverlay.model.tile.mountains.connected.m4.p3": "graphics/map/terrain/mountains/mountains_sw_phase_d.png",
+    "image.tileoverlay.model.tile.mountains.connected.m5.p3": "graphics/map/terrain/mountains/mountains_ne_sw_phase_d.png",
+    "image.tileoverlay.model.tile.mountains.connected.m6.p3": "graphics/map/terrain/mountains/mountains_se_sw_phase_d.png",
+    "image.tileoverlay.model.tile.mountains.connected.m7.p3": "graphics/map/terrain/mountains/mountains_ne_se_sw_phase_d.png",
+    "image.tileoverlay.model.tile.mountains.connected.m8.p3": "graphics/map/terrain/mountains/mountains_nw_phase_d.png",
+    "image.tileoverlay.model.tile.mountains.connected.m9.p3": "graphics/map/terrain/mountains/mountains_ne_nw_phase_d.png",
+    "image.tileoverlay.model.tile.mountains.connected.m10.p3": "graphics/map/terrain/mountains/mountains_nw_se_phase_d.png",
+    "image.tileoverlay.model.tile.mountains.connected.m11.p3": "graphics/map/terrain/mountains/mountains_ne_nw_se_phase_d.png",
+    "image.tileoverlay.model.tile.mountains.connected.m12.p3": "graphics/map/terrain/mountains/mountains_nw_sw_phase_d.png",
+    "image.tileoverlay.model.tile.mountains.connected.m13.p3": "graphics/map/terrain/mountains/mountains_ne_nw_sw_phase_d.png",
+    "image.tileoverlay.model.tile.mountains.connected.m14.p3": "graphics/map/terrain/mountains/mountains_nw_se_sw_phase_d.png",
+    "image.tileoverlay.model.tile.mountains.connected.m15.p3": "graphics/map/terrain/mountains/mountains_ne_nw_se_sw_phase_d.png",
+    "image.tileoverlay.model.tile.mountains.connected.m1.p4": "graphics/map/terrain/mountains/mountains_ne_phase_e.png",
+    "image.tileoverlay.model.tile.mountains.connected.m2.p4": "graphics/map/terrain/mountains/mountains_se_phase_e.png",
+    "image.tileoverlay.model.tile.mountains.connected.m3.p4": "graphics/map/terrain/mountains/mountains_ne_se_phase_e.png",
+    "image.tileoverlay.model.tile.mountains.connected.m4.p4": "graphics/map/terrain/mountains/mountains_sw_phase_e.png",
+    "image.tileoverlay.model.tile.mountains.connected.m5.p4": "graphics/map/terrain/mountains/mountains_ne_sw_phase_e.png",
+    "image.tileoverlay.model.tile.mountains.connected.m6.p4": "graphics/map/terrain/mountains/mountains_se_sw_phase_e.png",
+    "image.tileoverlay.model.tile.mountains.connected.m7.p4": "graphics/map/terrain/mountains/mountains_ne_se_sw_phase_e.png",
+    "image.tileoverlay.model.tile.mountains.connected.m8.p4": "graphics/map/terrain/mountains/mountains_nw_phase_e.png",
+    "image.tileoverlay.model.tile.mountains.connected.m9.p4": "graphics/map/terrain/mountains/mountains_ne_nw_phase_e.png",
+    "image.tileoverlay.model.tile.mountains.connected.m10.p4": "graphics/map/terrain/mountains/mountains_nw_se_phase_e.png",
+    "image.tileoverlay.model.tile.mountains.connected.m11.p4": "graphics/map/terrain/mountains/mountains_ne_nw_se_phase_e.png",
+    "image.tileoverlay.model.tile.mountains.connected.m12.p4": "graphics/map/terrain/mountains/mountains_nw_sw_phase_e.png",
+    "image.tileoverlay.model.tile.mountains.connected.m13.p4": "graphics/map/terrain/mountains/mountains_ne_nw_sw_phase_e.png",
+    "image.tileoverlay.model.tile.mountains.connected.m14.p4": "graphics/map/terrain/mountains/mountains_nw_se_sw_phase_e.png",
+    "image.tileoverlay.model.tile.mountains.connected.m15.p4": "graphics/map/terrain/mountains/mountains_ne_nw_se_sw_phase_e.png",
+    "image.tileoverlay.model.tile.mountains.connected.m1.p5": "graphics/map/terrain/mountains/mountains_ne_phase_f.png",
+    "image.tileoverlay.model.tile.mountains.connected.m2.p5": "graphics/map/terrain/mountains/mountains_se_phase_f.png",
+    "image.tileoverlay.model.tile.mountains.connected.m3.p5": "graphics/map/terrain/mountains/mountains_ne_se_phase_f.png",
+    "image.tileoverlay.model.tile.mountains.connected.m4.p5": "graphics/map/terrain/mountains/mountains_sw_phase_f.png",
+    "image.tileoverlay.model.tile.mountains.connected.m5.p5": "graphics/map/terrain/mountains/mountains_ne_sw_phase_f.png",
+    "image.tileoverlay.model.tile.mountains.connected.m6.p5": "graphics/map/terrain/mountains/mountains_se_sw_phase_f.png",
+    "image.tileoverlay.model.tile.mountains.connected.m7.p5": "graphics/map/terrain/mountains/mountains_ne_se_sw_phase_f.png",
+    "image.tileoverlay.model.tile.mountains.connected.m8.p5": "graphics/map/terrain/mountains/mountains_nw_phase_f.png",
+    "image.tileoverlay.model.tile.mountains.connected.m9.p5": "graphics/map/terrain/mountains/mountains_ne_nw_phase_f.png",
+    "image.tileoverlay.model.tile.mountains.connected.m10.p5": "graphics/map/terrain/mountains/mountains_nw_se_phase_f.png",
+    "image.tileoverlay.model.tile.mountains.connected.m11.p5": "graphics/map/terrain/mountains/mountains_ne_nw_se_phase_f.png",
+    "image.tileoverlay.model.tile.mountains.connected.m12.p5": "graphics/map/terrain/mountains/mountains_nw_sw_phase_f.png",
+    "image.tileoverlay.model.tile.mountains.connected.m13.p5": "graphics/map/terrain/mountains/mountains_ne_nw_sw_phase_f.png",
+    "image.tileoverlay.model.tile.mountains.connected.m14.p5": "graphics/map/terrain/mountains/mountains_nw_se_sw_phase_f.png",
+    "image.tileoverlay.model.tile.mountains.connected.m15.p5": "graphics/map/terrain/mountains/mountains_ne_nw_se_sw_phase_f.png",
+    "image.tileoverlay.model.tile.mountains.connected.m1.p6": "graphics/map/terrain/mountains/mountains_ne_phase_g.png",
+    "image.tileoverlay.model.tile.mountains.connected.m2.p6": "graphics/map/terrain/mountains/mountains_se_phase_g.png",
+    "image.tileoverlay.model.tile.mountains.connected.m3.p6": "graphics/map/terrain/mountains/mountains_ne_se_phase_g.png",
+    "image.tileoverlay.model.tile.mountains.connected.m4.p6": "graphics/map/terrain/mountains/mountains_sw_phase_g.png",
+    "image.tileoverlay.model.tile.mountains.connected.m5.p6": "graphics/map/terrain/mountains/mountains_ne_sw_phase_g.png",
+    "image.tileoverlay.model.tile.mountains.connected.m6.p6": "graphics/map/terrain/mountains/mountains_se_sw_phase_g.png",
+    "image.tileoverlay.model.tile.mountains.connected.m7.p6": "graphics/map/terrain/mountains/mountains_ne_se_sw_phase_g.png",
+    "image.tileoverlay.model.tile.mountains.connected.m8.p6": "graphics/map/terrain/mountains/mountains_nw_phase_g.png",
+    "image.tileoverlay.model.tile.mountains.connected.m9.p6": "graphics/map/terrain/mountains/mountains_ne_nw_phase_g.png",
+    "image.tileoverlay.model.tile.mountains.connected.m10.p6": "graphics/map/terrain/mountains/mountains_nw_se_phase_g.png",
+    "image.tileoverlay.model.tile.mountains.connected.m11.p6": "graphics/map/terrain/mountains/mountains_ne_nw_se_phase_g.png",
+    "image.tileoverlay.model.tile.mountains.connected.m12.p6": "graphics/map/terrain/mountains/mountains_nw_sw_phase_g.png",
+    "image.tileoverlay.model.tile.mountains.connected.m13.p6": "graphics/map/terrain/mountains/mountains_ne_nw_sw_phase_g.png",
+    "image.tileoverlay.model.tile.mountains.connected.m14.p6": "graphics/map/terrain/mountains/mountains_nw_se_sw_phase_g.png",
+    "image.tileoverlay.model.tile.mountains.connected.m15.p6": "graphics/map/terrain/mountains/mountains_ne_nw_se_sw_phase_g.png",
+    "image.tileoverlay.model.tile.mountains.connected.m1.p7": "graphics/map/terrain/mountains/mountains_ne_phase_h.png",
+    "image.tileoverlay.model.tile.mountains.connected.m2.p7": "graphics/map/terrain/mountains/mountains_se_phase_h.png",
+    "image.tileoverlay.model.tile.mountains.connected.m3.p7": "graphics/map/terrain/mountains/mountains_ne_se_phase_h.png",
+    "image.tileoverlay.model.tile.mountains.connected.m4.p7": "graphics/map/terrain/mountains/mountains_sw_phase_h.png",
+    "image.tileoverlay.model.tile.mountains.connected.m5.p7": "graphics/map/terrain/mountains/mountains_ne_sw_phase_h.png",
+    "image.tileoverlay.model.tile.mountains.connected.m6.p7": "graphics/map/terrain/mountains/mountains_se_sw_phase_h.png",
+    "image.tileoverlay.model.tile.mountains.connected.m7.p7": "graphics/map/terrain/mountains/mountains_ne_se_sw_phase_h.png",
+    "image.tileoverlay.model.tile.mountains.connected.m8.p7": "graphics/map/terrain/mountains/mountains_nw_phase_h.png",
+    "image.tileoverlay.model.tile.mountains.connected.m9.p7": "graphics/map/terrain/mountains/mountains_ne_nw_phase_h.png",
+    "image.tileoverlay.model.tile.mountains.connected.m10.p7": "graphics/map/terrain/mountains/mountains_nw_se_phase_h.png",
+    "image.tileoverlay.model.tile.mountains.connected.m11.p7": "graphics/map/terrain/mountains/mountains_ne_nw_se_phase_h.png",
+    "image.tileoverlay.model.tile.mountains.connected.m12.p7": "graphics/map/terrain/mountains/mountains_nw_sw_phase_h.png",
+    "image.tileoverlay.model.tile.mountains.connected.m13.p7": "graphics/map/terrain/mountains/mountains_ne_nw_sw_phase_h.png",
+    "image.tileoverlay.model.tile.mountains.connected.m14.p7": "graphics/map/terrain/mountains/mountains_nw_se_sw_phase_h.png",
+    "image.tileoverlay.model.tile.mountains.connected.m15.p7": "graphics/map/terrain/mountains/mountains_ne_nw_se_sw_phase_h.png",
+    "image.tileforest.model.tile.mixedForest.phase_b": "graphics/map/terrain/forest/plains_mixed/plains_mixed_phase_b.png",
+    "image.tileforest.model.tile.mixedForest.s1000.phase_b": "graphics/map/terrain/forest/plains_mixed/plains_mixed1000_phase_b.png",
+    "image.tileforest.model.tile.mixedForest.s0100.phase_b": "graphics/map/terrain/forest/plains_mixed/plains_mixed0100_phase_b.png",
+    "image.tileforest.model.tile.mixedForest.s1100.phase_b": "graphics/map/terrain/forest/plains_mixed/plains_mixed1100_phase_b.png",
+    "image.tileforest.model.tile.mixedForest.s0010.phase_b": "graphics/map/terrain/forest/plains_mixed/plains_mixed0010_phase_b.png",
+    "image.tileforest.model.tile.mixedForest.s1010.phase_b": "graphics/map/terrain/forest/plains_mixed/plains_mixed1010_phase_b.png",
+    "image.tileforest.model.tile.mixedForest.s0110.phase_b": "graphics/map/terrain/forest/plains_mixed/plains_mixed0110_phase_b.png",
+    "image.tileforest.model.tile.mixedForest.s1110.phase_b": "graphics/map/terrain/forest/plains_mixed/plains_mixed1110_phase_b.png",
+    "image.tileforest.model.tile.mixedForest.s0001.phase_b": "graphics/map/terrain/forest/plains_mixed/plains_mixed0001_phase_b.png",
+    "image.tileforest.model.tile.mixedForest.s1001.phase_b": "graphics/map/terrain/forest/plains_mixed/plains_mixed1001_phase_b.png",
+    "image.tileforest.model.tile.mixedForest.s0101.phase_b": "graphics/map/terrain/forest/plains_mixed/plains_mixed0101_phase_b.png",
+    "image.tileforest.model.tile.mixedForest.s1101.phase_b": "graphics/map/terrain/forest/plains_mixed/plains_mixed1101_phase_b.png",
+    "image.tileforest.model.tile.mixedForest.s0011.phase_b": "graphics/map/terrain/forest/plains_mixed/plains_mixed0011_phase_b.png",
+    "image.tileforest.model.tile.mixedForest.s1011.phase_b": "graphics/map/terrain/forest/plains_mixed/plains_mixed1011_phase_b.png",
+    "image.tileforest.model.tile.mixedForest.s0111.phase_b": "graphics/map/terrain/forest/plains_mixed/plains_mixed0111_phase_b.png",
+    "image.tileforest.model.tile.mixedForest.s1111.phase_b": "graphics/map/terrain/forest/plains_mixed/plains_mixed1111_phase_b.png",
+    "image.tileforest.model.tile.mixedForest.phase_c": "graphics/map/terrain/forest/plains_mixed/plains_mixed_phase_c.png",
+    "image.tileforest.model.tile.mixedForest.s1000.phase_c": "graphics/map/terrain/forest/plains_mixed/plains_mixed1000_phase_c.png",
+    "image.tileforest.model.tile.mixedForest.s0100.phase_c": "graphics/map/terrain/forest/plains_mixed/plains_mixed0100_phase_c.png",
+    "image.tileforest.model.tile.mixedForest.s1100.phase_c": "graphics/map/terrain/forest/plains_mixed/plains_mixed1100_phase_c.png",
+    "image.tileforest.model.tile.mixedForest.s0010.phase_c": "graphics/map/terrain/forest/plains_mixed/plains_mixed0010_phase_c.png",
+    "image.tileforest.model.tile.mixedForest.s1010.phase_c": "graphics/map/terrain/forest/plains_mixed/plains_mixed1010_phase_c.png",
+    "image.tileforest.model.tile.mixedForest.s0110.phase_c": "graphics/map/terrain/forest/plains_mixed/plains_mixed0110_phase_c.png",
+    "image.tileforest.model.tile.mixedForest.s1110.phase_c": "graphics/map/terrain/forest/plains_mixed/plains_mixed1110_phase_c.png",
+    "image.tileforest.model.tile.mixedForest.s0001.phase_c": "graphics/map/terrain/forest/plains_mixed/plains_mixed0001_phase_c.png",
+    "image.tileforest.model.tile.mixedForest.s1001.phase_c": "graphics/map/terrain/forest/plains_mixed/plains_mixed1001_phase_c.png",
+    "image.tileforest.model.tile.mixedForest.s0101.phase_c": "graphics/map/terrain/forest/plains_mixed/plains_mixed0101_phase_c.png",
+    "image.tileforest.model.tile.mixedForest.s1101.phase_c": "graphics/map/terrain/forest/plains_mixed/plains_mixed1101_phase_c.png",
+    "image.tileforest.model.tile.mixedForest.s0011.phase_c": "graphics/map/terrain/forest/plains_mixed/plains_mixed0011_phase_c.png",
+    "image.tileforest.model.tile.mixedForest.s1011.phase_c": "graphics/map/terrain/forest/plains_mixed/plains_mixed1011_phase_c.png",
+    "image.tileforest.model.tile.mixedForest.s0111.phase_c": "graphics/map/terrain/forest/plains_mixed/plains_mixed0111_phase_c.png",
+    "image.tileforest.model.tile.mixedForest.s1111.phase_c": "graphics/map/terrain/forest/plains_mixed/plains_mixed1111_phase_c.png",
+    "image.tileforest.model.tile.mixedForest.phase_d": "graphics/map/terrain/forest/plains_mixed/plains_mixed_phase_d.png",
+    "image.tileforest.model.tile.mixedForest.phase_e": "graphics/map/terrain/forest/plains_mixed/plains_mixed_phase_e.png",
+    "image.tileforest.model.tile.mixedForest.phase_f": "graphics/map/terrain/forest/plains_mixed/plains_mixed_phase_f.png",
+    "image.tileforest.model.tile.mixedForest.phase_g": "graphics/map/terrain/forest/plains_mixed/plains_mixed_phase_g.png",
+    "image.tileforest.model.tile.mixedForest.phase_h": "graphics/map/terrain/forest/plains_mixed/plains_mixed_phase_h.png",
+    "image.tileforest.model.tile.mixedForest.phase_i": "graphics/map/terrain/forest/plains_mixed/plains_mixed_phase_i.png",
+    "image.tileforest.model.tile.mixedForest.phase_j": "graphics/map/terrain/forest/plains_mixed/plains_mixed_phase_j.png",
+    "image.tileforest.model.tile.mixedForest.phase_k": "graphics/map/terrain/forest/plains_mixed/plains_mixed_phase_k.png",
+    "image.tileforest.model.tile.mixedForest.phase_l": "graphics/map/terrain/forest/plains_mixed/plains_mixed_phase_l.png",
+    "image.tileforest.model.tile.coniferForest.phase_b": "graphics/map/terrain/forest/grassland_conifer/grassland_conifer_phase_b.png",
+    "image.tileforest.model.tile.coniferForest.s1000.phase_b": "graphics/map/terrain/forest/grassland_conifer/grassland_conifer1000_phase_b.png",
+    "image.tileforest.model.tile.coniferForest.s0100.phase_b": "graphics/map/terrain/forest/grassland_conifer/grassland_conifer0100_phase_b.png",
+    "image.tileforest.model.tile.coniferForest.s1100.phase_b": "graphics/map/terrain/forest/grassland_conifer/grassland_conifer1100_phase_b.png",
+    "image.tileforest.model.tile.coniferForest.s0010.phase_b": "graphics/map/terrain/forest/grassland_conifer/grassland_conifer0010_phase_b.png",
+    "image.tileforest.model.tile.coniferForest.s1010.phase_b": "graphics/map/terrain/forest/grassland_conifer/grassland_conifer1010_phase_b.png",
+    "image.tileforest.model.tile.coniferForest.s0110.phase_b": "graphics/map/terrain/forest/grassland_conifer/grassland_conifer0110_phase_b.png",
+    "image.tileforest.model.tile.coniferForest.s1110.phase_b": "graphics/map/terrain/forest/grassland_conifer/grassland_conifer1110_phase_b.png",
+    "image.tileforest.model.tile.coniferForest.s0001.phase_b": "graphics/map/terrain/forest/grassland_conifer/grassland_conifer0001_phase_b.png",
+    "image.tileforest.model.tile.coniferForest.s1001.phase_b": "graphics/map/terrain/forest/grassland_conifer/grassland_conifer1001_phase_b.png",
+    "image.tileforest.model.tile.coniferForest.s0101.phase_b": "graphics/map/terrain/forest/grassland_conifer/grassland_conifer0101_phase_b.png",
+    "image.tileforest.model.tile.coniferForest.s1101.phase_b": "graphics/map/terrain/forest/grassland_conifer/grassland_conifer1101_phase_b.png",
+    "image.tileforest.model.tile.coniferForest.s0011.phase_b": "graphics/map/terrain/forest/grassland_conifer/grassland_conifer0011_phase_b.png",
+    "image.tileforest.model.tile.coniferForest.s1011.phase_b": "graphics/map/terrain/forest/grassland_conifer/grassland_conifer1011_phase_b.png",
+    "image.tileforest.model.tile.coniferForest.s0111.phase_b": "graphics/map/terrain/forest/grassland_conifer/grassland_conifer0111_phase_b.png",
+    "image.tileforest.model.tile.coniferForest.s1111.phase_b": "graphics/map/terrain/forest/grassland_conifer/grassland_conifer1111_phase_b.png",
+    "image.tileforest.model.tile.coniferForest.phase_c": "graphics/map/terrain/forest/grassland_conifer/grassland_conifer_phase_c.png",
+    "image.tileforest.model.tile.coniferForest.s1000.phase_c": "graphics/map/terrain/forest/grassland_conifer/grassland_conifer1000_phase_c.png",
+    "image.tileforest.model.tile.coniferForest.s0100.phase_c": "graphics/map/terrain/forest/grassland_conifer/grassland_conifer0100_phase_c.png",
+    "image.tileforest.model.tile.coniferForest.s1100.phase_c": "graphics/map/terrain/forest/grassland_conifer/grassland_conifer1100_phase_c.png",
+    "image.tileforest.model.tile.coniferForest.s0010.phase_c": "graphics/map/terrain/forest/grassland_conifer/grassland_conifer0010_phase_c.png",
+    "image.tileforest.model.tile.coniferForest.s1010.phase_c": "graphics/map/terrain/forest/grassland_conifer/grassland_conifer1010_phase_c.png",
+    "image.tileforest.model.tile.coniferForest.s0110.phase_c": "graphics/map/terrain/forest/grassland_conifer/grassland_conifer0110_phase_c.png",
+    "image.tileforest.model.tile.coniferForest.s1110.phase_c": "graphics/map/terrain/forest/grassland_conifer/grassland_conifer1110_phase_c.png",
+    "image.tileforest.model.tile.coniferForest.s0001.phase_c": "graphics/map/terrain/forest/grassland_conifer/grassland_conifer0001_phase_c.png",
+    "image.tileforest.model.tile.coniferForest.s1001.phase_c": "graphics/map/terrain/forest/grassland_conifer/grassland_conifer1001_phase_c.png",
+    "image.tileforest.model.tile.coniferForest.s0101.phase_c": "graphics/map/terrain/forest/grassland_conifer/grassland_conifer0101_phase_c.png",
+    "image.tileforest.model.tile.coniferForest.s1101.phase_c": "graphics/map/terrain/forest/grassland_conifer/grassland_conifer1101_phase_c.png",
+    "image.tileforest.model.tile.coniferForest.s0011.phase_c": "graphics/map/terrain/forest/grassland_conifer/grassland_conifer0011_phase_c.png",
+    "image.tileforest.model.tile.coniferForest.s1011.phase_c": "graphics/map/terrain/forest/grassland_conifer/grassland_conifer1011_phase_c.png",
+    "image.tileforest.model.tile.coniferForest.s0111.phase_c": "graphics/map/terrain/forest/grassland_conifer/grassland_conifer0111_phase_c.png",
+    "image.tileforest.model.tile.coniferForest.s1111.phase_c": "graphics/map/terrain/forest/grassland_conifer/grassland_conifer1111_phase_c.png",
+    "image.tileforest.model.tile.coniferForest.phase_d": "graphics/map/terrain/forest/grassland_conifer/grassland_conifer_phase_d.png",
+    "image.tileforest.model.tile.coniferForest.phase_e": "graphics/map/terrain/forest/grassland_conifer/grassland_conifer_phase_e.png",
+    "image.tileforest.model.tile.coniferForest.phase_f": "graphics/map/terrain/forest/grassland_conifer/grassland_conifer_phase_f.png",
+    "image.tileforest.model.tile.coniferForest.phase_g": "graphics/map/terrain/forest/grassland_conifer/grassland_conifer_phase_g.png",
+    "image.tileforest.model.tile.coniferForest.phase_h": "graphics/map/terrain/forest/grassland_conifer/grassland_conifer_phase_h.png",
+    "image.tileforest.model.tile.coniferForest.phase_i": "graphics/map/terrain/forest/grassland_conifer/grassland_conifer_phase_i.png",
+    "image.tileforest.model.tile.coniferForest.phase_j": "graphics/map/terrain/forest/grassland_conifer/grassland_conifer_phase_j.png",
+    "image.tileforest.model.tile.coniferForest.phase_k": "graphics/map/terrain/forest/grassland_conifer/grassland_conifer_phase_k.png",
+    "image.tileforest.model.tile.coniferForest.phase_l": "graphics/map/terrain/forest/grassland_conifer/grassland_conifer_phase_l.png",
+    "image.tileforest.model.tile.broadleafForest.phase_b": "graphics/map/terrain/forest/prairie_broadleaf/prairie_broadleaf_phase_b.png",
+    "image.tileforest.model.tile.broadleafForest.s1000.phase_b": "graphics/map/terrain/forest/prairie_broadleaf/prairie_broadleaf1000_phase_b.png",
+    "image.tileforest.model.tile.broadleafForest.s0100.phase_b": "graphics/map/terrain/forest/prairie_broadleaf/prairie_broadleaf0100_phase_b.png",
+    "image.tileforest.model.tile.broadleafForest.s1100.phase_b": "graphics/map/terrain/forest/prairie_broadleaf/prairie_broadleaf1100_phase_b.png",
+    "image.tileforest.model.tile.broadleafForest.s0010.phase_b": "graphics/map/terrain/forest/prairie_broadleaf/prairie_broadleaf0010_phase_b.png",
+    "image.tileforest.model.tile.broadleafForest.s1010.phase_b": "graphics/map/terrain/forest/prairie_broadleaf/prairie_broadleaf1010_phase_b.png",
+    "image.tileforest.model.tile.broadleafForest.s0110.phase_b": "graphics/map/terrain/forest/prairie_broadleaf/prairie_broadleaf0110_phase_b.png",
+    "image.tileforest.model.tile.broadleafForest.s1110.phase_b": "graphics/map/terrain/forest/prairie_broadleaf/prairie_broadleaf1110_phase_b.png",
+    "image.tileforest.model.tile.broadleafForest.s0001.phase_b": "graphics/map/terrain/forest/prairie_broadleaf/prairie_broadleaf0001_phase_b.png",
+    "image.tileforest.model.tile.broadleafForest.s1001.phase_b": "graphics/map/terrain/forest/prairie_broadleaf/prairie_broadleaf1001_phase_b.png",
+    "image.tileforest.model.tile.broadleafForest.s0101.phase_b": "graphics/map/terrain/forest/prairie_broadleaf/prairie_broadleaf0101_phase_b.png",
+    "image.tileforest.model.tile.broadleafForest.s1101.phase_b": "graphics/map/terrain/forest/prairie_broadleaf/prairie_broadleaf1101_phase_b.png",
+    "image.tileforest.model.tile.broadleafForest.s0011.phase_b": "graphics/map/terrain/forest/prairie_broadleaf/prairie_broadleaf0011_phase_b.png",
+    "image.tileforest.model.tile.broadleafForest.s1011.phase_b": "graphics/map/terrain/forest/prairie_broadleaf/prairie_broadleaf1011_phase_b.png",
+    "image.tileforest.model.tile.broadleafForest.s0111.phase_b": "graphics/map/terrain/forest/prairie_broadleaf/prairie_broadleaf0111_phase_b.png",
+    "image.tileforest.model.tile.broadleafForest.s1111.phase_b": "graphics/map/terrain/forest/prairie_broadleaf/prairie_broadleaf1111_phase_b.png",
+    "image.tileforest.model.tile.broadleafForest.phase_c": "graphics/map/terrain/forest/prairie_broadleaf/prairie_broadleaf_phase_c.png",
+    "image.tileforest.model.tile.broadleafForest.s1000.phase_c": "graphics/map/terrain/forest/prairie_broadleaf/prairie_broadleaf1000_phase_c.png",
+    "image.tileforest.model.tile.broadleafForest.s0100.phase_c": "graphics/map/terrain/forest/prairie_broadleaf/prairie_broadleaf0100_phase_c.png",
+    "image.tileforest.model.tile.broadleafForest.s1100.phase_c": "graphics/map/terrain/forest/prairie_broadleaf/prairie_broadleaf1100_phase_c.png",
+    "image.tileforest.model.tile.broadleafForest.s0010.phase_c": "graphics/map/terrain/forest/prairie_broadleaf/prairie_broadleaf0010_phase_c.png",
+    "image.tileforest.model.tile.broadleafForest.s1010.phase_c": "graphics/map/terrain/forest/prairie_broadleaf/prairie_broadleaf1010_phase_c.png",
+    "image.tileforest.model.tile.broadleafForest.s0110.phase_c": "graphics/map/terrain/forest/prairie_broadleaf/prairie_broadleaf0110_phase_c.png",
+    "image.tileforest.model.tile.broadleafForest.s1110.phase_c": "graphics/map/terrain/forest/prairie_broadleaf/prairie_broadleaf1110_phase_c.png",
+    "image.tileforest.model.tile.broadleafForest.s0001.phase_c": "graphics/map/terrain/forest/prairie_broadleaf/prairie_broadleaf0001_phase_c.png",
+    "image.tileforest.model.tile.broadleafForest.s1001.phase_c": "graphics/map/terrain/forest/prairie_broadleaf/prairie_broadleaf1001_phase_c.png",
+    "image.tileforest.model.tile.broadleafForest.s0101.phase_c": "graphics/map/terrain/forest/prairie_broadleaf/prairie_broadleaf0101_phase_c.png",
+    "image.tileforest.model.tile.broadleafForest.s1101.phase_c": "graphics/map/terrain/forest/prairie_broadleaf/prairie_broadleaf1101_phase_c.png",
+    "image.tileforest.model.tile.broadleafForest.s0011.phase_c": "graphics/map/terrain/forest/prairie_broadleaf/prairie_broadleaf0011_phase_c.png",
+    "image.tileforest.model.tile.broadleafForest.s1011.phase_c": "graphics/map/terrain/forest/prairie_broadleaf/prairie_broadleaf1011_phase_c.png",
+    "image.tileforest.model.tile.broadleafForest.s0111.phase_c": "graphics/map/terrain/forest/prairie_broadleaf/prairie_broadleaf0111_phase_c.png",
+    "image.tileforest.model.tile.broadleafForest.s1111.phase_c": "graphics/map/terrain/forest/prairie_broadleaf/prairie_broadleaf1111_phase_c.png",
+    "image.tileforest.model.tile.broadleafForest.phase_d": "graphics/map/terrain/forest/prairie_broadleaf/prairie_broadleaf_phase_d.png",
+    "image.tileforest.model.tile.broadleafForest.phase_e": "graphics/map/terrain/forest/prairie_broadleaf/prairie_broadleaf_phase_e.png",
+    "image.tileforest.model.tile.broadleafForest.phase_f": "graphics/map/terrain/forest/prairie_broadleaf/prairie_broadleaf_phase_f.png",
+    "image.tileforest.model.tile.broadleafForest.phase_g": "graphics/map/terrain/forest/prairie_broadleaf/prairie_broadleaf_phase_g.png",
+    "image.tileforest.model.tile.broadleafForest.phase_h": "graphics/map/terrain/forest/prairie_broadleaf/prairie_broadleaf_phase_h.png",
+    "image.tileforest.model.tile.broadleafForest.phase_i": "graphics/map/terrain/forest/prairie_broadleaf/prairie_broadleaf_phase_i.png",
+    "image.tileforest.model.tile.broadleafForest.phase_j": "graphics/map/terrain/forest/prairie_broadleaf/prairie_broadleaf_phase_j.png",
+    "image.tileforest.model.tile.broadleafForest.phase_k": "graphics/map/terrain/forest/prairie_broadleaf/prairie_broadleaf_phase_k.png",
+    "image.tileforest.model.tile.broadleafForest.phase_l": "graphics/map/terrain/forest/prairie_broadleaf/prairie_broadleaf_phase_l.png",
+    "image.tileforest.model.tile.tropicalForest.phase_b": "graphics/map/terrain/forest/savannah_tropical/savannah_tropical_phase_b.png",
+    "image.tileforest.model.tile.tropicalForest.s1000.phase_b": "graphics/map/terrain/forest/savannah_tropical/savannah_tropical1000_phase_b.png",
+    "image.tileforest.model.tile.tropicalForest.s0100.phase_b": "graphics/map/terrain/forest/savannah_tropical/savannah_tropical0100_phase_b.png",
+    "image.tileforest.model.tile.tropicalForest.s1100.phase_b": "graphics/map/terrain/forest/savannah_tropical/savannah_tropical1100_phase_b.png",
+    "image.tileforest.model.tile.tropicalForest.s0010.phase_b": "graphics/map/terrain/forest/savannah_tropical/savannah_tropical0010_phase_b.png",
+    "image.tileforest.model.tile.tropicalForest.s1010.phase_b": "graphics/map/terrain/forest/savannah_tropical/savannah_tropical1010_phase_b.png",
+    "image.tileforest.model.tile.tropicalForest.s0110.phase_b": "graphics/map/terrain/forest/savannah_tropical/savannah_tropical0110_phase_b.png",
+    "image.tileforest.model.tile.tropicalForest.s1110.phase_b": "graphics/map/terrain/forest/savannah_tropical/savannah_tropical1110_phase_b.png",
+    "image.tileforest.model.tile.tropicalForest.s0001.phase_b": "graphics/map/terrain/forest/savannah_tropical/savannah_tropical0001_phase_b.png",
+    "image.tileforest.model.tile.tropicalForest.s1001.phase_b": "graphics/map/terrain/forest/savannah_tropical/savannah_tropical1001_phase_b.png",
+    "image.tileforest.model.tile.tropicalForest.s0101.phase_b": "graphics/map/terrain/forest/savannah_tropical/savannah_tropical0101_phase_b.png",
+    "image.tileforest.model.tile.tropicalForest.s1101.phase_b": "graphics/map/terrain/forest/savannah_tropical/savannah_tropical1101_phase_b.png",
+    "image.tileforest.model.tile.tropicalForest.s0011.phase_b": "graphics/map/terrain/forest/savannah_tropical/savannah_tropical0011_phase_b.png",
+    "image.tileforest.model.tile.tropicalForest.s1011.phase_b": "graphics/map/terrain/forest/savannah_tropical/savannah_tropical1011_phase_b.png",
+    "image.tileforest.model.tile.tropicalForest.s0111.phase_b": "graphics/map/terrain/forest/savannah_tropical/savannah_tropical0111_phase_b.png",
+    "image.tileforest.model.tile.tropicalForest.s1111.phase_b": "graphics/map/terrain/forest/savannah_tropical/savannah_tropical1111_phase_b.png",
+    "image.tileforest.model.tile.tropicalForest.phase_c": "graphics/map/terrain/forest/savannah_tropical/savannah_tropical_phase_c.png",
+    "image.tileforest.model.tile.tropicalForest.s1000.phase_c": "graphics/map/terrain/forest/savannah_tropical/savannah_tropical1000_phase_c.png",
+    "image.tileforest.model.tile.tropicalForest.s0100.phase_c": "graphics/map/terrain/forest/savannah_tropical/savannah_tropical0100_phase_c.png",
+    "image.tileforest.model.tile.tropicalForest.s1100.phase_c": "graphics/map/terrain/forest/savannah_tropical/savannah_tropical1100_phase_c.png",
+    "image.tileforest.model.tile.tropicalForest.s0010.phase_c": "graphics/map/terrain/forest/savannah_tropical/savannah_tropical0010_phase_c.png",
+    "image.tileforest.model.tile.tropicalForest.s1010.phase_c": "graphics/map/terrain/forest/savannah_tropical/savannah_tropical1010_phase_c.png",
+    "image.tileforest.model.tile.tropicalForest.s0110.phase_c": "graphics/map/terrain/forest/savannah_tropical/savannah_tropical0110_phase_c.png",
+    "image.tileforest.model.tile.tropicalForest.s1110.phase_c": "graphics/map/terrain/forest/savannah_tropical/savannah_tropical1110_phase_c.png",
+    "image.tileforest.model.tile.tropicalForest.s0001.phase_c": "graphics/map/terrain/forest/savannah_tropical/savannah_tropical0001_phase_c.png",
+    "image.tileforest.model.tile.tropicalForest.s1001.phase_c": "graphics/map/terrain/forest/savannah_tropical/savannah_tropical1001_phase_c.png",
+    "image.tileforest.model.tile.tropicalForest.s0101.phase_c": "graphics/map/terrain/forest/savannah_tropical/savannah_tropical0101_phase_c.png",
+    "image.tileforest.model.tile.tropicalForest.s1101.phase_c": "graphics/map/terrain/forest/savannah_tropical/savannah_tropical1101_phase_c.png",
+    "image.tileforest.model.tile.tropicalForest.s0011.phase_c": "graphics/map/terrain/forest/savannah_tropical/savannah_tropical0011_phase_c.png",
+    "image.tileforest.model.tile.tropicalForest.s1011.phase_c": "graphics/map/terrain/forest/savannah_tropical/savannah_tropical1011_phase_c.png",
+    "image.tileforest.model.tile.tropicalForest.s0111.phase_c": "graphics/map/terrain/forest/savannah_tropical/savannah_tropical0111_phase_c.png",
+    "image.tileforest.model.tile.tropicalForest.s1111.phase_c": "graphics/map/terrain/forest/savannah_tropical/savannah_tropical1111_phase_c.png",
+    "image.tileforest.model.tile.tropicalForest.phase_d": "graphics/map/terrain/forest/savannah_tropical/savannah_tropical_phase_d.png",
+    "image.tileforest.model.tile.tropicalForest.phase_e": "graphics/map/terrain/forest/savannah_tropical/savannah_tropical_phase_e.png",
+    "image.tileforest.model.tile.tropicalForest.phase_f": "graphics/map/terrain/forest/savannah_tropical/savannah_tropical_phase_f.png",
+    "image.tileforest.model.tile.tropicalForest.phase_g": "graphics/map/terrain/forest/savannah_tropical/savannah_tropical_phase_g.png",
+    "image.tileforest.model.tile.tropicalForest.phase_h": "graphics/map/terrain/forest/savannah_tropical/savannah_tropical_phase_h.png",
+    "image.tileforest.model.tile.tropicalForest.phase_i": "graphics/map/terrain/forest/savannah_tropical/savannah_tropical_phase_i.png",
+    "image.tileforest.model.tile.tropicalForest.phase_j": "graphics/map/terrain/forest/savannah_tropical/savannah_tropical_phase_j.png",
+    "image.tileforest.model.tile.tropicalForest.phase_k": "graphics/map/terrain/forest/savannah_tropical/savannah_tropical_phase_k.png",
+    "image.tileforest.model.tile.tropicalForest.phase_l": "graphics/map/terrain/forest/savannah_tropical/savannah_tropical_phase_l.png",
+    "image.tileforest.model.tile.wetlandForest.phase_b": "graphics/map/terrain/forest/marsh_wetland/marsh_wetland_phase_b.png",
+    "image.tileforest.model.tile.wetlandForest.s1000.phase_b": "graphics/map/terrain/forest/marsh_wetland/marsh_wetland1000_phase_b.png",
+    "image.tileforest.model.tile.wetlandForest.s0100.phase_b": "graphics/map/terrain/forest/marsh_wetland/marsh_wetland0100_phase_b.png",
+    "image.tileforest.model.tile.wetlandForest.s1100.phase_b": "graphics/map/terrain/forest/marsh_wetland/marsh_wetland1100_phase_b.png",
+    "image.tileforest.model.tile.wetlandForest.s0010.phase_b": "graphics/map/terrain/forest/marsh_wetland/marsh_wetland0010_phase_b.png",
+    "image.tileforest.model.tile.wetlandForest.s1010.phase_b": "graphics/map/terrain/forest/marsh_wetland/marsh_wetland1010_phase_b.png",
+    "image.tileforest.model.tile.wetlandForest.s0110.phase_b": "graphics/map/terrain/forest/marsh_wetland/marsh_wetland0110_phase_b.png",
+    "image.tileforest.model.tile.wetlandForest.s1110.phase_b": "graphics/map/terrain/forest/marsh_wetland/marsh_wetland1110_phase_b.png",
+    "image.tileforest.model.tile.wetlandForest.s0001.phase_b": "graphics/map/terrain/forest/marsh_wetland/marsh_wetland0001_phase_b.png",
+    "image.tileforest.model.tile.wetlandForest.s1001.phase_b": "graphics/map/terrain/forest/marsh_wetland/marsh_wetland1001_phase_b.png",
+    "image.tileforest.model.tile.wetlandForest.s0101.phase_b": "graphics/map/terrain/forest/marsh_wetland/marsh_wetland0101_phase_b.png",
+    "image.tileforest.model.tile.wetlandForest.s1101.phase_b": "graphics/map/terrain/forest/marsh_wetland/marsh_wetland1101_phase_b.png",
+    "image.tileforest.model.tile.wetlandForest.s0011.phase_b": "graphics/map/terrain/forest/marsh_wetland/marsh_wetland0011_phase_b.png",
+    "image.tileforest.model.tile.wetlandForest.s1011.phase_b": "graphics/map/terrain/forest/marsh_wetland/marsh_wetland1011_phase_b.png",
+    "image.tileforest.model.tile.wetlandForest.s0111.phase_b": "graphics/map/terrain/forest/marsh_wetland/marsh_wetland0111_phase_b.png",
+    "image.tileforest.model.tile.wetlandForest.s1111.phase_b": "graphics/map/terrain/forest/marsh_wetland/marsh_wetland1111_phase_b.png",
+    "image.tileforest.model.tile.wetlandForest.phase_c": "graphics/map/terrain/forest/marsh_wetland/marsh_wetland_phase_c.png",
+    "image.tileforest.model.tile.wetlandForest.s1000.phase_c": "graphics/map/terrain/forest/marsh_wetland/marsh_wetland1000_phase_c.png",
+    "image.tileforest.model.tile.wetlandForest.s0100.phase_c": "graphics/map/terrain/forest/marsh_wetland/marsh_wetland0100_phase_c.png",
+    "image.tileforest.model.tile.wetlandForest.s1100.phase_c": "graphics/map/terrain/forest/marsh_wetland/marsh_wetland1100_phase_c.png",
+    "image.tileforest.model.tile.wetlandForest.s0010.phase_c": "graphics/map/terrain/forest/marsh_wetland/marsh_wetland0010_phase_c.png",
+    "image.tileforest.model.tile.wetlandForest.s1010.phase_c": "graphics/map/terrain/forest/marsh_wetland/marsh_wetland1010_phase_c.png",
+    "image.tileforest.model.tile.wetlandForest.s0110.phase_c": "graphics/map/terrain/forest/marsh_wetland/marsh_wetland0110_phase_c.png",
+    "image.tileforest.model.tile.wetlandForest.s1110.phase_c": "graphics/map/terrain/forest/marsh_wetland/marsh_wetland1110_phase_c.png",
+    "image.tileforest.model.tile.wetlandForest.s0001.phase_c": "graphics/map/terrain/forest/marsh_wetland/marsh_wetland0001_phase_c.png",
+    "image.tileforest.model.tile.wetlandForest.s1001.phase_c": "graphics/map/terrain/forest/marsh_wetland/marsh_wetland1001_phase_c.png",
+    "image.tileforest.model.tile.wetlandForest.s0101.phase_c": "graphics/map/terrain/forest/marsh_wetland/marsh_wetland0101_phase_c.png",
+    "image.tileforest.model.tile.wetlandForest.s1101.phase_c": "graphics/map/terrain/forest/marsh_wetland/marsh_wetland1101_phase_c.png",
+    "image.tileforest.model.tile.wetlandForest.s0011.phase_c": "graphics/map/terrain/forest/marsh_wetland/marsh_wetland0011_phase_c.png",
+    "image.tileforest.model.tile.wetlandForest.s1011.phase_c": "graphics/map/terrain/forest/marsh_wetland/marsh_wetland1011_phase_c.png",
+    "image.tileforest.model.tile.wetlandForest.s0111.phase_c": "graphics/map/terrain/forest/marsh_wetland/marsh_wetland0111_phase_c.png",
+    "image.tileforest.model.tile.wetlandForest.s1111.phase_c": "graphics/map/terrain/forest/marsh_wetland/marsh_wetland1111_phase_c.png",
+    "image.tileforest.model.tile.wetlandForest.phase_d": "graphics/map/terrain/forest/marsh_wetland/marsh_wetland_phase_d.png",
+    "image.tileforest.model.tile.wetlandForest.phase_e": "graphics/map/terrain/forest/marsh_wetland/marsh_wetland_phase_e.png",
+    "image.tileforest.model.tile.wetlandForest.phase_f": "graphics/map/terrain/forest/marsh_wetland/marsh_wetland_phase_f.png",
+    "image.tileforest.model.tile.wetlandForest.phase_g": "graphics/map/terrain/forest/marsh_wetland/marsh_wetland_phase_g.png",
+    "image.tileforest.model.tile.wetlandForest.phase_h": "graphics/map/terrain/forest/marsh_wetland/marsh_wetland_phase_h.png",
+    "image.tileforest.model.tile.wetlandForest.phase_i": "graphics/map/terrain/forest/marsh_wetland/marsh_wetland_phase_i.png",
+    "image.tileforest.model.tile.wetlandForest.phase_j": "graphics/map/terrain/forest/marsh_wetland/marsh_wetland_phase_j.png",
+    "image.tileforest.model.tile.wetlandForest.phase_k": "graphics/map/terrain/forest/marsh_wetland/marsh_wetland_phase_k.png",
+    "image.tileforest.model.tile.wetlandForest.phase_l": "graphics/map/terrain/forest/marsh_wetland/marsh_wetland_phase_l.png",
+    "image.tileforest.model.tile.rainForest.phase_b": "graphics/map/terrain/forest/swamp_rain/swamp_rain_phase_b.png",
+    "image.tileforest.model.tile.rainForest.s1000.phase_b": "graphics/map/terrain/forest/swamp_rain/swamp_rain1000_phase_b.png",
+    "image.tileforest.model.tile.rainForest.s0100.phase_b": "graphics/map/terrain/forest/swamp_rain/swamp_rain0100_phase_b.png",
+    "image.tileforest.model.tile.rainForest.s1100.phase_b": "graphics/map/terrain/forest/swamp_rain/swamp_rain1100_phase_b.png",
+    "image.tileforest.model.tile.rainForest.s0010.phase_b": "graphics/map/terrain/forest/swamp_rain/swamp_rain0010_phase_b.png",
+    "image.tileforest.model.tile.rainForest.s1010.phase_b": "graphics/map/terrain/forest/swamp_rain/swamp_rain1010_phase_b.png",
+    "image.tileforest.model.tile.rainForest.s0110.phase_b": "graphics/map/terrain/forest/swamp_rain/swamp_rain0110_phase_b.png",
+    "image.tileforest.model.tile.rainForest.s1110.phase_b": "graphics/map/terrain/forest/swamp_rain/swamp_rain1110_phase_b.png",
+    "image.tileforest.model.tile.rainForest.s0001.phase_b": "graphics/map/terrain/forest/swamp_rain/swamp_rain0001_phase_b.png",
+    "image.tileforest.model.tile.rainForest.s1001.phase_b": "graphics/map/terrain/forest/swamp_rain/swamp_rain1001_phase_b.png",
+    "image.tileforest.model.tile.rainForest.s0101.phase_b": "graphics/map/terrain/forest/swamp_rain/swamp_rain0101_phase_b.png",
+    "image.tileforest.model.tile.rainForest.s1101.phase_b": "graphics/map/terrain/forest/swamp_rain/swamp_rain1101_phase_b.png",
+    "image.tileforest.model.tile.rainForest.s0011.phase_b": "graphics/map/terrain/forest/swamp_rain/swamp_rain0011_phase_b.png",
+    "image.tileforest.model.tile.rainForest.s1011.phase_b": "graphics/map/terrain/forest/swamp_rain/swamp_rain1011_phase_b.png",
+    "image.tileforest.model.tile.rainForest.s0111.phase_b": "graphics/map/terrain/forest/swamp_rain/swamp_rain0111_phase_b.png",
+    "image.tileforest.model.tile.rainForest.s1111.phase_b": "graphics/map/terrain/forest/swamp_rain/swamp_rain1111_phase_b.png",
+    "image.tileforest.model.tile.rainForest.phase_c": "graphics/map/terrain/forest/swamp_rain/swamp_rain_phase_c.png",
+    "image.tileforest.model.tile.rainForest.s1000.phase_c": "graphics/map/terrain/forest/swamp_rain/swamp_rain1000_phase_c.png",
+    "image.tileforest.model.tile.rainForest.s0100.phase_c": "graphics/map/terrain/forest/swamp_rain/swamp_rain0100_phase_c.png",
+    "image.tileforest.model.tile.rainForest.s1100.phase_c": "graphics/map/terrain/forest/swamp_rain/swamp_rain1100_phase_c.png",
+    "image.tileforest.model.tile.rainForest.s0010.phase_c": "graphics/map/terrain/forest/swamp_rain/swamp_rain0010_phase_c.png",
+    "image.tileforest.model.tile.rainForest.s1010.phase_c": "graphics/map/terrain/forest/swamp_rain/swamp_rain1010_phase_c.png",
+    "image.tileforest.model.tile.rainForest.s0110.phase_c": "graphics/map/terrain/forest/swamp_rain/swamp_rain0110_phase_c.png",
+    "image.tileforest.model.tile.rainForest.s1110.phase_c": "graphics/map/terrain/forest/swamp_rain/swamp_rain1110_phase_c.png",
+    "image.tileforest.model.tile.rainForest.s0001.phase_c": "graphics/map/terrain/forest/swamp_rain/swamp_rain0001_phase_c.png",
+    "image.tileforest.model.tile.rainForest.s1001.phase_c": "graphics/map/terrain/forest/swamp_rain/swamp_rain1001_phase_c.png",
+    "image.tileforest.model.tile.rainForest.s0101.phase_c": "graphics/map/terrain/forest/swamp_rain/swamp_rain0101_phase_c.png",
+    "image.tileforest.model.tile.rainForest.s1101.phase_c": "graphics/map/terrain/forest/swamp_rain/swamp_rain1101_phase_c.png",
+    "image.tileforest.model.tile.rainForest.s0011.phase_c": "graphics/map/terrain/forest/swamp_rain/swamp_rain0011_phase_c.png",
+    "image.tileforest.model.tile.rainForest.s1011.phase_c": "graphics/map/terrain/forest/swamp_rain/swamp_rain1011_phase_c.png",
+    "image.tileforest.model.tile.rainForest.s0111.phase_c": "graphics/map/terrain/forest/swamp_rain/swamp_rain0111_phase_c.png",
+    "image.tileforest.model.tile.rainForest.s1111.phase_c": "graphics/map/terrain/forest/swamp_rain/swamp_rain1111_phase_c.png",
+    "image.tileforest.model.tile.rainForest.phase_d": "graphics/map/terrain/forest/swamp_rain/swamp_rain_phase_d.png",
+    "image.tileforest.model.tile.rainForest.phase_e": "graphics/map/terrain/forest/swamp_rain/swamp_rain_phase_e.png",
+    "image.tileforest.model.tile.rainForest.phase_f": "graphics/map/terrain/forest/swamp_rain/swamp_rain_phase_f.png",
+    "image.tileforest.model.tile.rainForest.phase_g": "graphics/map/terrain/forest/swamp_rain/swamp_rain_phase_g.png",
+    "image.tileforest.model.tile.rainForest.phase_h": "graphics/map/terrain/forest/swamp_rain/swamp_rain_phase_h.png",
+    "image.tileforest.model.tile.rainForest.phase_i": "graphics/map/terrain/forest/swamp_rain/swamp_rain_phase_i.png",
+    "image.tileforest.model.tile.rainForest.phase_j": "graphics/map/terrain/forest/swamp_rain/swamp_rain_phase_j.png",
+    "image.tileforest.model.tile.rainForest.phase_k": "graphics/map/terrain/forest/swamp_rain/swamp_rain_phase_k.png",
+    "image.tileforest.model.tile.rainForest.phase_l": "graphics/map/terrain/forest/swamp_rain/swamp_rain_phase_l.png",
+    "image.tileforest.model.tile.scrubForest.phase_b": "graphics/map/terrain/forest/desert_scrub/desert_scrub_phase_b.png",
+    "image.tileforest.model.tile.scrubForest.s1000.phase_b": "graphics/map/terrain/forest/desert_scrub/desert_scrub1000_phase_b.png",
+    "image.tileforest.model.tile.scrubForest.s0100.phase_b": "graphics/map/terrain/forest/desert_scrub/desert_scrub0100_phase_b.png",
+    "image.tileforest.model.tile.scrubForest.s1100.phase_b": "graphics/map/terrain/forest/desert_scrub/desert_scrub1100_phase_b.png",
+    "image.tileforest.model.tile.scrubForest.s0010.phase_b": "graphics/map/terrain/forest/desert_scrub/desert_scrub0010_phase_b.png",
+    "image.tileforest.model.tile.scrubForest.s1010.phase_b": "graphics/map/terrain/forest/desert_scrub/desert_scrub1010_phase_b.png",
+    "image.tileforest.model.tile.scrubForest.s0110.phase_b": "graphics/map/terrain/forest/desert_scrub/desert_scrub0110_phase_b.png",
+    "image.tileforest.model.tile.scrubForest.s1110.phase_b": "graphics/map/terrain/forest/desert_scrub/desert_scrub1110_phase_b.png",
+    "image.tileforest.model.tile.scrubForest.s0001.phase_b": "graphics/map/terrain/forest/desert_scrub/desert_scrub0001_phase_b.png",
+    "image.tileforest.model.tile.scrubForest.s1001.phase_b": "graphics/map/terrain/forest/desert_scrub/desert_scrub1001_phase_b.png",
+    "image.tileforest.model.tile.scrubForest.s0101.phase_b": "graphics/map/terrain/forest/desert_scrub/desert_scrub0101_phase_b.png",
+    "image.tileforest.model.tile.scrubForest.s1101.phase_b": "graphics/map/terrain/forest/desert_scrub/desert_scrub1101_phase_b.png",
+    "image.tileforest.model.tile.scrubForest.s0011.phase_b": "graphics/map/terrain/forest/desert_scrub/desert_scrub0011_phase_b.png",
+    "image.tileforest.model.tile.scrubForest.s1011.phase_b": "graphics/map/terrain/forest/desert_scrub/desert_scrub1011_phase_b.png",
+    "image.tileforest.model.tile.scrubForest.s0111.phase_b": "graphics/map/terrain/forest/desert_scrub/desert_scrub0111_phase_b.png",
+    "image.tileforest.model.tile.scrubForest.s1111.phase_b": "graphics/map/terrain/forest/desert_scrub/desert_scrub1111_phase_b.png",
+    "image.tileforest.model.tile.scrubForest.phase_c": "graphics/map/terrain/forest/desert_scrub/desert_scrub_phase_c.png",
+    "image.tileforest.model.tile.scrubForest.s1000.phase_c": "graphics/map/terrain/forest/desert_scrub/desert_scrub1000_phase_c.png",
+    "image.tileforest.model.tile.scrubForest.s0100.phase_c": "graphics/map/terrain/forest/desert_scrub/desert_scrub0100_phase_c.png",
+    "image.tileforest.model.tile.scrubForest.s1100.phase_c": "graphics/map/terrain/forest/desert_scrub/desert_scrub1100_phase_c.png",
+    "image.tileforest.model.tile.scrubForest.s0010.phase_c": "graphics/map/terrain/forest/desert_scrub/desert_scrub0010_phase_c.png",
+    "image.tileforest.model.tile.scrubForest.s1010.phase_c": "graphics/map/terrain/forest/desert_scrub/desert_scrub1010_phase_c.png",
+    "image.tileforest.model.tile.scrubForest.s0110.phase_c": "graphics/map/terrain/forest/desert_scrub/desert_scrub0110_phase_c.png",
+    "image.tileforest.model.tile.scrubForest.s1110.phase_c": "graphics/map/terrain/forest/desert_scrub/desert_scrub1110_phase_c.png",
+    "image.tileforest.model.tile.scrubForest.s0001.phase_c": "graphics/map/terrain/forest/desert_scrub/desert_scrub0001_phase_c.png",
+    "image.tileforest.model.tile.scrubForest.s1001.phase_c": "graphics/map/terrain/forest/desert_scrub/desert_scrub1001_phase_c.png",
+    "image.tileforest.model.tile.scrubForest.s0101.phase_c": "graphics/map/terrain/forest/desert_scrub/desert_scrub0101_phase_c.png",
+    "image.tileforest.model.tile.scrubForest.s1101.phase_c": "graphics/map/terrain/forest/desert_scrub/desert_scrub1101_phase_c.png",
+    "image.tileforest.model.tile.scrubForest.s0011.phase_c": "graphics/map/terrain/forest/desert_scrub/desert_scrub0011_phase_c.png",
+    "image.tileforest.model.tile.scrubForest.s1011.phase_c": "graphics/map/terrain/forest/desert_scrub/desert_scrub1011_phase_c.png",
+    "image.tileforest.model.tile.scrubForest.s0111.phase_c": "graphics/map/terrain/forest/desert_scrub/desert_scrub0111_phase_c.png",
+    "image.tileforest.model.tile.scrubForest.s1111.phase_c": "graphics/map/terrain/forest/desert_scrub/desert_scrub1111_phase_c.png",
+    "image.tileforest.model.tile.scrubForest.phase_d": "graphics/map/terrain/forest/desert_scrub/desert_scrub_phase_d.png",
+    "image.tileforest.model.tile.scrubForest.phase_e": "graphics/map/terrain/forest/desert_scrub/desert_scrub_phase_e.png",
+    "image.tileforest.model.tile.scrubForest.phase_f": "graphics/map/terrain/forest/desert_scrub/desert_scrub_phase_f.png",
+    "image.tileforest.model.tile.scrubForest.phase_g": "graphics/map/terrain/forest/desert_scrub/desert_scrub_phase_g.png",
+    "image.tileforest.model.tile.scrubForest.phase_h": "graphics/map/terrain/forest/desert_scrub/desert_scrub_phase_h.png",
+    "image.tileforest.model.tile.scrubForest.phase_i": "graphics/map/terrain/forest/desert_scrub/desert_scrub_phase_i.png",
+    "image.tileforest.model.tile.scrubForest.phase_j": "graphics/map/terrain/forest/desert_scrub/desert_scrub_phase_j.png",
+    "image.tileforest.model.tile.scrubForest.phase_k": "graphics/map/terrain/forest/desert_scrub/desert_scrub_phase_k.png",
+    "image.tileforest.model.tile.scrubForest.phase_l": "graphics/map/terrain/forest/desert_scrub/desert_scrub_phase_l.png",
+    "image.tileforest.model.tile.borealForest.phase_b": "graphics/map/terrain/forest/tundra_boreal/tundra_boreal_phase_b.png",
+    "image.tileforest.model.tile.borealForest.s1000.phase_b": "graphics/map/terrain/forest/tundra_boreal/tundra_boreal1000_phase_b.png",
+    "image.tileforest.model.tile.borealForest.s0100.phase_b": "graphics/map/terrain/forest/tundra_boreal/tundra_boreal0100_phase_b.png",
+    "image.tileforest.model.tile.borealForest.s1100.phase_b": "graphics/map/terrain/forest/tundra_boreal/tundra_boreal1100_phase_b.png",
+    "image.tileforest.model.tile.borealForest.s0010.phase_b": "graphics/map/terrain/forest/tundra_boreal/tundra_boreal0010_phase_b.png",
+    "image.tileforest.model.tile.borealForest.s1010.phase_b": "graphics/map/terrain/forest/tundra_boreal/tundra_boreal1010_phase_b.png",
+    "image.tileforest.model.tile.borealForest.s0110.phase_b": "graphics/map/terrain/forest/tundra_boreal/tundra_boreal0110_phase_b.png",
+    "image.tileforest.model.tile.borealForest.s1110.phase_b": "graphics/map/terrain/forest/tundra_boreal/tundra_boreal1110_phase_b.png",
+    "image.tileforest.model.tile.borealForest.s0001.phase_b": "graphics/map/terrain/forest/tundra_boreal/tundra_boreal0001_phase_b.png",
+    "image.tileforest.model.tile.borealForest.s1001.phase_b": "graphics/map/terrain/forest/tundra_boreal/tundra_boreal1001_phase_b.png",
+    "image.tileforest.model.tile.borealForest.s0101.phase_b": "graphics/map/terrain/forest/tundra_boreal/tundra_boreal0101_phase_b.png",
+    "image.tileforest.model.tile.borealForest.s1101.phase_b": "graphics/map/terrain/forest/tundra_boreal/tundra_boreal1101_phase_b.png",
+    "image.tileforest.model.tile.borealForest.s0011.phase_b": "graphics/map/terrain/forest/tundra_boreal/tundra_boreal0011_phase_b.png",
+    "image.tileforest.model.tile.borealForest.s1011.phase_b": "graphics/map/terrain/forest/tundra_boreal/tundra_boreal1011_phase_b.png",
+    "image.tileforest.model.tile.borealForest.s0111.phase_b": "graphics/map/terrain/forest/tundra_boreal/tundra_boreal0111_phase_b.png",
+    "image.tileforest.model.tile.borealForest.s1111.phase_b": "graphics/map/terrain/forest/tundra_boreal/tundra_boreal1111_phase_b.png",
+    "image.tileforest.model.tile.borealForest.phase_c": "graphics/map/terrain/forest/tundra_boreal/tundra_boreal_phase_c.png",
+    "image.tileforest.model.tile.borealForest.s1000.phase_c": "graphics/map/terrain/forest/tundra_boreal/tundra_boreal1000_phase_c.png",
+    "image.tileforest.model.tile.borealForest.s0100.phase_c": "graphics/map/terrain/forest/tundra_boreal/tundra_boreal0100_phase_c.png",
+    "image.tileforest.model.tile.borealForest.s1100.phase_c": "graphics/map/terrain/forest/tundra_boreal/tundra_boreal1100_phase_c.png",
+    "image.tileforest.model.tile.borealForest.s0010.phase_c": "graphics/map/terrain/forest/tundra_boreal/tundra_boreal0010_phase_c.png",
+    "image.tileforest.model.tile.borealForest.s1010.phase_c": "graphics/map/terrain/forest/tundra_boreal/tundra_boreal1010_phase_c.png",
+    "image.tileforest.model.tile.borealForest.s0110.phase_c": "graphics/map/terrain/forest/tundra_boreal/tundra_boreal0110_phase_c.png",
+    "image.tileforest.model.tile.borealForest.s1110.phase_c": "graphics/map/terrain/forest/tundra_boreal/tundra_boreal1110_phase_c.png",
+    "image.tileforest.model.tile.borealForest.s0001.phase_c": "graphics/map/terrain/forest/tundra_boreal/tundra_boreal0001_phase_c.png",
+    "image.tileforest.model.tile.borealForest.s1001.phase_c": "graphics/map/terrain/forest/tundra_boreal/tundra_boreal1001_phase_c.png",
+    "image.tileforest.model.tile.borealForest.s0101.phase_c": "graphics/map/terrain/forest/tundra_boreal/tundra_boreal0101_phase_c.png",
+    "image.tileforest.model.tile.borealForest.s1101.phase_c": "graphics/map/terrain/forest/tundra_boreal/tundra_boreal1101_phase_c.png",
+    "image.tileforest.model.tile.borealForest.s0011.phase_c": "graphics/map/terrain/forest/tundra_boreal/tundra_boreal0011_phase_c.png",
+    "image.tileforest.model.tile.borealForest.s1011.phase_c": "graphics/map/terrain/forest/tundra_boreal/tundra_boreal1011_phase_c.png",
+    "image.tileforest.model.tile.borealForest.s0111.phase_c": "graphics/map/terrain/forest/tundra_boreal/tundra_boreal0111_phase_c.png",
+    "image.tileforest.model.tile.borealForest.s1111.phase_c": "graphics/map/terrain/forest/tundra_boreal/tundra_boreal1111_phase_c.png",
+    "image.tileforest.model.tile.borealForest.phase_d": "graphics/map/terrain/forest/tundra_boreal/tundra_boreal_phase_d.png",
+    "image.tileforest.model.tile.borealForest.phase_e": "graphics/map/terrain/forest/tundra_boreal/tundra_boreal_phase_e.png",
+    "image.tileforest.model.tile.borealForest.phase_f": "graphics/map/terrain/forest/tundra_boreal/tundra_boreal_phase_f.png",
+    "image.tileforest.model.tile.borealForest.phase_g": "graphics/map/terrain/forest/tundra_boreal/tundra_boreal_phase_g.png",
+    "image.tileforest.model.tile.borealForest.phase_h": "graphics/map/terrain/forest/tundra_boreal/tundra_boreal_phase_h.png",
+    "image.tileforest.model.tile.borealForest.phase_i": "graphics/map/terrain/forest/tundra_boreal/tundra_boreal_phase_i.png",
+    "image.tileforest.model.tile.borealForest.phase_j": "graphics/map/terrain/forest/tundra_boreal/tundra_boreal_phase_j.png",
+    "image.tileforest.model.tile.borealForest.phase_k": "graphics/map/terrain/forest/tundra_boreal/tundra_boreal_phase_k.png",
+    "image.tileforest.model.tile.borealForest.phase_l": "graphics/map/terrain/forest/tundra_boreal/tundra_boreal_phase_l.png"
+  }
+}

@@ -32,6 +32,7 @@ import java.awt.geom.AffineTransform;
 import java.awt.geom.GeneralPath;
 import java.awt.image.BufferedImage;
 import java.util.List;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.locks.LockSupport;
 import java.util.logging.Logger;
 
@@ -75,9 +76,9 @@ public final class MiniMap extends JPanel implements MouseInputListener {
      * An image to contain the painted minimap. This is necessary in order to
      * reduce rendering time when scrolling or animating.
      */
-    private PrerenderedMinimap prerenderedMinimap = null;
+    private volatile PrerenderedMinimap prerenderedMinimap;
     
-    private volatile boolean dirty = true;
+    private final AtomicBoolean dirty = new AtomicBoolean(true);
     
     private MinimapPainterThread minimapPainterThread = new MinimapPainterThread();
     
@@ -193,7 +194,7 @@ public final class MiniMap extends JPanel implements MouseInputListener {
      * Updates the cached minimap image.
      */
     public void updateCachedMinimap() {
-        this.dirty = true;
+        this.dirty.set(true);
         LockSupport.unpark(minimapPainterThread);
     }
     
@@ -483,7 +484,8 @@ public final class MiniMap extends JPanel implements MouseInputListener {
     @Override
     public void paintComponent(Graphics graphics) {
         if (getMap() == null) return;
-        graphics.drawImage(ImageLibrary.getMiniMapBackground(), 0, 0, null);
+        net.sf.freecol.client.gui.plaf.LAFUtilities.drawTiledImage(
+            ImageLibrary.getMiniMapBackground(), graphics, this, null);
         paintMap((Graphics2D) graphics);
     }
     
@@ -523,9 +525,10 @@ public final class MiniMap extends JPanel implements MouseInputListener {
         @Override
         public void run() {
             while (true) {
-                recreateBufferImage();
-                dirty = false;
-                while (!dirty) {
+                if (dirty.getAndSet(false)) {
+                    recreateBufferImage();
+                    repaint();
+                } else {
                     LockSupport.park();
                 }
             }

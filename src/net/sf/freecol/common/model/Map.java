@@ -1203,6 +1203,21 @@ public class Map extends FreeColGameObject implements Location, Iterable<Tile> {
         }
     }
 
+    private boolean hasHighSeasGoal(Unit unit, Unit carrier) {
+        Player owner = unit.getOwner();
+        Player carrierOwner = carrier == null ? owner : carrier.getOwner();
+        if (GoalDeciders.isHighSeasGoal(owner.getEntryTile(), owner)
+                || (carrierOwner != owner
+                    && GoalDeciders.isHighSeasGoal(carrierOwner.getEntryTile(), carrierOwner))) return true;
+        // A route cannot succeed until at least one usable crossing is known.
+        // Check fresh each time, since exploration and enemy ships can change it.
+        for (Tile candidate : this) {
+            if (GoalDeciders.isHighSeasGoal(candidate, owner)
+                    || (carrierOwner != owner && GoalDeciders.isHighSeasGoal(candidate, carrierOwner))) return true;
+        }
+        return false;
+    }
+
     /**
      * Gets the best (closest) path location for this unit to reach a
      * given tile from off the map.
@@ -1216,6 +1231,7 @@ public class Map extends FreeColGameObject implements Location, Iterable<Tile> {
      */
     private PathNode getBestEntryPath(Unit unit, Tile tile, Unit carrier,
                                       CostDecider costDecider) {
+        if (!hasHighSeasGoal(unit, carrier)) return null;
         if (costDecider == null)
             costDecider = CostDeciders.avoidSettlementsAndBlockingUnits();
         return searchMap(unit, tile, GoalDeciders.getHighSeasGoalDecider(),
@@ -1451,7 +1467,8 @@ public class Map extends FreeColGameObject implements Location, Iterable<Tile> {
             // 2: Tile->Europe
             // Fail fast if Europe is unattainable.
             if (offMapUnit == null
-                || !offMapUnit.getType().canMoveToHighSeas()) {
+                || !offMapUnit.getType().canMoveToHighSeas()
+                || !hasHighSeasGoal(unit, carrier)) {
                 path = null;
                 
                 // Search forwards to the high seas.
@@ -1797,308 +1814,352 @@ public class Map extends FreeColGameObject implements Location, Iterable<Tile> {
                                final int maxTurns, final Unit carrier,
                                final SearchHeuristic searchHeuristic,
                                final LogBuilder lb) {
-        final HashMap<String, PathNode> openMap = new HashMap<>();
-        final HashMap<String, PathNode> closedMap = new HashMap<>();
-        final HashMap<String, Integer> f = new HashMap<>();
-        final PriorityQueue<PathNode> openMapQueue = new PriorityQueue<>(1024,
+        PathSearch search = new PathSearch(unit, start, goalDecider, costDecider, maxTurns, carrier, searchHeuristic, lb);
+        search.advance(Long.MAX_VALUE);
+        return search.getPath();
+    }
+
+    /** Start a resumable ordinary map route; complex embark/Europe routes retain their existing handling. */
+    public PathSearch createMapPathSearch(Unit unit, Tile destination) {
+        Tile start = unit.getTile();
+        if (start == null || destination == null || !destination.isExplored() || unit.isOnCarrier()
+            || (start.getContiguity() != destination.getContiguity() && !unit.isNaval())) return null;
+        return new PathSearch(unit, start, GoalDeciders.getLocationGoalDecider(destination), null,
+            INFINITY, null, getManhattenHeuristic(destination), null);
+    }
+
+    /** Search state can yield between nodes, without reading a live model from a second thread. */
+    public final class PathSearch {
+        private final Unit unit, carrier, offMapUnit;
+        private final GoalDecider goalDecider;
+        private final CostDecider costDecider;
+        private final int maxTurns;
+        private final LogBuilder lb;
+        private final SearchHeuristic sh;
+        private final HashMap<String, PathNode> openMap = new HashMap<>();
+        private final HashMap<String, PathNode> closedMap = new HashMap<>();
+        private final HashMap<String, Integer> f = new HashMap<>();
+        private final PriorityQueue<PathNode> openMapQueue = new PriorityQueue<>(1024,
             Comparator.comparingInt(p -> f.get(p.getLocation().getId())));
-        final SearchHeuristic sh = (searchHeuristic == null)
-            ? trivialSearchHeuristic : searchHeuristic;
-        final Unit offMapUnit = (carrier != null) ? carrier : unit;
-        Unit currentUnit = (start.isLand())
-            ? ((unit != null && unit.getLocation() == carrier
-                    && start.hasSettlement()
-                    && start.getSettlement().isConnectedPort())
-                ? carrier : unit)
-            : offMapUnit;
-        if (lb != null) lb.add("Search trace(unit=", unit,
-            ", from=", start,
-            ", max=", ((maxTurns == INFINITY)?"-":Integer.toString(maxTurns)),
-            ", carrier=", carrier, ")",
-            "\n", net.sf.freecol.common.debug.FreeColDebugger.stackTraceToString());
+        private Unit currentUnit;
+        private PathNode best, result;
+        private int bestScore = INFINITY;
+        private boolean finished;
 
-        // Create the start node and put it on the open list.
-        final PathNode firstNode = new PathNode(start,
-            ((currentUnit != null) ? currentUnit.getMovesLeft() : -1),
-            0, carrier != null && currentUnit == carrier, null, null);
-        f.put(start.getId(), sh.getValue(start));
-        openMap.put(start.getId(), firstNode);
-        openMapQueue.offer(firstNode);
+        private PathSearch(Unit unit, Tile start, GoalDecider goalDecider, CostDecider costDecider,
+                           int maxTurns, Unit carrier, SearchHeuristic searchHeuristic, LogBuilder lb) {
+            this.unit = unit; this.carrier = carrier; this.goalDecider = goalDecider;
+            this.costDecider = costDecider; this.maxTurns = maxTurns; this.lb = lb;
+            this.sh = searchHeuristic == null ? trivialSearchHeuristic : searchHeuristic;
+            offMapUnit = (carrier != null) ? carrier : unit;
+            currentUnit = (start.isLand())
+                ? ((unit != null && unit.getLocation() == carrier
+                        && start.hasSettlement()
+                        && start.getSettlement().isConnectedPort())
+                    ? carrier : unit)
+                : offMapUnit;
+            if (lb != null) lb.add("Search trace(unit=", unit,
+                ", from=", start,
+                ", max=", ((maxTurns == INFINITY)?"-":Integer.toString(maxTurns)),
+                ", carrier=", carrier, ")",
+                "\n", net.sf.freecol.common.debug.FreeColDebugger.stackTraceToString());
 
-        PathNode best = null;
-        int bestScore = INFINITY;
-ok:     while (!openMap.isEmpty()) {
-            // Choose the node with the lowest f.
-            final PathNode currentNode = openMapQueue.poll();
-            final Location currentLocation = currentNode.getLocation();
-            openMap.remove(currentLocation.getId());
-            if (lb != null) lb.add("\n  ", currentNode);
+            // Create the start node and put it on the open list.
+            final PathNode firstNode = new PathNode(start,
+                ((currentUnit != null) ? currentUnit.getMovesLeft() : -1),
+                0, carrier != null && currentUnit == carrier, null, null);
+            f.put(start.getId(), sh.getValue(start));
+            openMap.put(start.getId(), firstNode);
+            openMapQueue.offer(firstNode);
 
-            // Reset current unit to that of this node.
-            currentUnit = (currentNode.isOnCarrier()) ? carrier : unit;
+        }
 
-            // Check for success.
-            if (goalDecider.check(currentUnit, currentNode)) {
-                if (lb != null) lb.add(" ***goal(",
-                    currentNode.getCost(), ")***");
-                best = goalDecider.getGoal();
-                if (best == null || !goalDecider.hasSubGoals()) break ok;
-                bestScore = best.getCost();
-                continue;
-            }
+        /** Process a bounded amount of work; true means the final path is available. */
+        public boolean advance(long budgetNanos) {
+            if (finished) return true;
+            long started = System.nanoTime();
+            int processed = 0;
+        ok: while (!openMap.isEmpty()) {
+                if (processed++ > 0 && System.nanoTime() - started >= Math.max(0, budgetNanos)) return false;
+                // Choose the node with the lowest f.
+                final PathNode currentNode = openMapQueue.poll();
+                final Location currentLocation = currentNode.getLocation();
+                openMap.remove(currentLocation.getId());
+                if (lb != null) lb.add("\n  ", currentNode);
 
-            // Valid candidate for the closed list.
-            closedMap.put(currentLocation.getId(), currentNode);
-            if (lb != null) lb.add(" closing");
+                // Reset current unit to that of this node.
+                currentUnit = (currentNode.isOnCarrier()) ? carrier : unit;
 
-            // Skip nodes that can not beat the current best path.
-            if (bestScore < currentNode.getCost()) {
-                if (lb != null) lb.add("...goal cost wins(",
-                    bestScore, " < ", currentNode.getCost(), ")...");
-                continue;
-            }
-
-            // Ignore nodes over the turn limit.
-            if (currentNode.getTurns() > maxTurns) {
-                if (lb != null) lb.add("...out-of-range");
-                continue;
-            }
-
-            // Collect the parameters for the current node.
-            final int currentMovesLeft = currentNode.getMovesLeft();
-            final int currentTurns = currentNode.getTurns();
-            final boolean currentOnCarrier = currentNode.isOnCarrier();
-
-            final Tile currentTile = currentNode.getTile();
-            if (currentTile == null) { // Must be in Europe.
-                // FIXME: Do not consider tiles "adjacent" to Europe, yet.
-                // There may indeed be cases where going to Europe and
-                // coming back on the other side of the map is faster.
-                if (lb != null) lb.add("...skip Europe");
-                continue;
-            }
-
-            // Try the tiles in each direction
-            PathNode closed;
-            for (Tile moveTile : currentTile.getSurroundingTiles(1)) {
-                // If the new tile is the tile we just visited, skip it.
-                if (lb != null) lb.add("\n    ", moveTile);
-                if (currentNode.previous != null
-                    && currentNode.previous.getTile() == moveTile) {
-                    if (lb != null) lb.add(" !prev");
+                // Check for success.
+                if (goalDecider.check(currentUnit, currentNode)) {
+                    if (lb != null) lb.add(" ***goal(",
+                        currentNode.getCost(), ")***");
+                    best = goalDecider.getGoal();
+                    if (best == null || !goalDecider.hasSubGoals()) break ok;
+                    bestScore = best.getCost();
                     continue;
                 }
 
-                // Skip neighbouring tiles already too expensive.
-                closed = closedMap.get(moveTile.getId());
-                if (closed != null) {
-                    int cc = closed.getCost();
-                    if (cc <= currentNode.getCost()) {
-                        if (lb != null) lb.add(" !worse ", cc);
-                        continue;
-                    }
+                // Valid candidate for the closed list.
+                closedMap.put(currentLocation.getId(), currentNode);
+                if (lb != null) lb.add(" closing");
+
+                // Skip nodes that can not beat the current best path.
+                if (bestScore < currentNode.getCost()) {
+                    if (lb != null) lb.add("...goal cost wins(",
+                        bestScore, " < ", currentNode.getCost(), ")...");
+                    continue;
                 }
 
-                // Prepare to consider move validity
-                Unit.MoveType umt = unit.getSimpleMoveType(currentTile,
-                                                           moveTile);
-                boolean unitMove = umt.isProgress();
-                boolean carrierMove = carrier != null
-                    && carrier.getSimpleMoveType(carrier.getTile(), moveTile).isProgress();
-                if (lb != null) lb.add(" ", ((unitMove) ? "U"
-                        : ((carrierMove) ? "C" : "")));
-                MoveCandidate move;
-                String stepLog;
-                
-                // Is this move to the goal?  Use fake high cost so
-                // this does not become cached inside the goal decider
-                // as the preferred path.
-                boolean isGoal = goalDecider.check(unit,
-                    new PathNode(moveTile, 0, INFINITY/2, false,
-                                 currentNode, null));
-                if (isGoal) {
-                    if (lb != null) lb.add(" *goal*", umt);
-                    if (unitMove) {
-                        if (moveTile.hasSettlement() && currentOnCarrier && carrierMove) {
-                            // If the goal has a settlement and the
-                            // unit is travelling by carrier, dock the
-                            // carrier.
-                            move = new MoveCandidate(carrier, currentNode,
-                                moveTile, currentMovesLeft, currentTurns,
-                                true, CostDeciders.tileCost());
-                        } else {
-                            // Otherwise let the unit complete the path.
-                            int left = (currentOnCarrier)
-                                ? ((currentNode.embarkedThisTurn(currentTurns))
-                                    ? 0
-                                    : unit.getInitialMovesLeft())
-                                : currentMovesLeft;
-                            move = new MoveCandidate(unit, currentNode,
-                                moveTile, left, currentTurns, false,
-                                CostDeciders.tileCost());
-                        }
-                    } else {
-                        // Handle some special cases where the move may not
-                        // necessarily progress, but still can do useful work.
-                        switch (umt) {
-                        case ATTACK_UNIT:
-                        case ATTACK_SETTLEMENT:
-                        case ENTER_FOREIGN_COLONY_WITH_SCOUT:
-                        case ENTER_INDIAN_SETTLEMENT_WITH_SCOUT:
-                        case ENTER_INDIAN_SETTLEMENT_WITH_FREE_COLONIST:
-                        case ENTER_INDIAN_SETTLEMENT_WITH_MISSIONARY:
-                        case ENTER_SETTLEMENT_WITH_CARRIER_AND_GOODS:
-                            // Can not move to the tile, but there is
-                            // a valid interaction with the unit or
-                            // settlement that is there.
-                            move = new MoveCandidate(unit, currentNode,
-                                moveTile, currentMovesLeft, currentTurns,
-                                false, CostDeciders.tileCost());
-                            unitMove = true;
-                            break;
-                        case EMBARK:
-                            move = new MoveCandidate(unit, currentNode,
-                                moveTile, currentMovesLeft, currentTurns,
-                                true, CostDeciders.tileCost());
-                            unitMove = true;
-                            break;
-                        case MOVE_NO_ATTACK_CIVILIAN:
-                            // There is a settlement in the way, this
-                            // path can never succeed.
-                            if (moveTile.hasSettlement()) {
-                                if (lb != null) lb.add(" !FAIL-SETTLEMENT");
-                                if (!goalDecider.hasSubGoals()) break ok;
-                                continue;
-                            }
-                            // There is a unit in the way.  Unless this
-                            // unit can arrive there this turn, assume the
-                            // condition is transient as long as the tile
-                            // is not in a constrained position such as a
-                            // small island or river.
-                            if (currentNode.getTurns() <= 0
-                                || moveTile.getAvailableAdjacentCount() < 3) {
-                                if (lb != null) lb.add(" !FAIL-ATTACK");
-                                if (!goalDecider.hasSubGoals()) break ok;
-                                continue;
-                            }
-                            if (lb != null) lb.add(" blocked");
-                            unitMove = true;
-                            move = new MoveCandidate(unit, currentNode,
-                                moveTile, currentMovesLeft, currentTurns,
-                                false, CostDeciders.tileCost());
-                            break;
-                        default:
-                            // Several cases here, these are understood:
-                            // MOVE_NO_ATTACK_EMBARK:
-                            //   Land unit trying to use water, which
-                            //   can not work without a ship there
-                            // MOVE_NO_ACCESS_WATER:
-                            //   The unit can not disembark directly to
-                            //   the goal along this path
-                            // MOVE_NO_ATTACK_MARINE:
-                            //   Ampibious attack disallowed, disembark to
-                            //   reach the goal
-                            // There will be more.
-                            // We used to do---
-                            //   if (!goalDecider.hasSubGoals()) break ok;
-                            // --- here, like in the transient failure case
-                            // above but we should not truncate other
-                            // surrounding tiles.
-                            if (lb != null) lb.add(" !FAIL-", umt);
+                // Ignore nodes over the turn limit.
+                if (currentNode.getTurns() > maxTurns) {
+                    if (lb != null) lb.add("...out-of-range");
+                    continue;
+                }
+
+                // Collect the parameters for the current node.
+                final int currentMovesLeft = currentNode.getMovesLeft();
+                final int currentTurns = currentNode.getTurns();
+                final boolean currentOnCarrier = currentNode.isOnCarrier();
+
+                final Tile currentTile = currentNode.getTile();
+                if (currentTile == null) { // Must be in Europe.
+                    // FIXME: Do not consider tiles "adjacent" to Europe, yet.
+                    // There may indeed be cases where going to Europe and
+                    // coming back on the other side of the map is faster.
+                    if (lb != null) lb.add("...skip Europe");
+                    continue;
+                }
+
+                // Try the tiles in each direction
+                PathNode closed;
+                for (Tile moveTile : currentTile.getSurroundingTiles(1)) {
+                    // If the new tile is the tile we just visited, skip it.
+                    if (lb != null) lb.add("\n    ", moveTile);
+                    if (currentNode.previous != null
+                        && currentNode.previous.getTile() == moveTile) {
+                        if (lb != null) lb.add(" !prev");
+                        continue;
+                    }
+
+                    // Skip neighbouring tiles already too expensive.
+                    closed = closedMap.get(moveTile.getId());
+                    if (closed != null) {
+                        int cc = closed.getCost();
+                        if (cc <= currentNode.getCost()) {
+                            if (lb != null) lb.add(" !worse ", cc);
                             continue;
                         }
                     }
-                    assert move != null;
-                    stepLog = "@";
-                } else {
-                    // Ordinary non-goal moves.
-                    //
-                    // Check for a carrier change at the new tile,
-                    // creating a MoveCandidate for each case.
-                    //
-                    // Do *not* allow units to re-embark on the carrier.
-                    // Note that embarking can actually increase the moves
-                    // left because the carrier might be not have spent
-                    // any moves yet that turn.
-                    //
-                    // Note that we always favour using the carrier if
-                    // both carrier and non-carrier moves are possible,
-                    // which can only be true moving into a settlement.
-                    // Usually when moving into a settlement it will be
-                    // useful to dock the carrier so it can collect new
-                    // cargo.  OTOH if the carrier is just passing through
-                    // the right thing is to keep the passenger on board.
-                    // However, see the goal settlement exception above.
-                    MoveStep step = (currentOnCarrier)
-                        ? ((carrierMove) ? MoveStep.BYWATER
-                            : (unitMove) ? MoveStep.DISEMBARK
-                            : MoveStep.FAIL)
-                        : (carrierMove && !usedCarrier(currentNode))
-                        ? MoveStep.EMBARK
-                        : (unitMove) ? ((unit.isNaval())
-                            ? MoveStep.BYWATER
-                            : MoveStep.BYLAND)
-                        : MoveStep.FAIL;
-                    switch (step) {
-                    case BYLAND:
-                        move = new MoveCandidate(unit, currentNode, moveTile, 
-                            currentMovesLeft, currentTurns, false, costDecider);
-                        break;
-                    case BYWATER:
-                        move = new MoveCandidate(offMapUnit, currentNode, moveTile,
-                            currentMovesLeft, currentTurns, currentOnCarrier,
-                            costDecider);
-                        break;
-                    case EMBARK:
-                        move = new MoveCandidate(offMapUnit, currentNode, moveTile,
-                            currentMovesLeft, currentTurns, true,
-                            costDecider);
-                        move.embarkUnit(carrier);
-                        break;
-                    case DISEMBARK:
-                        move = new MoveCandidate(unit, currentNode, moveTile,
-                            0, currentTurns, false, costDecider);
-                        break;
-                    case FAIL: default: // Loop on failure.
-                        if (lb != null) lb.add("!");
+
+                    // Prepare to consider move validity
+                    Unit.MoveType umt = unit.getSimpleMoveType(currentTile,
+                                                               moveTile);
+                    boolean unitMove = umt.isProgress();
+                    boolean carrierMove = carrier != null
+                        && carrier.getSimpleMoveType(carrier.getTile(), moveTile).isProgress();
+                    if (lb != null) lb.add(" ", ((unitMove) ? "U"
+                            : ((carrierMove) ? "C" : "")));
+                    MoveCandidate move;
+                    String stepLog;
+                
+                    // Is this move to the goal?  Use fake high cost so
+                    // this does not become cached inside the goal decider
+                    // as the preferred path.
+                    boolean isGoal = goalDecider.check(unit,
+                        new PathNode(moveTile, 0, INFINITY/2, false,
+                                     currentNode, null));
+                    if (isGoal) {
+                        if (lb != null) lb.add(" *goal*", umt);
+                        if (unitMove) {
+                            if (moveTile.hasSettlement() && currentOnCarrier && carrierMove) {
+                                // If the goal has a settlement and the
+                                // unit is travelling by carrier, dock the
+                                // carrier.
+                                move = new MoveCandidate(carrier, currentNode,
+                                    moveTile, currentMovesLeft, currentTurns,
+                                    true, CostDeciders.tileCost());
+                            } else {
+                                // Otherwise let the unit complete the path.
+                                int left = (currentOnCarrier)
+                                    ? ((currentNode.embarkedThisTurn(currentTurns))
+                                        ? 0
+                                        : unit.getInitialMovesLeft())
+                                    : currentMovesLeft;
+                                move = new MoveCandidate(unit, currentNode,
+                                    moveTile, left, currentTurns, false,
+                                    CostDeciders.tileCost());
+                            }
+                        } else {
+                            // Handle some special cases where the move may not
+                            // necessarily progress, but still can do useful work.
+                            switch (umt) {
+                            case ATTACK_UNIT:
+                            case ATTACK_SETTLEMENT:
+                            case ENTER_FOREIGN_COLONY_WITH_SCOUT:
+                            case ENTER_INDIAN_SETTLEMENT_WITH_SCOUT:
+                            case ENTER_INDIAN_SETTLEMENT_WITH_FREE_COLONIST:
+                            case ENTER_INDIAN_SETTLEMENT_WITH_MISSIONARY:
+                            case ENTER_SETTLEMENT_WITH_CARRIER_AND_GOODS:
+                                // Can not move to the tile, but there is
+                                // a valid interaction with the unit or
+                                // settlement that is there.
+                                move = new MoveCandidate(unit, currentNode,
+                                    moveTile, currentMovesLeft, currentTurns,
+                                    false, CostDeciders.tileCost());
+                                unitMove = true;
+                                break;
+                            case EMBARK:
+                                move = new MoveCandidate(unit, currentNode,
+                                    moveTile, currentMovesLeft, currentTurns,
+                                    true, CostDeciders.tileCost());
+                                unitMove = true;
+                                break;
+                            case MOVE_NO_ATTACK_CIVILIAN:
+                                // There is a settlement in the way, this
+                                // path can never succeed.
+                                if (moveTile.hasSettlement()) {
+                                    if (lb != null) lb.add(" !FAIL-SETTLEMENT");
+                                    if (!goalDecider.hasSubGoals()) break ok;
+                                    continue;
+                                }
+                                // There is a unit in the way.  Unless this
+                                // unit can arrive there this turn, assume the
+                                // condition is transient as long as the tile
+                                // is not in a constrained position such as a
+                                // small island or river.
+                                if (currentNode.getTurns() <= 0
+                                    || moveTile.getAvailableAdjacentCount() < 3) {
+                                    if (lb != null) lb.add(" !FAIL-ATTACK");
+                                    if (!goalDecider.hasSubGoals()) break ok;
+                                    continue;
+                                }
+                                if (lb != null) lb.add(" blocked");
+                                unitMove = true;
+                                move = new MoveCandidate(unit, currentNode,
+                                    moveTile, currentMovesLeft, currentTurns,
+                                    false, CostDeciders.tileCost());
+                                break;
+                            default:
+                                // Several cases here, these are understood:
+                                // MOVE_NO_ATTACK_EMBARK:
+                                //   Land unit trying to use water, which
+                                //   can not work without a ship there
+                                // MOVE_NO_ACCESS_WATER:
+                                //   The unit can not disembark directly to
+                                //   the goal along this path
+                                // MOVE_NO_ATTACK_MARINE:
+                                //   Ampibious attack disallowed, disembark to
+                                //   reach the goal
+                                // There will be more.
+                                // We used to do---
+                                //   if (!goalDecider.hasSubGoals()) break ok;
+                                // --- here, like in the transient failure case
+                                // above but we should not truncate other
+                                // surrounding tiles.
+                                if (lb != null) lb.add(" !FAIL-", umt);
+                                continue;
+                            }
+                        }
+                        assert move != null;
+                        stepLog = "@";
+                    } else {
+                        // Ordinary non-goal moves.
+                        //
+                        // Check for a carrier change at the new tile,
+                        // creating a MoveCandidate for each case.
+                        //
+                        // Do *not* allow units to re-embark on the carrier.
+                        // Note that embarking can actually increase the moves
+                        // left because the carrier might be not have spent
+                        // any moves yet that turn.
+                        //
+                        // Note that we always favour using the carrier if
+                        // both carrier and non-carrier moves are possible,
+                        // which can only be true moving into a settlement.
+                        // Usually when moving into a settlement it will be
+                        // useful to dock the carrier so it can collect new
+                        // cargo.  OTOH if the carrier is just passing through
+                        // the right thing is to keep the passenger on board.
+                        // However, see the goal settlement exception above.
+                        MoveStep step = (currentOnCarrier)
+                            ? ((carrierMove) ? MoveStep.BYWATER
+                                : (unitMove) ? MoveStep.DISEMBARK
+                                : MoveStep.FAIL)
+                            : (carrierMove && !usedCarrier(currentNode))
+                            ? MoveStep.EMBARK
+                            : (unitMove) ? ((unit.isNaval())
+                                ? MoveStep.BYWATER
+                                : MoveStep.BYLAND)
+                            : MoveStep.FAIL;
+                        switch (step) {
+                        case BYLAND:
+                            move = new MoveCandidate(unit, currentNode, moveTile, 
+                                currentMovesLeft, currentTurns, false, costDecider);
+                            break;
+                        case BYWATER:
+                            move = new MoveCandidate(offMapUnit, currentNode, moveTile,
+                                currentMovesLeft, currentTurns, currentOnCarrier,
+                                costDecider);
+                            break;
+                        case EMBARK:
+                            move = new MoveCandidate(offMapUnit, currentNode, moveTile,
+                                currentMovesLeft, currentTurns, true,
+                                costDecider);
+                            move.embarkUnit(carrier);
+                            break;
+                        case DISEMBARK:
+                            move = new MoveCandidate(unit, currentNode, moveTile,
+                                0, currentTurns, false, costDecider);
+                            break;
+                        case FAIL: default: // Loop on failure.
+                            if (lb != null) lb.add("!");
+                            continue;
+                        }
+                        stepLog = (lb == null) ? null : " " + step + "_";
+                    }
+                    if (move.cost >= INFINITY) {
                         continue;
                     }
-                    stepLog = " " + step + "_";
-                }
-                if (move.cost >= INFINITY) {
-                    continue;
-                }
-                assert move.getCost() >= 0;
-                // Tighten the bounds on a previously seen case if possible
-                if (closed != null) {
-                    if (move.canImprove(closed)) {
-                        closedMap.remove(moveTile.getId());
-                        move.improve(openMap, openMapQueue, f, sh);
-                        stepLog += "^" + Integer.toString(move.getCost());
+                    assert move.getCost() >= 0;
+                    // Tighten the bounds on a previously seen case if possible
+                    if (closed != null) {
+                        if (move.canImprove(closed)) {
+                            closedMap.remove(moveTile.getId());
+                            move.improve(openMap, openMapQueue, f, sh);
+                            if (lb != null) stepLog += "^" + Integer.toString(move.getCost());
+                        } else {
+                            if (lb != null) stepLog += "v";
+                        }
                     } else {
-                        stepLog += "v";
+                        if (move.canImprove(openMap.get(moveTile.getId()))){
+                            move.improve(openMap, openMapQueue, f, sh);
+                            if (lb != null) stepLog += "+" + Integer.toString(move.getCost());
+                        } else {
+                            if (lb != null) stepLog += "-";
+                        }
                     }
-                } else {
-                    if (move.canImprove(openMap.get(moveTile.getId()))){
-                        move.improve(openMap, openMapQueue, f, sh);
-                        stepLog += "+" + Integer.toString(move.getCost());
-                    } else {
-                        stepLog += "-";
-                    }
+                    if (lb != null) lb.add(stepLog);
                 }
-                if (lb != null) lb.add(stepLog);
             }
-        }
 
-        // Relink the path.  We omitted the .next link while constructing it.
-        best = goalDecider.getGoal();
-        if (best != null) {
-            while (best.previous != null) {
-                best.previous.next = best;
-                best = best.previous;
+            // Relink the path.  We omitted the .next link while constructing it.
+            best = goalDecider.getGoal();
+            if (best != null) {
+                while (best.previous != null) {
+                    best.previous.next = best;
+                    best = best.previous;
+                }
             }
+            result = best;
+            finished = true;
+            return true;
+            }
+
+        public PathNode getPath() {
+            if (!finished) throw new IllegalStateException("Path search is still running");
+            return result;
         }
-        return best;
     }
 
     /**

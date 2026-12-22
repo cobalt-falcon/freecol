@@ -22,6 +22,8 @@ package net.sf.freecol.client.gui.action;
 import java.awt.event.ActionEvent;
 
 import net.sf.freecol.client.FreeColClient;
+import net.sf.freecol.common.model.Fort;
+import net.sf.freecol.common.model.Tile;
 import net.sf.freecol.common.model.Unit;
 
 
@@ -46,6 +48,25 @@ public class BuildColonyAction extends UnitAction {
 
 
     // Override FreeColAction
+
+    @Override
+    public boolean isApplicable(Unit unit) {
+        if (!super.isApplicable(unit) || !unit.hasTile()) return false;
+        Tile tile = unit.getTile();
+        if (tile.getColony() != null) {
+            return unit.getOwner().owns(tile.getColony()) && unit.getType().hasSkill();
+        }
+        if (!unit.getType().canBuildColony() || !tile.isLand()) return false;
+        if (tile.getSettlement() instanceof Fort && unit.getOwner().owns(tile.getSettlement())) return true;
+        switch (unit.getOwner().canClaimToFoundSettlementReason(tile)) {
+        case NONE:
+        case NATIVES:
+        case PEACE:
+            return true;
+        default:
+            return false;
+        }
+    }
 
     /**
      * {@inheritDoc}

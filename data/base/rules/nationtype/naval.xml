@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- One rules type per file; see data/base/how-to.md, "Rules folders". -->
+<european-nation-types>
+  <european-nation-type id="model.nationType.naval"
+                        extends="model.nationType.default">
+    <modifier id="model.modifier.movementBonus"
+              type="additive" value="3">
+      <scope ability-id="model.ability.navalUnit"/>
+    </modifier>
+    <unit id="ship" type="model.unit.merchantman"/>
+    <!-- AI behaviour for this advantage (ids used by the AI; numbers are weights, 1 = neutral) -->
+    <ai-preference id="repair" value="1.1"/> <!-- weight of docks that repair ships -->
+    <ai-preference id="fleet" value="1.5"/> <!-- weight of the merchant fleet; above transport: many small ships -->
+  </european-nation-type>
+</european-nation-types>

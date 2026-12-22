@@ -711,9 +711,13 @@ public final class PioneeringMission extends Mission {
             break;
         }
 
-        // Take control of the land before proceeding to improve.
+        // Building never claims land: a road needs no claim at all,
+        // other work needs native land bought or taken first, and
+        // free land is worked as it is (as for human players).
         lbAt(lb);
-        if (!player.owns(tile)) {
+        final boolean road = tileImprovementPlan.getType() != null
+            && "model.improvement.road".equals(tileImprovementPlan.getType().getId());
+        if (!player.owns(tile) && !road && player.getLandPrice(tile) != 0) {
             // FIXME: Better choice whether to pay or steal.
             // Currently always pay if we can, steal if we can not.
             boolean fail;

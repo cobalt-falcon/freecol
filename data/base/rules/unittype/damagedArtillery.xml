@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- One rules type per file; see data/base/how-to.md, "Rules folders". -->
+<unit-types>
+  <unit-type id="model.unit.damagedArtillery" extends="wagon"
+             offence="5" defence="3" movement="3"
+             score-value="1" hit-points="6">
+    <ability id="model.ability.captureUnits"
+             value="true"/>
+    <ability id="model.ability.bombard"
+             value="true"/>
+  </unit-type>
+</unit-types>

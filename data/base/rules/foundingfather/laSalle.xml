@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- One rules type per file; see data/base/how-to.md, "Rules folders". -->
+<founding-fathers>
+  <founding-father id="model.foundingFather.laSalle" type="exploration"
+                   weight1="7" weight2="5" weight3="3">
+    <event id="model.event.freeBuilding"
+           value="model.building.stockade"/>
+    <modifier id="model.modifier.buildingPriceBonus"
+              type="percentage" value="-100">
+      <scope type="model.building.stockade"/>
+    </modifier>
+  </founding-father>
+</founding-fathers>

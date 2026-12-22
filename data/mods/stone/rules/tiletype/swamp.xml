@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<tile-types>
+  <tile-type id="model.tile.swamp" preserve="true">
+    <production>
+      <output goods-type="model.goods.stone" value="1"/>
+    </production>
+  </tile-type>
+</tile-types>

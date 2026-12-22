@@ -73,6 +73,9 @@ public class TerrainGenerator {
     private List<TileType> landTileTypes = null;
     private List<TileType> oceanTileTypes = null;
 
+    /** A natural world to build the map from, or null for the classic generators. */
+    private NaturalWorld natural = null;
+
 
     /**
      * Creates a new {@code TerrainGenerator}.
@@ -286,6 +289,194 @@ public class TerrainGenerator {
     }
 
 
+    // The natural world
+
+    /**
+     * The tile type that fits a natural world tile best.
+     *
+     * @param game The {@code Game} to generate for.
+     * @param x The x coordinate.
+     * @param y The y coordinate.
+     * @param latitude The latitude of the row.
+     * @return The {@code TileType} to use.
+     */
+    private TileType getNaturalTileType(Game game, int x, int y, int latitude) {
+        final Specification spec = game.getSpecification();
+        final NaturalWorld nw = this.natural;
+        if (landTileTypes == null) {
+            landTileTypes = transform(spec.getTileTypeList(),
+                                      t -> !t.isElevation() && !t.isWater());
+        }
+        if (nw.isPolarRow(y)) {
+            return bestFit(landTileTypes, -20, 50, Boolean.FALSE);
+        }
+        if (nw.lake[y][x]) {
+            final TileType lake = spec.getTileType("model.tile.lake");
+            if (lake != null) return lake;
+        }
+        if (!nw.land[y][x] || nw.lake[y][x]) {
+            return getRandomOceanTileType(game, latitude);
+        }
+        final double t = nw.temperature[y][x], h = nw.moisture[y][x];
+        if (nw.mountain[y][x]) {
+            TileType m = bestFit(spec.getMountainsTileTypeList(), t, h, null);
+            if (m != null) return m;
+        }
+        if (nw.hill[y][x]) {
+            TileType m = bestFit(spec.getHillsTileTypeList(), t, h, null);
+            if (m != null) return m;
+        }
+        return bestFit(landTileTypes, t, h, nw.forest[y][x]);
+    }
+
+    /**
+     * Choose the tile type whose temperature and humidity ranges fit
+     * best, preferring the forested or unforested variant as asked.
+     * A forest outside every forest range (on the ice, say) gives way to
+     * a type that does fit.
+     *
+     * @param types The candidate {@code TileType}s.
+     * @param temperature The temperature.
+     * @param humidity The humidity.
+     * @param forest Forested or not, or null for no preference.
+     * @return The best {@code TileType}, or null if there are none.
+     */
+    private static TileType bestFit(List<TileType> types, double temperature,
+                                    double humidity, Boolean forest) {
+        TileType best = null, any = null;
+        double bestScore = Double.NEGATIVE_INFINITY, anyScore = bestScore;
+        for (TileType tt : types) {
+            final double s = Math.min(
+                tt.rangeFit(TileType.RangeType.TEMPERATURE, temperature),
+                tt.rangeFit(TileType.RangeType.HUMIDITY, humidity));
+            if (s > anyScore) { anyScore = s; any = tt; }
+            if ((forest == null || tt.isForested() == forest) && s > bestScore) {
+                bestScore = s; best = tt;
+            }
+        }
+        return (best == null || (bestScore < 0 && anyScore >= 0)) ? any : best;
+    }
+
+    /**
+     * Mountain regions of the natural world: the ranges (connected
+     * mountains with their hills), as the classic generator makes them.
+     *
+     * @param map The {@code Map} to work on.
+     * @param lb A {@code LogBuilder} to log to.
+     * @return A list of created {@code ServerRegion}s.
+     */
+    private List<ServerRegion> createNaturalMountains(Map map, LogBuilder lb) {
+        final Game game = map.getGame();
+        final List<ServerRegion> result = new ArrayList<>();
+        final java.util.Set<Tile> seen = new java.util.HashSet<>();
+        for (Tile start : map.getTileList(t -> t.getType().isMountains())) {
+            if (seen.contains(start)) continue;
+            final List<Tile> range = new ArrayList<>();
+            final java.util.ArrayDeque<Tile> todo = new java.util.ArrayDeque<>();
+            todo.add(start);
+            seen.add(start);
+            while (!todo.isEmpty()) {
+                final Tile t = todo.poll();
+                range.add(t);
+                for (Tile n : t.getSurroundingTiles(1)) {
+                    if (n.getType().isMountains() && seen.add(n)) todo.add(n);
+                }
+            }
+            if (range.size() < 2) continue;
+            final ServerRegion region = new ServerRegion(game, RegionType.MOUNTAIN);
+            for (Tile t : range) region.addTile(t);
+            for (Tile t : range) {
+                for (Tile n : t.getSurroundingTiles(1)) {
+                    if (n.getType().isHills() && n.getRegion() == null) region.addTile(n);
+                }
+            }
+            region.setScoreValue(2 * region.getSize());
+            result.add(region);
+        }
+        lb.add("Natural world: ", result.size(), " mountain ranges.\n");
+        return result;
+    }
+
+    /**
+     * Rivers of the natural world: every river tile drains over one of its
+     * sides to the tile below it, and receives the rivers above it.  A
+     * river grows large where enough water has gathered.  Each river
+     * system (all rivers with one mouth) is one region.
+     *
+     * @param map The {@code Map} to work on.
+     * @param lb A {@code LogBuilder} to log to.
+     * @return A list of created {@code ServerRegion}s.
+     */
+    private List<ServerRegion> createNaturalRivers(Map map, LogBuilder lb) {
+        final Game game = map.getGame();
+        final Specification spec = game.getSpecification();
+        final NaturalWorld nw = this.natural;
+        final int W = nw.width, H = nw.height;
+        final TileImprovementType riverType
+            = spec.getTileImprovementType("model.improvement.river");
+        final TileType greatRiver = (game.getMapGeneratorOptions()
+            .getBoolean(MapGeneratorOptions.ENABLE_GREAT_RIVERS))
+            ? spec.getTileType("model.tile.greatRiver") : null;
+        final boolean[][] isRiver = new boolean[H][W];
+        for (int y = 0; y < H; y++) for (int x = 0; x < W; x++) {
+            isRiver[y][x] = nw.river[y][x] && riverType != null
+                && riverType.isTileTypeAllowed(map.getTile(x, y).getType());
+        }
+        final java.util.Map<Integer, ServerRegion> systems = new HashMap<>();
+        int tiles = 0, great = 0;
+        for (int y = 0; y < H; y++) for (int x = 0; x < W; x++) {
+            if (!isRiver[y][x]) continue;
+            final Tile tile = map.getTile(x, y);
+            final int d = nw.down[y][x];
+            final StringBuilder style = new StringBuilder();
+            for (Direction dir : Direction.longSides) {
+                final Tile n = tile.getNeighbourOrNull(dir);
+                int branch = TileImprovement.NO_RIVER;
+                if (n != null) {
+                    final int nx = n.getX(), ny = n.getY();
+                    if (ny * W + nx == d && (!n.isLand() || isRiver[ny][nx]
+                            || nw.lake[ny][nx])) {
+                        branch = riverSize(nw, nw.accumulation[y][x]);
+                    } else if (isRiver[ny][nx] && nw.down[ny][nx] == y * W + x) {
+                        branch = riverSize(nw, nw.accumulation[ny][nx]);
+                    }
+                }
+                style.append(Integer.toString(branch, Character.MAX_RADIX));
+            }
+            // The system this river belongs to: follow it to its mouth.
+            int mouth = y * W + x;
+            for (int i = 0, m = mouth; i < W * H && m >= 0
+                     && isRiver[m / W][m % W]; i++) {
+                mouth = m;
+                m = nw.down[m / W][m % W];
+            }
+            final ServerRegion region = systems.computeIfAbsent(mouth,
+                k -> new ServerRegion(game, RegionType.RIVER));
+            if (greatRiver != null
+                && nw.accumulation[y][x] >= 8 * nw.catchment) {
+                tile.changeType(greatRiver);
+                great++;
+            } else {
+                tile.addRiver(riverSize(nw, nw.accumulation[y][x]), style.toString());
+            }
+            region.addTile(tile);
+            tiles++;
+        }
+        for (ServerRegion region : systems.values()) {
+            region.setScoreValue(2 * region.getSize());
+        }
+        lb.add("Natural world: ", systems.size(), " river systems, ", tiles,
+            " river tiles (", great, " great river), catchment ",
+            (int)nw.catchment, ".\n");
+        return new ArrayList<>(systems.values());
+    }
+
+    private static int riverSize(NaturalWorld nw, double accumulation) {
+        return (accumulation >= 3 * nw.catchment) ? TileImprovement.LARGE_RIVER
+            : TileImprovement.SMALL_RIVER;
+    }
+
+
     // Create map entities
 
     /**
@@ -435,180 +626,6 @@ public class TerrainGenerator {
     }
 
     /**
-     * Creates mountain ranges on the given map.  The number and size
-     * of mountain ranges depends on the map size.
-     *
-     * @param map The map to use.
-     * @param lb A {@code LogBuilder} to log to.
-     * @return A list of created {@code ServerRegion}s.
-     */
-    private List<ServerRegion> createMountains(Map map, LogBuilder lb) {
-        final Game game = map.getGame();
-        final Specification spec = game.getSpecification();
-        final OptionGroup mapOptions = game.getMapGeneratorOptions();
-        float randomHillsRatio = 0.5f;
-        // 50% of user settings will be allocated for random hills
-        // here and there the rest will be allocated for large
-        // mountain ranges
-        int maximumLength
-            = Math.max(mapOptions.getInteger(MapGeneratorOptions.MAP_WIDTH),
-                mapOptions.getInteger(MapGeneratorOptions.MAP_HEIGHT)) / 10;
-        int number = Math.round((1.0f - randomHillsRatio)
-            * ((float)getApproximateLandCount(game)
-                / mapOptions.getRange(MapGeneratorOptions.MOUNTAIN_NUMBER)));
-        lb.add("Number of mountain tiles is ", number, "\n",
-            "Maximum length of mountain ranges is ", maximumLength, "\n");
-        List<ServerRegion> result = new ArrayList<>(number);
-
-        // Generate the mountain ranges
-        List<Tile> tiles = new ArrayList<>();
-        map.forEachTile(t -> t.isGoodMountainTile(),
-                        t -> tiles.add(t));
-        randomShuffle(logger, "Randomize mountain tiles", tiles, this.random);
-
-        int counter = 0;
-        for (Tile startTile : tiles) {
-            // isGoodMountainTile can change when new mountains are added
-            if (!startTile.isGoodMountainTile()) continue;
-            
-            ServerRegion mountainRegion
-                = new ServerRegion(game, RegionType.MOUNTAIN);
-            Direction direction = Direction.getRandomDirection("getLand",
-                logger, this.random);
-            int length = maximumLength - this.cache.nextInt(maximumLength/2);
-            Tile tile = startTile;
-            for (int index = 0; index < length; index++) {
-                // Raise current tile up as mountain
-                if (!tile.getType().isMountains()) {
-                    final TileType mountains = getRandomTileType(game, spec.getMountainsTileTypeList(), map.getLatitude(tile.getY()));
-                    if (mountains == null) {
-                        continue;
-                    }
-                    tile.setType(mountains);
-                    mountainRegion.addTile(tile);
-                    counter++;
-                }
-                // Add nothing (1/8), mountains (2/8) or hills (5/8)
-                // to surrounding tiles if suitable and not already a
-                // mountain
-                for (Tile t : tile.getSurroundingTiles(1)) {
-                    if (!t.isGoodHillTile()
-                        || t.getType().isMountains()) continue;
-                    int r = this.cache.nextInt(8);
-                    if (r < 2) {
-                        final TileType mountains = getRandomTileType(game, spec.getMountainsTileTypeList(), map.getLatitude(t.getY()));
-                        if (mountains == null) {
-                            continue;
-                        }
-                        t.setType(mountains);
-                        mountainRegion.addTile(t);
-                        counter++;
-                    } else if (r < 7) {
-                        final TileType hills = getRandomTileType(game, spec.getHillsTileTypeList(), map.getLatitude(t.getY()));
-                        if (hills == null) {
-                            continue;
-                        }
-                        t.setType(hills);
-                        mountainRegion.addTile(t);
-                    }
-                }
-                tile = tile.getNeighbourOrNull(direction);
-                if (tile == null || !tile.isLand()) break;
-            }
-            int scoreValue = 2 * mountainRegion.getSize();
-            mountainRegion.setScoreValue(scoreValue);
-            result.add(mountainRegion);
-            lb.add("Created mountain region (direction ", direction,
-                ", length ", length,
-                ", size ", mountainRegion.getSize(),
-                ", score value ", scoreValue, ").\n");
-            if (counter >= number) break;
-        }
-        lb.add("Added ", counter, " mountain range tiles.\n");
-
-        // and sprinkle a few random hills/mountains here and there
-        tiles.clear();
-        map.forEachTile(Tile::isGoodHillTile, t -> tiles.add(t));
-        randomShuffle(logger, "Randomize hill tiles", tiles, this.random);
-
-        number = (int) (getApproximateLandCount(game) * randomHillsRatio)
-            / mapOptions.getRange(MapGeneratorOptions.MOUNTAIN_NUMBER);
-        counter = 0;
-        for (Tile t : tiles) {
-            final TileType mountains = getRandomTileType(game, spec.getMountainsTileTypeList(), map.getLatitude(t.getY()));
-            final TileType hills = getRandomTileType(game, spec.getHillsTileTypeList(), map.getLatitude(t.getY()));
-            if (mountains == null || hills == null) {
-                continue;
-            }
-            // 25% mountains, 75% hills
-            boolean m = this.cache.nextInt(4) == 0;
-            t.setType((m) ? mountains : hills);
-            if (++counter >= number) break;
-        }
-        lb.add("Added ", counter, " random hilly tiles.\n");
-        return result;
-    }
-
-    /**
-     * Creates rivers on the given map. The number of rivers depends
-     * on the map size.
-     *
-     * @param map The {@code Map} to create rivers on.
-     * @param lb A {@code LogBuilder} to log to.
-     * @return A list of created {@code ServerRegion}s.
-     */
-    private List<ServerRegion> createRivers(Map map, LogBuilder lb) {
-        final Game game = map.getGame();
-        final Specification spec = game.getSpecification();
-        final OptionGroup mapOptions = game.getMapGeneratorOptions();
-        List<ServerRegion> result = new ArrayList<>();
-        final TileImprovementType riverType = spec.getTileImprovementType("model.improvement.river");
-        HashMap<Tile, River> riverMap = new HashMap<>();
-        List<River> rivers = new ArrayList<>();
-
-        List<Tile> tiles = new ArrayList<>();
-        map.forEachTile(t -> t.isGoodRiverTile(riverType),
-                        t -> tiles.add(t));
-        randomShuffle(logger, "Randomize river tiles", tiles, this.random);
-        
-        final int absoluteMaximumRiverTiles = map.getTileList(t -> riverType.isTileTypeAllowed(t.getType())).size();
-        final int softMaximumRiverTiles = (absoluteMaximumRiverTiles * mapOptions.getRange(MapGeneratorOptions.RIVER_NUMBER)) / 100;
-        
-        int counter = 0;
-        for (Tile tile : tiles) {
-            // Any river here yet?
-            if (riverMap.get(tile) != null) {
-                continue;
-            }
-            
-            if (riverMap.size() > softMaximumRiverTiles) {
-                break;
-            }
-
-            ServerRegion riverRegion = new ServerRegion(game, RegionType.RIVER);
-            River river = new River(map, riverMap, riverRegion, this.random);
-            if (river.flowFromSource(tile)) {
-                lb.add("Created new river with length ",
-                    river.getLength(), "\n");
-                result.add(riverRegion);
-                rivers.add(river);
-            } else {
-                lb.add("Failed to generate river at " + tile + ".\n");
-            }
-        }
-        lb.add("Created ", counter, " rivers of maximum ", softMaximumRiverTiles, "\n");
-
-        for (River river : rivers) {
-            ServerRegion region = river.getRegion();
-            int score = 2 * sum(river.getSections(), RiverSection::getSize);
-            region.setScoreValue(score);
-            lb.add("Created river region (length ", river.getLength(),
-                ", score value ", score, ").\n");
-        }
-        return result;
-    }
-
-    /**
      * Finds all the lake regions.
      *
      * @param map The {@code Map} to work on.
@@ -688,6 +705,98 @@ public class TerrainGenerator {
      * @param t The {@code Tile} to add bonuses to.
      * @param generateBonus Generate the bonus or not.
      */
+    /** Rich regions: a factor per tile, 1 on average over the land. */
+    private double[][] richness = null;
+
+    /** Rich regions on (tooling may switch them off to compare). */
+    public static boolean richRegions = true;
+
+    /** Land tiles per rich region. */
+    public static final int LAND_PER_RICH_REGION = 220;
+    /** Spread of a rich region, in tiles. */
+    public static final double RICH_SIGMA = 2.6;
+    /** Extra chance at the heart of a rich region, over the base. */
+    public static final double RICH_PEAK = 3.0;
+    /** Chance everywhere, before normalising. */
+    public static final double RICH_BASE = 0.55;
+    /** Never more than this chance for a resource, in percent. */
+    public static final int RICH_MAX_PERCENT = 85;
+
+    /**
+     * Rich regions (2026-12-14): resources are not spread evenly, but
+     * gather in a few regions, so that some parts of the map are worth
+     * fighting over.  A region is a land tile with a soft peak around it
+     * (gaussian, {@link #RICH_SIGMA} tiles); the factor is normalised to
+     * an average of 1 over the land, so the number of resources stays
+     * as the bonus option says.
+     *
+     * @param map The {@code Map}.
+     * @return The factor per tile, by x and y.
+     */
+    private double[][] computeRichness(Map map) {
+        final int w = map.getWidth(), h = map.getHeight();
+        List<Tile> land = new ArrayList<>();
+        map.forEachTile(t -> { if (t.isLand()) land.add(t); });
+        double[][] r = new double[w][h];
+        if (land.isEmpty()) {
+            for (double[] col : r) java.util.Arrays.fill(col, 1.0);
+            return r;
+        }
+        final int n = Math.max(2, land.size() / LAND_PER_RICH_REGION);
+        final int spacing = (int)Math.round(RICH_SIGMA * 3);
+        List<Tile> centres = new ArrayList<>();
+        for (int tries = 0; centres.size() < n && tries < n * 30; tries++) {
+            Tile c = land.get(this.random.nextInt(land.size()));
+            boolean free = true;
+            for (Tile o : centres) {
+                if (o.getDistanceTo(c) < spacing) { free = false; break; }
+            }
+            if (free) centres.add(c);
+        }
+        // Land and coastal water each keep their own average, so that
+        // neither has fewer resources than before in total.
+        double sum = 0.0, waterSum = 0.0;
+        int waterCount = 0;
+        for (int x = 0; x < w; x++) {
+            for (int y = 0; y < h; y++) {
+                Tile t = map.getTile(x, y);
+                double v = RICH_BASE;
+                for (Tile c : centres) {
+                    int d = c.getDistanceTo(t);
+                    if (d > 4 * RICH_SIGMA) continue;
+                    v += RICH_PEAK * Math.exp(-(d * d) / (2 * RICH_SIGMA * RICH_SIGMA));
+                }
+                r[x][y] = v;
+                if (t.isLand()) {
+                    sum += v;
+                } else if (t.getSurroundingTiles(1, 1).stream()
+                           .anyMatch(Tile::isLand)) { // Coastal water
+                    waterSum += v;
+                    waterCount++;
+                }
+            }
+        }
+        final double mean = sum / land.size();
+        final double waterMean = (waterCount == 0) ? mean : waterSum / waterCount;
+        for (int x = 0; x < w; x++) {
+            for (int y = 0; y < h; y++) {
+                r[x][y] /= (map.getTile(x, y).isLand()) ? mean : waterMean;
+            }
+        }
+        logger.info("Rich regions: " + centres.size() + " at " + centres);
+        return r;
+    }
+
+    /**
+     * The chance of a resource on a tile, in percent: the bonus option
+     * times the richness of the place.
+     */
+    private int bonusChance(Tile t, int bonusNumber) {
+        double f = (this.richness == null) ? 1.0
+            : this.richness[t.getX()][t.getY()];
+        return Math.min(RICH_MAX_PERCENT, (int)Math.round(bonusNumber * f));
+    }
+
     private void perhapsAddBonus(Tile t, boolean generateBonus) {
         final Game game = t.getGame();
         final OptionGroup mapOptions = game.getMapGeneratorOptions();
@@ -699,7 +808,7 @@ public class TerrainGenerator {
         final int bonusNumber
             = mapOptions.getRange(MapGeneratorOptions.BONUS_NUMBER);
         if (t.isLand()) {
-            if (generateBonus && this.cache.nextInt(100) < bonusNumber) {
+            if (generateBonus && this.cache.nextInt(100) < bonusChance(t, bonusNumber)) {
                 // Create random Bonus Resource
                 t.addResource(createResource(t));
             }
@@ -731,12 +840,17 @@ public class TerrainGenerator {
             }
 
             if (t.getType().isHighSeasConnected()) {
+                // Fish near rich coasts too: the old chance of
+                // 1 in (10 - adjacent land), times the richness.
+                double f = (this.richness == null) ? 1.0
+                    : this.richness[t.getX()][t.getY()];
                 if (generateBonus && adjacentLand > 1
-                    && this.cache.nextInt(10 - adjacentLand) == 0) {
+                    && this.cache.nextInt(1000)
+                        < Math.min(850, (int)(1000 * f / (10 - adjacentLand)))) {
                     t.addResource(createResource(t));
                 }
             } else {
-                if (this.cache.nextInt(100) < bonusNumber) {
+                if (generateBonus && this.cache.nextInt(100) < bonusChance(t, bonusNumber)) {
                     // Create random Bonus Resource
                     t.addResource(createResource(t));
                 }
@@ -806,6 +920,25 @@ public class TerrainGenerator {
     // Main functionality, create the map.
 
     /**
+     * Make a {@code Map} from a natural world.
+     *
+     * @param game The {@code Game} to generate a map for.
+     * @param natural The {@code NaturalWorld} to build the map from.
+     * @param landMap The matching {@code LandMap}.
+     * @param lb A {@code LogBuilder} to log to.
+     * @return The new {@code Map}.
+     */
+    public Map generateNaturalMap(Game game, NaturalWorld natural, LandMap landMap,
+                           LogBuilder lb) {
+        this.natural = natural;
+        try {
+            return generateMap(game, (Map)null, landMap, lb);
+        } finally {
+            this.natural = null;
+        }
+    }
+
+    /**
      * Make a {@code Map}.
      *
      * @param game The {@code Game} to generate a map for.
@@ -823,16 +956,16 @@ public class TerrainGenerator {
             && mapOptions.getBoolean(MapGeneratorOptions.IMPORT_BONUSES);
         final boolean importRumours = (importMap != null)
             && mapOptions.getBoolean(MapGeneratorOptions.IMPORT_RUMOURS);
-        final boolean importTerrain = (importMap != null)
-            && mapOptions.getBoolean(MapGeneratorOptions.IMPORT_TERRAIN);
+        // A loaded map always brings its terrain.
+        final boolean importTerrain = importMap != null;
 
         Map map = new Map(game, width, height);
         game.changeMap(map);
         
-        int minimumLatitude = mapOptions
-            .getInteger(MapGeneratorOptions.MINIMUM_LATITUDE);
-        int maximumLatitude = mapOptions
-            .getInteger(MapGeneratorOptions.MAXIMUM_LATITUDE);
+        int minimumLatitude = importTerrain ? importMap.getMinimumLatitude()
+            : mapOptions.getInteger(MapGeneratorOptions.MINIMUM_LATITUDE);
+        int maximumLatitude = importTerrain ? importMap.getMaximumLatitude()
+            : mapOptions.getInteger(MapGeneratorOptions.MAXIMUM_LATITUDE);
         // make sure the values are in range
         minimumLatitude = limitToRange(minimumLatitude, -90, 90);
         maximumLatitude = limitToRange(maximumLatitude, -90, 90);
@@ -841,9 +974,11 @@ public class TerrainGenerator {
 
         java.util.Map<String, ServerRegion> regionMap = new HashMap<>();
         if (importTerrain) { // Import the regions
+            boolean importNames = mapOptions.getBoolean(MapGeneratorOptions.IMPORT_REGION_NAMES);
             lb.add("Imported regions: ");
             for (Region r : importMap.getRegions()) {
                 ServerRegion region = new ServerRegion(game, r);
+                if (!importNames) region.setName(null);
                 map.addRegion(region);
                 regionMap.put(r.getId(), region);
                 lb.add(" ", region.toString());
@@ -872,6 +1007,8 @@ public class TerrainGenerator {
                     && (otherTile = importMap.getTile(x, y)) != null
                     && otherTile.isLand() == landMap.isLand(x, y)) {
                     t = map.importTile(otherTile, x, y, layer);
+                    // The rumours layer also includes resources. Honour both choices.
+                    if (importRumours && !importBonuses) t.removeResource();
                     Region r = otherTile.getRegion();
                     if (r == null) {
                         fixRegions.add(t);
@@ -885,6 +1022,9 @@ public class TerrainGenerator {
                             ours.addTile(t);
                         }
                     }
+                } else if (this.natural != null) {
+                    t = new Tile(game, getNaturalTileType(game, x, y,
+                            map.getLatitude(y)), x, y);
                 } else {
                     final int latitude = map.getLatitude(y);
                     TileType tt = (landMap.isLand(x, y))
@@ -907,9 +1047,12 @@ public class TerrainGenerator {
             map.resetHighSeas(
                 mapOptions.getInteger(MapGeneratorOptions.DISTANCE_TO_HIGH_SEA),
                 mapOptions.getInteger(MapGeneratorOptions.MAXIMUM_DISTANCE_TO_EDGE));
-            if (landMap.hasLand()) {
-                newRegions.addAll(createMountains(map, lb));
-                newRegions.addAll(createRivers(map, lb));
+            if (landMap.hasLand() && this.natural != null) {
+                newRegions.addAll(createNaturalMountains(map, lb));
+                newRegions.addAll(createNaturalRivers(map, lb));
+                newRegions.addAll(createLakeRegions(map, lb));
+                newRegions.addAll(createLandRegions(map, lb));
+            } else if (landMap.hasLand()) {
                 newRegions.addAll(createLakeRegions(map, lb));
                 newRegions.addAll(createLandRegions(map, lb));
             }
@@ -934,8 +1077,11 @@ public class TerrainGenerator {
         map.fixupRegions();
         
         if (importMap != null) {
+            boolean importStarts = mapOptions.getBoolean(MapGeneratorOptions.IMPORT_START_POSITIONS);
             for (Area importMapArea : importMap.getGame().getAreas()) {
-                game.addArea(new Area(game, importMapArea));
+                if (importStarts || !importMapArea.getId().startsWith(Area.PREFIX_PLAYER_STARTING_POSITION)) {
+                    game.addArea(new Area(game, importMapArea));
+                }
             }
         }
         game.generateDefaultAreas();
@@ -943,6 +1089,8 @@ public class TerrainGenerator {
         // Add the bonuses only after the map is completed.
         // Otherwise we risk creating resources on fields where they
         // do not belong (like sugar in large rivers or tobacco on hills).
+        // Resources cluster in a few rich regions (2026-12-14).
+        this.richness = (richRegions) ? computeRichness(map) : null;
         map.forEachTile(t -> {
                 perhapsAddBonus(t, !importBonuses);
                 if (!t.isLand()) encodeStyle(t);

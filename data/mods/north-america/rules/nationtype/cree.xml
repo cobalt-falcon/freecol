@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<indian-nation-types>
+  <indian-nation-type id="model.nationType.cree" extends="camp"
+      number-of-settlements="high" aggression="average">
+    <skill id="model.unit.expertFurTrapper" probability="30"/>
+    <skill id="model.unit.expertFisherman" probability="15"/>
+    <skill id="model.unit.seasonedScout" probability="10"/>
+    <skill id="model.unit.expertLumberJack" probability="10"/>
+    <region id="model.region.north"/>
+  </indian-nation-type>
+</indian-nation-types>

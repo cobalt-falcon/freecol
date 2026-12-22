@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- One rules type per file; see data/base/how-to.md, "Rules folders". -->
+<founding-fathers>
+  <founding-father id="model.foundingFather.paulRevere" type="military"
+                   weight1="10" weight2="2" weight3="1">
+    <ability id="model.ability.automaticEquipment"
+             value="true">
+      <scope type="model.role.soldier"/>
+    </ability>
+  </founding-father>
+</founding-fathers>

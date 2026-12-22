@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<indian-nation-types>
+  <indian-nation-type id="model.nationType.haida" extends="village"
+      number-of-settlements="low" aggression="average">
+    <skill id="model.unit.expertFisherman" probability="30"/>
+    <skill id="model.unit.expertLumberJack" probability="20"/>
+    <skill id="model.unit.expertFurTrapper" probability="10"/>
+    <region id="model.region.northWest"/>
+  </indian-nation-type>
+</indian-nation-types>

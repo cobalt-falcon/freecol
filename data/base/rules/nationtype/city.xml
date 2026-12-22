@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- One rules type per file; see data/base/how-to.md, "Rules folders". -->
+<indian-nation-types>
+  <indian-nation-type id="city" abstract="true" extends="default"
+                      number-of-settlements="low">
+    <skill id="model.unit.expertSilverMiner" probability="20"/>
+    <skill id="model.unit.expertFarmer" probability="10"/>
+    <skill id="model.unit.expertFisherman" probability="10"/>
+    <skill id="model.unit.masterWeaver" probability="3"/>
+  </indian-nation-type>
+</indian-nation-types>

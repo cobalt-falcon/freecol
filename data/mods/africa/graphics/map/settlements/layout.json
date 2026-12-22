@@ -1,0 +1,121 @@
+{
+  "shared_layout": "../../../../base/graphics/map/settlements/layout.json",
+  "canvas": [
+    128,
+    96
+  ],
+  "detail_canvas": [
+    512,
+    384
+  ],
+  "building_slots_uv": {
+    "buildings_a": [
+      {
+        "u": -10,
+        "v": -10,
+        "width": 8,
+        "depth": 7,
+        "role": "dwelling"
+      },
+      {
+        "u": 3,
+        "v": 3,
+        "width": 7,
+        "depth": 7,
+        "role": "dwelling"
+      }
+    ],
+    "buildings_b": [
+      {
+        "u": -15,
+        "v": -15,
+        "width": 13,
+        "depth": 9,
+        "role": "communal caney"
+      },
+      {
+        "u": 7,
+        "v": -13,
+        "width": 9,
+        "depth": 8,
+        "role": "dwelling"
+      },
+      {
+        "u": -9,
+        "v": 2,
+        "width": 7,
+        "depth": 5,
+        "role": "dwelling"
+      },
+      {
+        "u": 4,
+        "v": 3,
+        "width": 9,
+        "depth": 8,
+        "role": "dwelling"
+      }
+    ],
+    "buildings_c": [
+      {
+        "u": -17,
+        "v": -17,
+        "width": 13,
+        "depth": 8,
+        "role": "communal caney"
+      },
+      {
+        "u": -12,
+        "v": -5,
+        "width": 7,
+        "depth": 6,
+        "role": "dwelling"
+      },
+      {
+        "u": 0,
+        "v": -5,
+        "width": 7,
+        "depth": 6,
+        "role": "dwelling"
+      },
+      {
+        "u": 11,
+        "v": -5,
+        "width": 7,
+        "depth": 6,
+        "role": "dwelling"
+      },
+      {
+        "u": -4,
+        "v": 7,
+        "width": 7,
+        "depth": 6,
+        "role": "dwelling"
+      },
+      {
+        "u": 10,
+        "v": 7,
+        "width": 7,
+        "depth": 6,
+        "role": "dwelling"
+      },
+      {
+        "u": 3,
+        "v": 13,
+        "width": 7,
+        "depth": 5,
+        "role": "dwelling"
+      }
+    ]
+  },
+  "registration": "Adapted Arawak native floor plan. Occupancy uses natural building aspect ratios and depth order. All European mission silhouettes and the standard mast were checked.",
+  "shared_layers": [
+    "generic_native/ground_a",
+    "generic_native/ground_b",
+    "generic_native/ground_c",
+    "generic_native/fort_a_back",
+    "generic_native/fort_a_front",
+    "generic_european/flagpole",
+    "missionary culture/mission"
+  ],
+  "runtime_flag": "Owner heraldry and standard cloth placement from the shared layout"
+}

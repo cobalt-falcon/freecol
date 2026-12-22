@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<unit-change-types>
+  <unit-change-type id="model.unitChange.experience" preserve="true">
+    <unit-type-change id="model.unitChange.experience.expertStonecutter"
+                      from="model.unit.freeColonist"
+                      to="model.unit.expertStonecutter" probability="4"/>
+  </unit-change-type>
+</unit-change-types>

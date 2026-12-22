@@ -66,6 +66,8 @@ import net.sf.freecol.common.i18n.Messages;
 import net.sf.freecol.common.i18n.NameCache;
 import net.sf.freecol.common.io.FreeColXMLReader;
 import net.sf.freecol.common.io.FreeColXMLWriter;
+import net.sf.freecol.common.model.heraldry.HeraldryAttribution;
+import net.sf.freecol.common.model.heraldry.NationalIdentity;
 import net.sf.freecol.common.model.Constants.IntegrityType;
 import net.sf.freecol.common.networking.ChangeSet;
 import net.sf.freecol.common.networking.Connection;
@@ -97,7 +99,7 @@ public class Player extends FreeColGameObject implements Nameable {
 
     /** Types of players. */
     public static enum PlayerType {
-        NATIVE, COLONIAL, REBEL, INDEPENDENT, ROYAL, UNDEAD, RETIRED
+        NATIVE, COLONIAL, REBEL, INDEPENDENT, ROYAL, RETIRED
     }
 
     /** Colony value categories. */
@@ -187,14 +189,40 @@ public class Player extends FreeColGameObject implements Nameable {
     /** The name of this player as an independent nation. */
     protected String independentNationName;
 
+    /** Session identity, distinct from the New World discovery name and original Nation. */
+    private String identityCountryName;
+    private Color identityColor;
+    private HeraldryAttribution identityFlag, identityArms;
+    public static final String NATIONAL_IDENTITY_CHANGE = "nationalIdentity";
+
     /** The type of player. */
     protected PlayerType playerType;
 
     /** The player nation type. */
     protected NationType nationType;
 
-    /** The nation identifier of this player, e.g. "model.nation.dutch". */
+    /** Legacy rules/resource profile, not a political state identifier. */
     protected String nationId;
+
+    /** Cultural origin. Several independent Player states may share this Nation. */
+    protected String cultureId;
+
+    /** Political parent, independent of cultural nation and presentation. */
+    private String motherCountryId;
+    /** Undeployed national forces. Never represented by active map units as well. */
+    private Force militaryReserve;
+    private boolean expeditionMobilized;
+    /** Mother country: expeditionary waves still waiting in Europe. */
+    private int expeditionWaves;
+    /** Mother country: who owned each colony when a rebellion began or the crown took it. */
+    private final java.util.Map<String, String> colonyOrigins = new java.util.LinkedHashMap<>();
+    /** Rebel: units that arrived as the foreign intervention force. */
+    private final java.util.Set<String> interventionUnits = new java.util.LinkedHashSet<>();
+    /** Last turn (number) of reduced liberty after a crushed rebellion, or -1. */
+    private int libertyPenaltyUntil = -1;
+    /** Colonial presentation before declaring independence, restored if the rebellion fails. */
+    private boolean colonialRecorded;
+    private String colonialCountryName, colonialNationName, colonialColor, colonialFlag, colonialArms;
 
     /** The name this player uses for the New World. */
     protected String newLandName = null;
@@ -311,6 +339,26 @@ public class Player extends FreeColGameObject implements Nameable {
 
     /** The settlements this player owns. */
     protected final List<Settlement> settlements = new ArrayList<>();
+
+    /**
+     * The event screens this player has seen (2026-12-14): each is shown
+     * once per game, after the woodcuts of the original Colonization.
+     */
+    protected final java.util.Set<String> shownEvents = new java.util.TreeSet<>();
+
+    /**
+     * The players this one has a trade agreement with (2026-12-21), by
+     * identifier: the right to trade in each other's colonies.  Kept on
+     * both sides; ended by war or by either of them.
+     */
+    protected final java.util.Set<String> tradeAgreements = new java.util.TreeSet<>();
+
+    /**
+     * The forts this player owns.  Kept apart from the settlements: a
+     * fort has no people, production or trade, so the colony lists,
+     * reports, scores and the AI's settlement planning leave it out.
+     */
+    protected final List<Fort> forts = new ArrayList<>();
 
     /** The tiles the player can see. */
     private boolean[][] canSeeTiles = null;
@@ -483,7 +531,33 @@ public class Player extends FreeColGameObject implements Nameable {
      * @return A name key, or null if Europe is null.
      */
     public String getEuropeNameKey() {
-        return (europe == null) ? null : this.nationId + ".europe";
+        // A colony trades through its sovereign's harbour.
+        return (europe == null) ? null
+            : (hasWorldMarket() ? "worldMarket.name" : getSovereignCultureId() + ".europe");
+    }
+
+    /** Independence changes the trading destination, not the existing transport model. */
+    public boolean hasWorldMarket() { return getPlayerType() == PlayerType.INDEPENDENT; }
+
+    /**
+     * The culture whose crown this state answers to: that of its
+     * explicit mother country (kept after independence as its origin),
+     * otherwise its own.
+     *
+     * @return A nation identifier.
+     */
+    public String getSovereignCultureId() {
+        Player mother = isMetropole() ? null : getMotherCountry();
+        return (mother != null) ? mother.getCultureId() : getCultureId();
+    }
+
+    /**
+     * Name key of the ruler this state answers (or answered) to.
+     *
+     * @return The sovereign's ruler name key.
+     */
+    public String getSovereignRulerNameKey() {
+        return Messages.rulerKey(getSovereignCultureId());
     }
 
     /**
@@ -501,7 +575,13 @@ public class Player extends FreeColGameObject implements Nameable {
      * @return A template for this nation name.
      */
     public StringTemplate getNationLabel() {
-        return (playerType == PlayerType.REBEL
+        if (isMetropole()) return StringTemplate.template("countryName")
+            .addStringTemplate("%nation%", StringTemplate.key(
+                Messages.nameKey(nationId.endsWith("REF")
+                    ? nationId.substring(0, nationId.length() - 3) : nationId)));
+        if (identityCountryName != null && independentNationName != null)
+            return StringTemplate.name(independentNationName);
+        return independentNationName != null && (playerType == PlayerType.REBEL
                 || playerType == PlayerType.INDEPENDENT)
             ? StringTemplate.name(independentNationName)
             : StringTemplate.key(Messages.nameKey(nationId));
@@ -513,7 +593,9 @@ public class Player extends FreeColGameObject implements Nameable {
      * @return A template for this country.
      */
     public StringTemplate getCountryLabel() {
-        return (playerType == PlayerType.REBEL
+        if (identityCountryName != null) return StringTemplate.name(identityCountryName);
+        if (isMetropole()) return getNationLabel();
+        return !isIndependentAtStart() && newLandName != null && (playerType == PlayerType.REBEL
                 || playerType == PlayerType.INDEPENDENT)
             ? StringTemplate.name(newLandName)
             : StringTemplate.template("countryName")
@@ -555,7 +637,7 @@ public class Player extends FreeColGameObject implements Nameable {
      * @return The ruler name key.
      */
     public final String getRulerNameKey() {
-        return Messages.rulerKey(this.nationId);
+        return getNation().getRulerNameKey();
     }
 
     /**
@@ -708,6 +790,63 @@ public class Player extends FreeColGameObject implements Nameable {
         return playerType;
     }
 
+    public boolean isIndependentAtStart() {
+        return getNation() != null && getNation().isIndependentAtStart();
+    }
+
+    public boolean survivesWithoutMapUnits() {
+        return getNation() != null && getNation().survivesWithoutMapUnits();
+    }
+
+    /**
+     * Is this an outlaw nation, at war with all Europeans for good?
+     *
+     * @return True if the nation is always at war.
+     */
+    public boolean isAlwaysAtWar() {
+        return getNation() != null && getNation().isAlwaysAtWar();
+    }
+
+    /**
+     * Does this nation trade with all comers, whatever the stance?
+     *
+     * @return True if the nation is always allowed to trade.
+     */
+    public boolean isAlwaysAllowedToTrade() {
+        return getNation() != null && getNation().isAlwaysAllowedToTrade();
+    }
+
+    /**
+     * Are two players in a war without end, because one of them is
+     * always at war?  Such a war is a fact of life: it does not decide
+     * the policy of the other nations.
+     *
+     * @param a A {@code Player}.
+     * @param b Another {@code Player}.
+     * @return True if so.
+     */
+    public static boolean isStandingWar(Player a, Player b) {
+        return a != null && b != null
+            && (a.isAlwaysAtWar() || b.isAlwaysAtWar())
+            && a.isEuropean() && b.isEuropean()
+            && a.getStance(b) == Stance.WAR;
+    }
+
+    /**
+     * Do two players trade whatever their stance?  A nation that is
+     * always allowed to trade, such as the pirates who are at war with
+     * all Europeans, deals with all comers, in its harbours and in theirs,
+     * without a trade agreement.
+     *
+     * @param a A {@code Player}.
+     * @param b Another {@code Player}.
+     * @return True if war does not stop trade between them.
+     */
+    public static boolean tradesDespiteWar(Player a, Player b) {
+        return a != null && b != null && a != b
+            && (a.isAlwaysAllowedToTrade() || b.isAlwaysAllowedToTrade());
+    }
+
     /**
      * Sets the player type.
      *
@@ -723,7 +862,7 @@ public class Player extends FreeColGameObject implements Nameable {
      *
      * Handle special abilities that are added following declaration
      * of independence.  Do not bother removing them ATM, only cases are
-     * when going undead and retiring where they are moot.
+     * when retiring, where they are moot.
      *
      * @param type The new player type.
      */
@@ -784,15 +923,6 @@ public class Player extends FreeColGameObject implements Nameable {
     }
 
     /**
-     * Is this an undead player?
-     *
-     * @return True if this player is undead.
-     */
-    public boolean isUndead() {
-        return playerType == PlayerType.UNDEAD;
-    }
-
-    /**
      * Is this a REF player?
      *
      * @return True if this is a REF player.
@@ -800,6 +930,266 @@ public class Player extends FreeColGameObject implements Nameable {
     public boolean isREF() {
         return playerType == PlayerType.ROYAL;
     }
+
+    /** Permanent European homeland; ROYAL remains the compatible save/rules identifier. */
+    public boolean isMetropole() { return isREF(); }
+
+    public Player getMotherCountry() {
+        if (motherCountryId != null) {
+            Player parent = getGame().getFreeColGameObject(motherCountryId, Player.class);
+            if (parent != null) return parent;
+        }
+        Nation ref = getNation() == null ? null : getNation().getREFNation();
+        // Old saves had no explicit parent. Only a royal state qualifies;
+        // never mistake a fellow colony of the same culture for its sovereign.
+        if (ref == null) return null;
+        List<Player> mothers = getGame().getPlayerList(p -> p != this
+            && p.isMetropole() && ref.getId().equals(p.getNationId()));
+        // Several homelands of one culture are not created by the game;
+        // in that case use the first, as the legacy nation lookup does.
+        return mothers.isEmpty() ? null : mothers.get(0);
+    }
+
+    public void setMotherCountry(Player parent) {
+        if (parent != null) {
+            if (parent.getGame() != getGame() || !parent.isEuropean())
+                throw new IllegalArgumentException("Invalid mother country");
+            java.util.Set<Player> seen = new java.util.HashSet<>();
+            seen.add(this);
+            for (Player p = parent; p != null; p = p.getMotherCountry()) {
+                if (!seen.add(p)) throw new IllegalArgumentException("Cyclic mother country relationship");
+            }
+        }
+        motherCountryId = parent == null ? null : parent.getId();
+    }
+
+    public List<Player> getColonialSubjects() {
+        return transform(getGame().getLiveEuropeanPlayers(this),
+            p -> p.isColonial() && p.getMotherCountry() == this);
+    }
+
+    public boolean hasMilitaryReserve() { return militaryReserve != null; }
+
+    public Force getMilitaryReserve() {
+        if (militaryReserve == null) militaryReserve = new Force(getSpecification(),
+            getSpecification().getUnitList(GameOptions.REF_FORCE), null);
+        return militaryReserve;
+    }
+
+    public void setMilitaryReserve(Force force) {
+        militaryReserve = force == null ? null
+            : new Force(getSpecification(), force.getUnitList(), null);
+    }
+
+    /** Remember the owner of a colony at the start of a rebellion; the first record wins. */
+    public void recordColonyOrigin(Colony colony, Player owner) {
+        if (colony != null && owner != null && owner != this)
+            colonyOrigins.putIfAbsent(colony.getId(), owner.getId());
+    }
+    public String getColonyOrigin(Colony colony) {
+        return colony == null ? null : colonyOrigins.get(colony.getId());
+    }
+    public java.util.Map<String, String> getColonyOrigins() {
+        return java.util.Collections.unmodifiableMap(colonyOrigins);
+    }
+    public void clearColonyOrigins() { colonyOrigins.clear(); }
+
+    public void addInterventionUnit(Unit unit) { if (unit != null) interventionUnits.add(unit.getId()); }
+    public java.util.Set<String> getInterventionUnits() {
+        return java.util.Collections.unmodifiableSet(interventionUnits);
+    }
+    public void clearInterventionUnits() { interventionUnits.clear(); }
+
+    public int getLibertyPenaltyUntil() { return libertyPenaltyUntil; }
+    public void setLibertyPenaltyUntil(int turn) { libertyPenaltyUntil = turn; }
+    /** Is liberty production reduced after a crushed rebellion in the given turn? */
+    public boolean hasLibertyPenalty(Turn turn) {
+        return turn != null && turn.getNumber() <= libertyPenaltyUntil;
+    }
+
+    /** Snapshot the colonial name, colour and heraldry before declaring independence. */
+    public void recordColonialIdentity() {
+        colonialRecorded = true;
+        colonialCountryName = identityCountryName;
+        colonialNationName = independentNationName;
+        colonialColor = identityColor == null ? null
+            : String.format("#%06x", identityColor.getRGB() & 0xffffff);
+        colonialFlag = identityFlag == null ? null : identityFlag.canonicalKey();
+        colonialArms = identityArms == null ? null : identityArms.canonicalKey();
+    }
+    public boolean hasColonialIdentity() { return colonialRecorded; }
+    /** Restore the snapshot taken by recordColonialIdentity, then forget it. */
+    public void restoreColonialIdentity() {
+        if (!colonialRecorded) return;
+        String before = identityKey();
+        identityCountryName = colonialCountryName;
+        independentNationName = colonialNationName;
+        identityColor = colonialColor == null ? null : Color.decode(colonialColor);
+        identityFlag = colonialFlag == null ? null : HeraldryAttribution.parse(colonialFlag);
+        identityArms = colonialArms == null ? null : HeraldryAttribution.parse(colonialArms);
+        colonialRecorded = false;
+        colonialCountryName = colonialNationName = colonialColor = colonialFlag = colonialArms = null;
+        firePropertyChange(NATIONAL_IDENTITY_CHANGE, before, identityKey());
+    }
+
+    public int getExpeditionWaves() { return expeditionWaves; }
+    public void setExpeditionWaves(int waves) { expeditionWaves = Math.max(0, waves); }
+
+    /**
+     * May this player trade goods with the colonies of another by
+     * wagon train or ship?  With Jan de Witt with anyone; without him
+     * with sister colonies and allies.
+     *
+     * @param other The other {@code Player}.
+     * @return True if trade is allowed.
+     */
+    public boolean canTradeWithColoniesOf(Player other) {
+        return other != null && (other == this
+            || hasAbility(Ability.TRADE_WITH_FOREIGN_COLONIES)
+            || areSiblingStates(this, other)
+            || tradesDespiteWar(this, other)
+            || getStance(other) == Stance.ALLIANCE
+            || hasTradeAgreement(other));
+    }
+
+    /**
+     * Does this player have a trade agreement with another?
+     *
+     * @param other The other {@code Player}.
+     * @return True if there is an agreement.
+     */
+    public boolean hasTradeAgreement(Player other) {
+        if (other == null) return false;
+        synchronized (this.tradeAgreements) {
+            return this.tradeAgreements.contains(other.getId());
+        }
+    }
+
+    /**
+     * Make or end a trade agreement, on this side only.
+     *
+     * @param other The other {@code Player}.
+     * @param agreed True to make it, false to end it.
+     * @return True if something changed.
+     */
+    public boolean setTradeAgreement(Player other, boolean agreed) {
+        synchronized (this.tradeAgreements) {
+            return (agreed) ? this.tradeAgreements.add(other.getId())
+                : this.tradeAgreements.remove(other.getId());
+        }
+    }
+
+    /**
+     * Get the living players this one has a trade agreement with.
+     *
+     * @return A list of {@code Player}s.
+     */
+    public List<Player> getTradeAgreementPartners() {
+        final List<Player> ret = new ArrayList<>();
+        synchronized (this.tradeAgreements) {
+            for (String id : this.tradeAgreements) {
+                Player p = getGame().getFreeColGameObject(id, Player.class);
+                if (p != null && !p.isDead()) ret.add(p);
+            }
+        }
+        return ret;
+    }
+
+    /**
+     * Get the trade agreements as text, for partial updates.
+     *
+     * @return The identifiers of the partners, separated by commas.
+     */
+    public String getTradeAgreements() {
+        synchronized (this.tradeAgreements) {
+            return String.join(",", this.tradeAgreements);
+        }
+    }
+
+    /**
+     * Set the trade agreements from text, for partial updates.
+     *
+     * @param ids The identifiers of the partners, separated by commas.
+     */
+    public void setTradeAgreements(String ids) {
+        synchronized (this.tradeAgreements) {
+            this.tradeAgreements.clear();
+            if (ids != null && !ids.isEmpty()) {
+                this.tradeAgreements.addAll(java.util.Arrays.asList(ids.split(",")));
+            }
+        }
+    }
+
+    /**
+     * Has another player ever broken an alliance with this player?
+     *
+     * @param other The other {@code Player}.
+     * @return True if the other player betrayed this one.
+     */
+    public boolean hasBeenBetrayedBy(Player other) {
+        if (other == null) return false;
+        final String id = other.getId();
+        return any(getHistory(), h -> h.getEventType()
+            == HistoryEvent.HistoryEventType.ALLIANCE_BROKEN
+            && id.equals(h.getPlayerId()));
+    }
+
+    /**
+     * Is there a player both this player and another are at war with?
+     *
+     * @param other The other {@code Player}.
+     * @return The first common enemy found, or null.
+     */
+    public Player getCommonEnemy(Player other) {
+        if (other == null || other == this) return null;
+        return find(getGame().getLivePlayers(this),
+            p -> p != other && atWarWith(p) && other.atWarWith(p));
+    }
+
+    /**
+     * Are two players colonial states of the same culture under the same
+     * mother country?  The user may play any of these as one realm.
+     */
+    public static boolean areSiblingStates(Player a, Player b) {
+        return a != null && b != null && a != b && a.isColonial() && b.isColonial()
+            && a.getMotherCountry() != null && a.getMotherCountry() == b.getMotherCountry()
+            && a.hasSameCulture(b);
+    }
+
+    /**
+     * The stance two players are bound to by their common sovereign, or
+     * null when they are free to choose.  Sister states under one crown
+     * are always allied and conduct no diplomacy with each other; while
+     * the crown fights a rebellion, its loyal colonies fight the rebels.
+     * An outlaw nation is at war with all Europeans, except a homeland
+     * and its expeditionary force, which fight their own rebels; with
+     * the natives it is free to choose.
+     *
+     * @param a A {@code Player}.
+     * @param b Another {@code Player}.
+     * @return The bound {@code Stance}, or null.
+     */
+    public static Stance boundStance(Player a, Player b) {
+        if (a == null || b == null || a == b) return null;
+        if (areSiblingStates(a, b)) return Stance.ALLIANCE;
+        if (loyalAgainst(a, b) || loyalAgainst(b, a)) return Stance.WAR;
+        if ((a.isAlwaysAtWar() || b.isAlwaysAtWar())
+            && a.isEuropean() && b.isEuropean()
+            && !a.isREF() && !b.isREF()
+            && !a.isUnknownEnemy() && !b.isUnknownEnemy()) return Stance.WAR;
+        return null;
+    }
+
+    /** Is a loyal colony bound to fight a rebel of its own crown? */
+    private static boolean loyalAgainst(Player loyal, Player rebel) {
+        final Player mother = loyal.getMotherCountry();
+        return loyal.isColonial() && rebel.isRebel() && mother != null
+            && mother == rebel.getMotherCountry()
+            && mother.getStance(rebel) == Stance.WAR;
+    }
+
+    public boolean isExpeditionMobilized() { return expeditionMobilized; }
+    public void setExpeditionMobilized(boolean value) { expeditionMobilized = value; }
 
     /**
      * Is this player currently on good terms with a given player, and thus
@@ -810,7 +1200,8 @@ public class Player extends FreeColGameObject implements Nameable {
      */
     public boolean isPotentialEnemy(Player player) {
         if (!hasAbility(Ability.IGNORE_EUROPEAN_WARS)
-            && player.getREFPlayer() != this) {
+            && player.getREFPlayer() != this
+            && boundStance(this, player) == null) {
             switch (getStance(player)) {
             case PEACE: case CEASE_FIRE: return true;
             default: break;
@@ -827,7 +1218,8 @@ public class Player extends FreeColGameObject implements Nameable {
      * @return True if this player is a potential friend.
      */
     public boolean isPotentialFriend(Player player) {
-        if (player.getREFPlayer() != this) {
+        if (player.getREFPlayer() != this
+            && boundStance(this, player) == null) {
             switch (getStance(player)) {
             case WAR: case CEASE_FIRE: return true;
             default: break;
@@ -890,6 +1282,24 @@ public class Player extends FreeColGameObject implements Nameable {
      *
      * @return The nation identifier.
      */
+    /**
+     * Cultural template, independent of political identity and mother country.
+     * The old nationId remains the compatible rules profile (including REF).
+     */
+    public Nation getCulture() {
+        Nation culture = cultureId == null ? null : getSpecification().getNation(cultureId);
+        return culture == null ? getNation().getCulture() : culture;
+    }
+
+    public String getCultureId() { return getCulture().getId(); }
+
+    public String getCultureResourceKey() { return lastPart(getCultureId(), "."); }
+
+    public boolean hasSameCulture(Player other) {
+        return other != null && getCultureId().equals(other.getCultureId());
+    }
+
+    /** Legacy rules profile; use getId() when referring to a political state. */
     public String getNationId() {
         return this.nationId;
     }
@@ -910,10 +1320,24 @@ public class Player extends FreeColGameObject implements Nameable {
      */
     public void setNation(Nation newNation) {
         Nation oldNation = getNation();
+        if (oldNation != newNation) {
+            if (oldNation != null) removeFeatures(oldNation);
+            addFeatures(newNation);
+        }
+        if (oldNation != null && oldNation != newNation) {
+            // A customized identity belonged to the old nation.
+            String before = identityKey();
+            identityCountryName = independentNationName = null;
+            identityColor = null;
+            identityFlag = identityArms = null;
+            firePropertyChange(NATIONAL_IDENTITY_CHANGE, before, identityKey());
+        }
         this.nationId = newNation.getId();
+        this.cultureId = newNation.getCulture().getId();
         java.util.Map<Nation, NationOptions.NationState> nations
             = getGame().getNationOptions().getNations();
-        nations.put(oldNation, NationOptions.NationState.AVAILABLE);
+        if (oldNation != null && getGame().getPlayersByNationId(oldNation.getId()).isEmpty())
+            nations.put(oldNation, NationOptions.NationState.AVAILABLE);
         nations.put(newNation, NationOptions.NationState.NOT_AVAILABLE);
     }
 
@@ -1040,7 +1464,7 @@ public class Player extends FreeColGameObject implements Nameable {
     public List<Player> getRebels() {
         return transform(getGame().getLiveEuropeanPlayers(this),
                          p -> (p.getREFPlayer() == this
-                             && (p.isRebel() || p.isUndead())));
+                             && p.isRebel()));
     }
 
     /**
@@ -1051,8 +1475,7 @@ public class Player extends FreeColGameObject implements Nameable {
      *         royal expeditionary force.
      */
     public Player getREFPlayer() {
-        Nation ref = getNation().getREFNation();
-        return (ref == null) ? null : getGame().getPlayerByNation(ref);
+        return getMotherCountry();
     }
 
     /**
@@ -1061,8 +1484,74 @@ public class Player extends FreeColGameObject implements Nameable {
      * @return The {@code Color}.
      */
     public Color getNationColor() {
+        if (identityColor != null) return identityColor;
         final Nation nation = getNation();
         return (nation == null) ? null : nation.getColor();
+    }
+
+    public String getHeraldryDefaultId() {
+        String id = nationId == null ? "default" : getNationResourceKey();
+        return (getPlayerType() == PlayerType.REBEL || getPlayerType() == PlayerType.INDEPENDENT)
+            && !id.endsWith("REF") ? id + "Indep" : id;
+    }
+
+    public HeraldryAttribution getHeraldryAttribution(boolean shield) {
+        HeraldryAttribution chosen = shield ? identityArms : identityFlag;
+        return chosen != null ? chosen : getSpecification().getHeraldryLibrary().attribution(getHeraldryDefaultId(), shield);
+    }
+
+    /** A resource mod may remove a saved definition; retain valid choices and default the rest. */
+    public void validateSavedHeraldry() {
+        var catalog = getSpecification().getHeraldryLibrary();
+        for (boolean shield : new boolean[]{false,true}) {
+            HeraldryAttribution choice = shield ? identityArms : identityFlag;
+            if (choice == null) continue;
+            try { catalog.validate(choice); }
+            catch (IllegalArgumentException ex) {
+                logger.warning("Unknown saved heraldry for " + getId() + ": " + ex.getMessage() + "; using national default");
+                if (shield) identityArms = null; else identityFlag = null;
+            }
+        }
+    }
+
+    public NationalIdentity getNationalIdentity() {
+        return new NationalIdentity(Messages.message(getCountryLabel()), Messages.message(getNationLabel()),
+            getNationColor(), getHeraldryAttribution(false), getHeraldryAttribution(true));
+    }
+
+    /**
+     * Copy the saved identity overrides without resolving localized defaults.
+     * Map import can run before the map's mod messages are active.
+     *
+     * @param source The player from the source map.
+     */
+    public void copyNationalIdentityFrom(Player source) {
+        String before = identityKey();
+        identityCountryName = source.identityCountryName;
+        independentNationName = source.independentNationName;
+        identityColor = source.identityColor;
+        identityFlag = source.identityFlag;
+        identityArms = source.identityArms;
+        validateSavedHeraldry();
+        firePropertyChange(NATIONAL_IDENTITY_CHANGE, before, identityKey());
+    }
+
+    /** Apply an already validated proposal together; never changes political/gameplay state. */
+    public void setNationalIdentity(NationalIdentity identity) {
+        String before = identityKey();
+        identityCountryName = identity.countryName;
+        independentNationName = identity.nationName;
+        identityColor = identity.color;
+        var catalog = getSpecification().getHeraldryLibrary();
+        identityFlag = identity.flag.equals(catalog.attribution(getHeraldryDefaultId(), false)) ? null : identity.flag;
+        identityArms = identity.arms.equals(catalog.attribution(getHeraldryDefaultId(), true)) ? null : identity.arms;
+        firePropertyChange(NATIONAL_IDENTITY_CHANGE, before, identityKey());
+    }
+
+    /** Content stamp is independent of localization and image/resource caches. */
+    public String identityKey() {
+        return String.valueOf(identityCountryName) + '\n' + independentNationName + '\n' + identityColor
+            + '\n' + identityFlag + '\n' + identityArms + '\n' + playerType;
     }
 
     /**
@@ -1590,7 +2079,9 @@ public class Player extends FreeColGameObject implements Nameable {
     public int calculateStrength(boolean naval) {
         final CombatModel cm = getGame().getCombatModel();
         return (int)sumDouble(getUnits(), u -> u.isNaval() == naval,
-                              u -> cm.getOffencePower(u, null));
+                              u -> cm.getOffencePower(u, null))
+            + (isMetropole() && militaryReserve != null
+                ? (int)militaryReserve.calculateStrength(naval) : 0);
     }
 
     /**
@@ -1626,13 +2117,14 @@ public class Player extends FreeColGameObject implements Nameable {
     public List<AbstractUnit> getMilitaryUnits() {
         final Specification spec = getSpecification();
         final UnitType defaultType = spec.getDefaultUnitType(this);
-        List<Unit> milUnits = transform(getUnits(), Unit::isOffensiveUnit);
+        List<Unit> milUnits = transform(getUnits(), u -> u.isNaval()
+            || u.isOffensiveUnit() || u.hasAbility(Ability.EXPERT_SOLDIER));
         java.util.Map<UnitType, HashMap<String, Integer>> unitHash
             = new HashMap<>(milUnits.size());
         List<AbstractUnit> units = new ArrayList<>(milUnits.size());
         for (Unit unit : milUnits) {
             UnitType unitType = defaultType;
-            if (unit.getType().getOffence() > 0
+            if (unit.isNaval() || unit.getType().getOffence() > 0
                 || unit.hasAbility(Ability.EXPERT_SOLDIER)) {
                 unitType = unit.getType();
             }
@@ -2320,6 +2812,30 @@ public class Player extends FreeColGameObject implements Nameable {
     }
 
     /**
+     * Has this player seen an event screen?
+     *
+     * @param event The event name (e.g. "firstSettlement").
+     * @return True if seen.
+     */
+    public boolean hasShownEvent(String event) {
+        synchronized (this.shownEvents) {
+            return this.shownEvents.contains(event);
+        }
+    }
+
+    /**
+     * Mark an event screen as seen.
+     *
+     * @param event The event name.
+     * @return True if it was not seen before.
+     */
+    public boolean addShownEvent(String event) {
+        synchronized (this.shownEvents) {
+            return this.shownEvents.add(event);
+        }
+    }
+
+    /**
      * Add an ownable to a caching container.  Not all ownables are
      * cached.
      *
@@ -2430,6 +2946,11 @@ public class Player extends FreeColGameObject implements Nameable {
      *     {@code Settlement}.
      */
     public boolean hasSettlement(Settlement settlement) {
+        if (settlement instanceof Fort) {
+            synchronized (this.forts) {
+                return this.forts.contains(settlement);
+            }
+        }
         synchronized (this.settlements) {
             return this.settlements.contains(settlement);
         }
@@ -2450,6 +2971,12 @@ public class Player extends FreeColGameObject implements Nameable {
             throw new IllegalStateException("Does not own: " + settlement);
         }
         if (hasSettlement(settlement)) return false;
+        if (settlement instanceof Fort) {
+            synchronized (this.forts) {
+                this.forts.add((Fort)settlement);
+            }
+            return true;
+        }
         synchronized (this.settlements) {
             if (this.colonyComparator == null) {
                 this.settlements.add(settlement);
@@ -2474,8 +3001,24 @@ public class Player extends FreeColGameObject implements Nameable {
      * @return True if the settlements container changed.
      */
     public boolean removeSettlement(Settlement settlement) {
+        if (settlement instanceof Fort) {
+            synchronized (this.forts) {
+                return this.forts.remove(settlement);
+            }
+        }
         synchronized (this.settlements) {
             return this.settlements.remove(settlement);
+        }
+    }
+
+    /**
+     * Get the forts this player owns.
+     *
+     * @return A list of {@code Fort}s.
+     */
+    public List<Fort> getFortList() {
+        synchronized (this.forts) {
+            return new ArrayList<>(this.forts);
         }
     }
 
@@ -2519,6 +3062,16 @@ public class Player extends FreeColGameObject implements Nameable {
      */
     public Stream<Colony> getColonies() {
         return getColonyList().stream();
+    }
+
+    /**
+     * The oldest colony still owned by this player is its map-label capital.
+     * The ID resolves ties between colonies founded on the same turn.
+     */
+    public Colony getCapitalColony() {
+        return getColonies().min(Comparator
+            .comparingInt((Colony c) -> c.getEstablished().getNumber())
+            .thenComparingInt(Colony::getIdNumber)).orElse(null);
     }
 
     /**
@@ -2728,7 +3281,8 @@ public class Player extends FreeColGameObject implements Nameable {
             : (tile.getX() < tile.getMap().getWidth() / 2) ? "east"
             : "west";
         addModelMessage(new ModelMessage(ModelMessage.MessageType.TUTORIAL,
-                                         "model.player.startGame", this)
+                                         isIndependentAtStart() ? "model.player.startGame.independent"
+                                             : "model.player.startGame", this)
             .addTagged("%direction%", sailTag));
     }
 
@@ -2948,6 +3502,7 @@ public class Player extends FreeColGameObject implements Nameable {
                 ? getGame().getAllColoniesList(null)
                 : getSettlementList();
             for (Settlement s : settlements) tiles.addAll(s.getVisibleTileSet());
+            for (Fort f : getFortList()) tiles.addAll(f.getVisibleTileSet());
             for (Unit u : transform(getUnitSet(), Unit::isOnTile)) {
                 tiles.addAll(u.getVisibleTileSet());
             }
@@ -3187,7 +3742,8 @@ public class Player extends FreeColGameObject implements Nameable {
      * @return True if this player is at war with any other.
      */
     public boolean isAtWar() {
-        return any(getGame().getLivePlayers(), p -> atWarWith(p));
+        return any(getGame().getLivePlayers(), p -> atWarWith(p)
+            && (isAlwaysAtWar() || !isStandingWar(this, p)));
     }
 
     /**
@@ -3350,7 +3906,9 @@ public class Player extends FreeColGameObject implements Nameable {
         SETTLEMENT,      // Settlement present
         WORKED,          // One of our settlements is working this tile
         EUROPEANS,       // Owned by Europeans and not for sale
-        NATIVES;         // Owned by natives and they want payment for it
+        NATIVES,         // Owned by natives and they want payment for it
+        ALLY,            // Loose land of an ally or sister state: never
+        PEACE;           // Loose land of a player at peace: only by war
 
         /**
          * Get a message key describing this reason.
@@ -3394,8 +3952,11 @@ public class Player extends FreeColGameObject implements Nameable {
      * @return The reason why/not the tile can be owned by this player.
      */
     private NoClaimReason canOwnTileReason(Tile tile) {
+        // Native troops retain their location and owner when Europeans buy
+        // or take the land underneath them, during peace as well as war.
         return (any(tile.getUnits(),
-                    u -> u.getOwner() != this && u.isOffensiveUnit()))
+                    u -> u.getOwner() != this && u.isOffensiveUnit()
+                        && !(isEuropean() && u.getOwner().isIndian())))
             ? NoClaimReason.OCCUPIED // The tile is held against us
             : (isEuropean())
             ? ((tile.hasLostCityRumour())
@@ -3438,9 +3999,31 @@ public class Player extends FreeColGameObject implements Nameable {
             : (tile.getOwner() == this) ? ((tile.isInUse())
                                            ? NoClaimReason.WORKED
                                            : NoClaimReason.NONE)
+            : ((reason = looseLandReason(tile)) != NoClaimReason.NONE) ? reason
             : ((price = getLandPrice(tile)) < 0) ? NoClaimReason.EUROPEANS
             : (price > 0) ? NoClaimReason.NATIVES
             : NoClaimReason.NONE;
+    }
+
+    /**
+     * May this player take land another European holds without a
+     * settlement (loose land: a pioneer's claim, land of a settlement
+     * that is gone)?  Freely at war; never from an ally or sister
+     * state; from a player at peace (or cease fire, or not yet met)
+     * only by an explicit act that means war (2026-12-13).
+     *
+     * @param tile The {@code Tile} to consider.
+     * @return NONE if it is not such land or may be taken, ALLY if it
+     *     can never be taken, PEACE if taking it means war.
+     */
+    public NoClaimReason looseLandReason(Tile tile) {
+        final Player other = tile.getOwner();
+        if (other == null || other == this || !other.isEuropean()
+            || !isEuropean() || tile.getOwningSettlement() != null
+            || atWarWith(other)) return NoClaimReason.NONE;
+        return (getStance(other) == Stance.ALLIANCE
+            || areSiblingStates(this, other)) ? NoClaimReason.ALLY
+            : NoClaimReason.PEACE;
     }
 
     /**
@@ -3599,8 +4182,7 @@ public class Player extends FreeColGameObject implements Nameable {
                     return 0;
                 } else if (tile.hasSettlement()) {
                     // can build next to an indian settlement, but shouldn't
-                    SettlementType type = tile.getSettlement().getType();
-                    if (type.getClaimableRadius() > 1) {
+                    if (tile.getSettlement().getRadius() > 1) {
                         // really shouldn't build next to cities
                         advantages *= 0.25f;
                     } else {
@@ -3745,6 +4327,7 @@ public class Player extends FreeColGameObject implements Nameable {
                        MOD_ENEMY_UNIT[0]);
             break;
         case SETTLEMENT: case WORKED: case EUROPEANS:
+        case ALLY: case PEACE: // Loose land of another European
             values.set(ColonyValueCategory.A_OVERRIDE.ordinal(),
                        NoValueType.SETTLED.getDouble());
             return values;
@@ -4122,12 +4705,31 @@ public class Player extends FreeColGameObject implements Nameable {
     public <T extends FreeColObject> boolean copyIn(T other) {
         Player o = copyInCast(other, Player.class);
         if (o == null || !super.copyIn(o)) return false;
+        String oldIdentity = identityKey();
         final Game game = getGame();
         this.name = o.getName();
         this.independentNationName = o.getIndependentNationName();
+        this.identityCountryName = o.identityCountryName;
+        this.identityColor = o.identityColor;
+        this.identityFlag = o.identityFlag;
+        this.identityArms = o.identityArms;
         this.playerType = o.getPlayerType();
         this.changeNationType(o.getNationType());
         this.nationId = o.getNationId();
+        this.cultureId = o.getCultureId();
+        this.motherCountryId = o.motherCountryId;
+        this.setMilitaryReserve(o.militaryReserve);
+        this.expeditionMobilized = o.expeditionMobilized;
+        this.expeditionWaves = o.expeditionWaves;
+        this.colonyOrigins.clear(); this.colonyOrigins.putAll(o.colonyOrigins);
+        this.interventionUnits.clear(); this.interventionUnits.addAll(o.interventionUnits);
+        this.libertyPenaltyUntil = o.libertyPenaltyUntil;
+        this.colonialRecorded = o.colonialRecorded;
+        this.colonialCountryName = o.colonialCountryName;
+        this.colonialNationName = o.colonialNationName;
+        this.colonialColor = o.colonialColor;
+        this.colonialFlag = o.colonialFlag;
+        this.colonialArms = o.colonialArms;
         this.newLandName = o.getNewLandName();
         this.admin = o.isAdmin();
         this.ai = o.isAI();
@@ -4137,6 +4739,13 @@ public class Player extends FreeColGameObject implements Nameable {
         this.bankrupt = o.getBankrupt();
         this.score = o.getScore();
         this.gold = o.getGold();
+        synchronized (this.shownEvents) {
+            this.shownEvents.clear();
+            synchronized (o.shownEvents) {
+                this.shownEvents.addAll(o.shownEvents);
+            }
+        }
+        setTradeAgreements(o.getTradeAgreements());
         this.immigration = o.getImmigration();
         this.immigrationRequired = o.getImmigrationRequired();
         this.liberty = o.getLiberty();
@@ -4146,9 +4755,11 @@ public class Player extends FreeColGameObject implements Nameable {
         // Usually no map yet for the user
         this.entryTile = game.update(o.getEntryTile(), true);
         this.market = game.update(o.getMarket(), true); // new market on declare
-        this.europe = game.update(o.getEurope(), false);
-        this.monarch = game.update(o.getMonarch(), false);
-        this.highSeas = game.update(o.getHighSeas(), false);
+        // Europe and the high seas come back when a failed rebel
+        // becomes a colony again.
+        this.europe = game.update(o.getEurope(), true);
+        this.monarch = game.update(o.getMonarch(), true);
+        this.highSeas = game.update(o.getHighSeas(), true);
         this.setFoundingFathers(o.getFoundingFathers());
         this.currentFather = o.getCurrentFather();
         this.setTension(o.getTension());
@@ -4163,6 +4774,7 @@ public class Player extends FreeColGameObject implements Nameable {
         // Do not copy in the model messages, they are always passed
         // explicitly, never by player serialization.
         // this.setModelMessages(o.getModelMessages());
+        firePropertyChange(NATIONAL_IDENTITY_CHANGE, oldIdentity, identityKey());
         return true;
     }
 
@@ -4186,6 +4798,8 @@ public class Player extends FreeColGameObject implements Nameable {
     private static final String DEAD_TAG = "dead";
     private static final String ENTRY_LOCATION_TAG = "entryLocation";
     private static final String FOUNDING_FATHERS_TAG = "foundingFathers";
+    private static final String SHOWN_EVENTS_TAG = "shownEvents";
+    private static final String TRADE_AGREEMENTS_TAG = "tradeAgreements";
     private static final String GOLD_TAG = "gold";
     private static final String IMMIGRATION_TAG = "immigration";
     private static final String IMMIGRATION_REQUIRED_TAG = "immigrationRequired";
@@ -4217,6 +4831,7 @@ public class Player extends FreeColGameObject implements Nameable {
         xw.writeAttribute(USERNAME_TAG, name);
 
         xw.writeAttribute(NATION_ID_TAG, nationId);
+        xw.writeAttribute("cultureId", getCultureId());
 
         if (nationType != null) {
             xw.writeAttribute(NATION_TYPE_TAG, nationType);
@@ -4239,6 +4854,18 @@ public class Player extends FreeColGameObject implements Nameable {
             xw.writeAttribute(TAX_TAG, tax);
 
             xw.writeAttribute(GOLD_TAG, gold);
+
+            synchronized (this.shownEvents) {
+                if (!this.shownEvents.isEmpty()) {
+                    xw.writeAttribute(SHOWN_EVENTS_TAG,
+                                      String.join(",", this.shownEvents));
+                }
+            }
+
+            final String agreements = getTradeAgreements();
+            if (!agreements.isEmpty()) {
+                xw.writeAttribute(TRADE_AGREEMENTS_TAG, agreements);
+            }
 
             xw.writeAttribute(IMMIGRATION_TAG, immigration);
 
@@ -4270,6 +4897,24 @@ public class Player extends FreeColGameObject implements Nameable {
         if (independentNationName != null) {
             xw.writeAttribute(INDEPENDENT_NATION_NAME_TAG, independentNationName);
         }
+        if (identityCountryName != null) xw.writeAttribute("identityCountryName", identityCountryName);
+        if (motherCountryId != null) xw.writeAttribute("motherCountry", motherCountryId);
+        if (expeditionMobilized) xw.writeAttribute("expeditionMobilized", true);
+        if (expeditionWaves > 0 && xw.validFor(this)) xw.writeAttribute("expeditionWaves", expeditionWaves);
+        if (xw.validFor(this)) {
+            if (libertyPenaltyUntil >= 0) xw.writeAttribute("libertyPenaltyUntil", libertyPenaltyUntil);
+            if (!interventionUnits.isEmpty())
+                xw.writeAttribute("interventionUnits", String.join(" ", interventionUnits));
+            if (colonialRecorded) {
+                xw.writeAttribute("colonialIdentity", true);
+                if (colonialCountryName != null) xw.writeAttribute("colonialCountryName", colonialCountryName);
+                if (colonialNationName != null) xw.writeAttribute("colonialNationName", colonialNationName);
+                if (colonialColor != null) xw.writeAttribute("colonialColor", colonialColor);
+                if (colonialFlag != null) xw.writeAttribute("colonialFlag", colonialFlag);
+                if (colonialArms != null) xw.writeAttribute("colonialArms", colonialArms);
+            }
+        }
+        if (identityColor != null) xw.writeAttribute("identityColor", String.format("#%06x", identityColor.getRGB() & 0xffffff));
     }
 
     /**
@@ -4278,6 +4923,21 @@ public class Player extends FreeColGameObject implements Nameable {
     @Override
     protected void writeChildren(FreeColXMLWriter xw) throws XMLStreamException {
         super.writeChildren(xw);
+        if (identityFlag != null) identityFlag.writeTo(xw, "identityFlag");
+        if (identityArms != null) identityArms.writeTo(xw, "identityArms");
+        Player recipient = xw.getClientPlayer();
+        if (militaryReserve != null && (xw.validFor(this)
+                || recipient != null && recipient.getMotherCountry() == this)) {
+            militaryReserve.toXML(xw, "militaryReserve");
+        }
+        if (xw.validFor(this)) {
+            for (java.util.Map.Entry<String, String> e : colonyOrigins.entrySet()) {
+                xw.writeStartElement("colonyOrigin");
+                xw.writeAttribute("colony", e.getKey());
+                xw.writeAttribute("owner", e.getValue());
+                xw.writeEndElement();
+            }
+        }
 
         if (xw.validFor(this)) {
 
@@ -4398,6 +5058,11 @@ public class Player extends FreeColGameObject implements Nameable {
         name = xr.getAttribute(USERNAME_TAG, (String)null);
 
         nationId = xr.getAttribute(NATION_ID_TAG, (String)null);
+        String savedCulture = xr.getAttribute("cultureId", (String)null);
+        Nation culture = savedCulture == null ? null : spec.getNation(savedCulture);
+        if (savedCulture != null && culture == null)
+            logger.warning("Unknown culture " + savedCulture + " for " + getId() + "; using rules profile");
+        cultureId = (culture == null ? getNation().getCulture() : culture.getCulture()).getId();
 
         if (isUnknownEnemy()) {
             nationType = null;
@@ -4409,6 +5074,16 @@ public class Player extends FreeColGameObject implements Nameable {
         admin = xr.getAttribute(ADMIN_TAG, false);
 
         gold = xr.getAttribute(GOLD_TAG, 0);
+
+        synchronized (this.shownEvents) {
+            this.shownEvents.clear();
+            String shown = xr.getAttribute(SHOWN_EVENTS_TAG, (String)null);
+            if (shown != null && !shown.isEmpty()) {
+                this.shownEvents.addAll(java.util.Arrays.asList(shown.split(",")));
+            }
+            // Older games have no trade agreements.
+            setTradeAgreements(xr.getAttribute(TRADE_AGREEMENTS_TAG, (String)null));
+        }
 
         immigration = xr.getAttribute(IMMIGRATION_TAG, 0);
 
@@ -4442,6 +5117,26 @@ public class Player extends FreeColGameObject implements Nameable {
 
         independentNationName = xr.getAttribute(INDEPENDENT_NATION_NAME_TAG,
                                                 (String)null);
+        identityCountryName = xr.getAttribute("identityCountryName", (String)null);
+        motherCountryId = xr.getAttribute("motherCountry", (String)null);
+        expeditionMobilized = xr.getAttribute("expeditionMobilized", false);
+        expeditionWaves = xr.getAttribute("expeditionWaves", 0);
+        libertyPenaltyUntil = xr.getAttribute("libertyPenaltyUntil", -1);
+        interventionUnits.clear();
+        String ivu = xr.getAttribute("interventionUnits", (String)null);
+        if (ivu != null) for (String id : ivu.trim().split("\\s+")) if (!id.isEmpty()) interventionUnits.add(id);
+        colonialRecorded = xr.getAttribute("colonialIdentity", false);
+        colonialCountryName = xr.getAttribute("colonialCountryName", (String)null);
+        colonialNationName = xr.getAttribute("colonialNationName", (String)null);
+        colonialColor = xr.getAttribute("colonialColor", (String)null);
+        colonialFlag = xr.getAttribute("colonialFlag", (String)null);
+        colonialArms = xr.getAttribute("colonialArms", (String)null);
+        identityColor = null;
+        String color = xr.getAttribute("identityColor", (String)null);
+        if (color != null) {
+            if (color.matches("#[0-9a-fA-F]{6}")) identityColor = Color.decode(color);
+            else logger.warning("Invalid saved identity color for " + getId() + "; using national default");
+        }
 
         attackedByPrivateers = xr.getAttribute(ATTACKED_BY_PRIVATEERS_TAG,
                                                false);
@@ -4456,6 +5151,10 @@ public class Player extends FreeColGameObject implements Nameable {
     @Override
     protected void readChildren(FreeColXMLReader xr) throws XMLStreamException {
         // Clear containers.
+        identityFlag = null;
+        identityArms = null;
+        militaryReserve = null;
+        colonyOrigins.clear();
         tension.clear();
         if (bannedMissions != null) bannedMissions.clear();
         stance.clear();
@@ -4490,7 +5189,24 @@ public class Player extends FreeColGameObject implements Nameable {
         final Game game = getGame();
         final String tag = xr.getLocalName();
 
-        if (BAN_MISSIONS_TAG.equals(tag)) {
+        if ("militaryReserve".equals(tag)) {
+            militaryReserve = new Force(spec);
+            militaryReserve.readFromXML(xr);
+        } else if ("colonyOrigin".equals(tag)) {
+            String colony = xr.getAttribute("colony", (String)null);
+            String owner = xr.getAttribute("owner", (String)null);
+            if (colony != null && owner != null) colonyOrigins.put(colony, owner);
+            xr.closeTag("colonyOrigin");
+        } else if ("identityFlag".equals(tag) || "identityArms".equals(tag)) {
+            try {
+                HeraldryAttribution attribution = HeraldryAttribution.readFrom(xr);
+                spec.getHeraldryLibrary().validate(attribution);
+                if ("identityFlag".equals(tag)) identityFlag = attribution;
+                else identityArms = attribution;
+            } catch (IllegalArgumentException ex) {
+                logger.warning("Unknown saved heraldry for " + getId() + ": " + ex.getMessage() + "; using national default");
+            }
+        } else if (BAN_MISSIONS_TAG.equals(tag)) {
             Player player = xr.makeFreeColObject(game, PLAYER_TAG,
                                                  Player.class, true);
             if (player != null && player.isEuropean()) addMissionBan(player);

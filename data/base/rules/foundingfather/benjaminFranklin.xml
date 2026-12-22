@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- One rules type per file; see data/base/how-to.md, "Rules folders". -->
+<founding-fathers>
+  <founding-father id="model.foundingFather.benjaminFranklin"
+                   type="political"
+                   weight1="5" weight2="5" weight3="5">
+    <ability id="model.ability.ignoreEuropeanWars"
+             value="true"/>
+    <ability id="model.ability.alwaysOfferedPeace"
+             value="true"/>
+    <modifier id="model.modifier.peaceTreaty"
+              type="percentage" value="50"/>
+  </founding-father>
+</founding-fathers>

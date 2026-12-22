@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<resource-types>
+  <resource-type id="model.resource.elephants">
+    <modifier id="model.goods.ivory" index="10" type="additive" value="2" />
+  </resource-type>
+</resource-types>

@@ -132,7 +132,8 @@ public class PathfindingTest extends FreeColTestCase {
         assertNotNull(path);
         assertEquals("Composed-OR GoalDecider should find natives", nativeTile,
                      path.getLastNode().getTile());
-        gd = GoalDeciders.getComposedGoalDecider(false, nativeGD, colonyGD);
+        // Reverse priority: the preceding case already checks native-first OR.
+        gd = GoalDeciders.getComposedGoalDecider(false, colonyGD, nativeGD);
         path = unit.search(unitTile, gd, null, 1, null);
         assertNotNull(path);
         assertEquals("Composed-OR GoalDecider should find colony", colonyTile,

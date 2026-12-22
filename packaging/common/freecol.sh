@@ -19,7 +19,7 @@
 #
 BINDIR=`dirname "$0"`
 FREECOLDATA="data"
-FREECOLJAR="FreeCol.jar"
+FREECOLJAR="jar/FreeCol.jar"
 
 # Find the data directory, put it in FCDAT.
 FCDAT=""

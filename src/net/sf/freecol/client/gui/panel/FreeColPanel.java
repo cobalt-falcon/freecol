@@ -285,6 +285,16 @@ public abstract class FreeColPanel extends MigPanel implements ActionListener {
     public void refreshLayout() {
         
     }
+
+    public void nationalIdentityChanged() { refreshIdentityLabels(this); revalidate(); repaint(); }
+
+    private static void refreshIdentityLabels(java.awt.Container parent) {
+        for (java.awt.Component child : parent.getComponents()) {
+            if (child instanceof net.sf.freecol.client.gui.label.UnitLabel)
+                ((net.sf.freecol.client.gui.label.UnitLabel)child).updateIcon();
+            if (child instanceof java.awt.Container) refreshIdentityLabels((java.awt.Container)child);
+        }
+    }
     
     /**
      * Checks if this panel should be displayed in fullscreen mode.

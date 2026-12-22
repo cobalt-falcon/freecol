@@ -42,7 +42,6 @@ import net.sf.freecol.client.gui.ImageLibrary;
 import net.sf.freecol.client.gui.panel.FreeColImageBorder;
 import net.sf.freecol.client.gui.panel.FreeColButton;
 import net.sf.freecol.client.gui.panel.FreeColButton.ButtonStyle;
-import net.sf.freecol.common.util.ImageUtils;
 
 
 /**
@@ -114,8 +113,9 @@ public class FreeColButtonUI extends MetalButtonUI {
         LAFUtilities.setProperties(g, c);
         
         if (c.isOpaque() || paintBackground) {
-            ImageUtils.drawTiledImage(ImageLibrary.getButtonBackground(),
+            LAFUtilities.drawTiledImage(ImageLibrary.getButtonBackground(),
                                       g, c, null);
+            LAFUtilities.shade(g, c, 0.10f);
         }
         super.paint(g, c);
 
@@ -137,7 +137,7 @@ public class FreeColButtonUI extends MetalButtonUI {
             Dimension size = c.getSize();
             Composite oldComposite = g2d.getComposite();
             Color oldColor = g2d.getColor();
-            g2d.setComposite(AlphaComposite.getInstance(AlphaComposite.SRC_OVER, 0.1f));
+            g2d.setComposite(AlphaComposite.getInstance(AlphaComposite.SRC_OVER, 0.15f));
             g2d.setColor(Color.BLACK);
             g2d.fillRect(0, 0, size.width, size.height);
             g2d.setComposite(oldComposite);

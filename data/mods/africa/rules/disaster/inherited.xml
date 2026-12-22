@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<disasters>
+  <disaster id="model.disaster.blizzard" extends="model.disaster.common" />
+  <disaster id="model.disaster.brushfire" extends="model.disaster.common" />
+  <disaster id="model.disaster.disease" extends="model.disaster.common" />
+  <disaster id="model.disaster.drought" extends="model.disaster.common" />
+  <disaster id="model.disaster.earthquake" extends="model.disaster.common" />
+  <disaster id="model.disaster.flood" extends="model.disaster.common" />
+  <disaster id="model.disaster.hurricane" extends="model.disaster.common" />
+  <disaster id="model.disaster.landslide" extends="model.disaster.common" />
+  <disaster id="model.disaster.sandstorm" extends="model.disaster.common" />
+  <disaster id="model.disaster.stormsurge" extends="model.disaster.common" />
+  <disaster id="model.disaster.tornado" extends="model.disaster.common" />
+</disasters>

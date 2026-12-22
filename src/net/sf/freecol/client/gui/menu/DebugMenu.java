@@ -62,6 +62,14 @@ public class DebugMenu extends JMenu {
         "This is a long error message, indicating that some error has occurred.";
 
     private final FreeColClient freeColClient;
+    private JMenu gameMenu, cheatsMenu, mapMenu, aiMenu, resourcesMenu, diagnosticsMenu, modesMenu;
+
+    private JMenu section(String key) {
+        JMenu menu = Utility.localizedMenu(key);
+        menu.setOpaque(false);
+        add(menu);
+        return menu;
+    }
 
 
     /**
@@ -87,21 +95,41 @@ public class DebugMenu extends JMenu {
 
         this.setOpaque(false);
         this.setMnemonic(KeyEvent.VK_D);
-        add(this);
+        gameMenu = section("menuBar.debug.gameAndPlayers");
+        cheatsMenu = section("menuBar.debug.cheats");
+        mapMenu = section("menuBar.debug.mapAndOverlays");
+        aiMenu = section("menuBar.debug.ai");
+        resourcesMenu = section("menuBar.debug.resources");
+        diagnosticsMenu = section("menuBar.debug.diagnostics");
+        modesMenu = Utility.localizedMenu("menuBar.debug.modes");
+        diagnosticsMenu.add(modesMenu);
+
+        JMenuItem switchPlayer = Utility.localizedMenuItem("menuBar.debug.switchPlayer");
+        switchPlayer.setToolTipText(Messages.message("menuBar.debug.switchPlayer.description"));
+        switchPlayer.addActionListener(event -> DebugUtils.switchPlayer(freeColClient));
+        gameMenu.add(switchPlayer);
+        gameMenu.addMenuListener(new javax.swing.event.MenuListener() {
+            public void menuSelected(javax.swing.event.MenuEvent e) {
+                switchPlayer.setEnabled(freeColClient.getConnectController().canDebugSwitchPlayer());
+            }
+            public void menuDeselected(javax.swing.event.MenuEvent e) {}
+            public void menuCanceled(javax.swing.event.MenuEvent e) {}
+        });
+        switchPlayer.setEnabled(freeColClient.getConnectController().canDebugSwitchPlayer());
         
         final JMenuItem reload = Utility.localizedMenuItem("menuBar.debug.reloadResources");
         reload.setOpaque(false);
         reload.addActionListener((event) -> {
             freeColClient.getGUI().reloadResources();
         });
-        this.add(reload);
+        resourcesMenu.add(reload);
         
-        addSeparator();
+
         
         final JCheckBoxMenuItem debugRendering = Utility.localizedCheckBoxMenuItem("menuBar.debug.rendering",
                 FreeColDebugger.debugRendering());
         debugRendering.setOpaque(false);
-        this.add(debugRendering);
+        diagnosticsMenu.add(debugRendering);
         debugRendering.addActionListener((ActionEvent ae) -> {
             final boolean val = ((JCheckBoxMenuItem) ae.getSource()).isSelected();
             FreeColDebugger.setDebugRendering(val);
@@ -113,7 +141,7 @@ public class DebugMenu extends JMenu {
                 FreeColDebugger.debugDisplayCoordinates());
         sc.setOpaque(false);
         sc.setMnemonic(KeyEvent.VK_S);
-        this.add(sc);
+        mapMenu.add(sc);
         sc.addActionListener((ActionEvent ae) -> {
                 boolean val = ((JCheckBoxMenuItem)ae.getSource()).isSelected();
                 FreeColDebugger.setDebugDisplayCoordinates(val);
@@ -124,11 +152,16 @@ public class DebugMenu extends JMenu {
         if (hasGameMap) {
             addGameMapOptions(game, gui, player);
         }
+        gameMenu.setEnabled(hasGameMap);
+        cheatsMenu.setEnabled(hasGameMap);
+        aiMenu.setEnabled(hasGameMap);
+        // Artwork tests do not require a loaded local game.
+        addPanelOptions(gui, player, hasGameMap);
 
         final JMenuItem showResourceKeys = Utility.localizedMenuItem("menuBar.debug.showResourceKeys");
         showResourceKeys.setOpaque(false);
         //showResourceKeys.setMnemonic(KeyEvent.VK_R);
-        this.add(showResourceKeys);
+        resourcesMenu.add(showResourceKeys);
         showResourceKeys.addActionListener((ActionEvent ae) -> {
                 StringBuilder sb = new StringBuilder(256);
                 ResourceManager.summarizeImageResources(sb);
@@ -140,7 +173,7 @@ public class DebugMenu extends JMenu {
         final JMenuItem statistics = Utility.localizedMenuItem("statistics");
         statistics.setOpaque(false);
         //statistics.setMnemonic(KeyEvent.VK_I);
-        this.add(statistics);
+        diagnosticsMenu.add(statistics);
         statistics.addActionListener((ActionEvent ae) -> {
                 DebugUtils.statistics(freeColClient);
             });
@@ -150,7 +183,7 @@ public class DebugMenu extends JMenu {
         final JMenuItem gc = Utility.localizedMenuItem("menuBar.debug.memoryManager.gc");
         gc.setOpaque(false);
         //gc.setMnemonic(KeyEvent.VK_G);
-        this.add(gc);
+        diagnosticsMenu.add(gc);
         gc.addActionListener((ActionEvent ae) -> {
                 garbageCollect();
             });
@@ -175,10 +208,10 @@ public class DebugMenu extends JMenu {
                 });
             cb.setOpaque(false);
             cb.setEnabled(true);
-            this.add(cb);
+            modesMenu.add(cb);
         }
 
-        this.addSeparator();
+
     }
 
     private void addGameMapOptions(Game game, GUI gui, Player player) {
@@ -187,7 +220,7 @@ public class DebugMenu extends JMenu {
                                                 false);
         reveal.setOpaque(false);
         reveal.setMnemonic(KeyEvent.VK_R);
-        this.add(reveal);
+        mapMenu.add(reveal);
         reveal.addActionListener((ActionEvent ae) -> {
                 DebugUtils.revealMap(freeColClient, true);
                 reveal.setEnabled(false);
@@ -198,7 +231,7 @@ public class DebugMenu extends JMenu {
                                                 false);
         hide.setOpaque(false);
         //hide.setMnemonic(KeyEvent.VK_R);
-        this.add(hide);
+        mapMenu.add(hide);
         hide.addActionListener((ActionEvent ae) -> {
                 DebugUtils.revealMap(freeColClient, false);
                 hide.setEnabled(false);
@@ -209,7 +242,7 @@ public class DebugMenu extends JMenu {
             = Utility.localizedCheckBoxMenuItem("menuBar.debug.searchTrace",
                 game.getMap().getSearchTrace());
         searchTrace.setOpaque(false);
-        this.add(searchTrace);
+        aiMenu.add(searchTrace);
         searchTrace.addActionListener((ActionEvent ae) -> {
                 boolean val = ((JCheckBoxMenuItem)ae.getSource()).isSelected();
                 game.getMap().setSearchTrace(val);
@@ -230,7 +263,7 @@ public class DebugMenu extends JMenu {
                 FreeColDebugger.setDebugDisplayColonyValuePlayer(null);
                 gui.refresh();
             });
-        this.add(cvpMenu);
+        mapMenu.add(cvpMenu);
         cvpMenu.addSeparator();
         for (Player p : game.getLiveEuropeanPlayerList()) {
             final JRadioButtonMenuItem cv2
@@ -247,21 +280,21 @@ public class DebugMenu extends JMenu {
                 });
         }
    
-        this.addSeparator();
+
    
         final JMenuItem skipTurns = Utility.localizedMenuItem("menuBar.debug.skipTurns");
         skipTurns.setOpaque(false);
         skipTurns.setMnemonic(KeyEvent.VK_T);
-        this.add(skipTurns);
+        gameMenu.add(skipTurns);
         skipTurns.addActionListener((ActionEvent ae) -> {
                 DebugUtils.skipTurns(freeColClient);
             });
-        DebugUtils.addSkipChangeListener(freeColClient, this, skipTurns);
+        DebugUtils.addSkipChangeListener(freeColClient, gameMenu, skipTurns);
    
         final JMenuItem addBuilding = Utility.localizedMenuItem("menuBar.debug.addBuilding");
         addBuilding.setOpaque(false);
         addBuilding.setMnemonic(KeyEvent.VK_B);
-        this.add(addBuilding);
+        cheatsMenu.add(addBuilding);
         addBuilding.addActionListener((ActionEvent ae) -> {
                 DebugUtils.addBuildings(freeColClient, addBuilding.getText());
             });
@@ -269,7 +302,7 @@ public class DebugMenu extends JMenu {
         final JMenuItem addFather = Utility.localizedMenuItem("menuBar.debug.addFoundingFather");
         addFather.setOpaque(false);
         addFather.setMnemonic(KeyEvent.VK_F);
-        this.add(addFather);
+        cheatsMenu.add(addFather);
         addFather.addActionListener((ActionEvent ae) -> {
                 DebugUtils.addFathers(freeColClient, addFather.getText());
             });
@@ -277,7 +310,7 @@ public class DebugMenu extends JMenu {
         final JMenuItem runMonarch = Utility.localizedMenuItem("menuBar.debug.runMonarch");
         runMonarch.setOpaque(false);
         runMonarch.setMnemonic(KeyEvent.VK_M);
-        this.add(runMonarch);
+        cheatsMenu.add(runMonarch);
         runMonarch.addActionListener((ActionEvent ae) -> {
                 DebugUtils.setMonarchAction(freeColClient, runMonarch.getText());
             });
@@ -285,7 +318,7 @@ public class DebugMenu extends JMenu {
         final JMenuItem addGold = Utility.localizedMenuItem("menuBar.debug.addGold");
         addGold.setOpaque(false);
         addGold.setMnemonic(KeyEvent.VK_G);
-        this.add(addGold);
+        cheatsMenu.add(addGold);
         addGold.addActionListener((ActionEvent ae) -> {
                 DebugUtils.addGold(freeColClient);
             });
@@ -293,7 +326,7 @@ public class DebugMenu extends JMenu {
         final JMenuItem addCrosses = Utility.localizedMenuItem("menuBar.debug.addImmigration");
         addCrosses.setOpaque(false);
         addCrosses.setMnemonic(KeyEvent.VK_I);
-        this.add(addCrosses);
+        cheatsMenu.add(addCrosses);
         addCrosses.addActionListener((ActionEvent ae) -> {
                 DebugUtils.addImmigration(freeColClient);
             });
@@ -301,7 +334,7 @@ public class DebugMenu extends JMenu {
         final JMenuItem giveBells = Utility.localizedMenuItem("menuBar.debug.addLiberty");
         giveBells.setOpaque(false);
         giveBells.setMnemonic(KeyEvent.VK_L);
-        this.add(giveBells);
+        cheatsMenu.add(giveBells);
         giveBells.addActionListener((ActionEvent ae) -> {
                 DebugUtils.addLiberty(freeColClient);
             });
@@ -310,7 +343,7 @@ public class DebugMenu extends JMenu {
         final JMenuItem rng = Utility.localizedMenuItem("menuBar.debug.stepRandomNumberGenerator");
         rng.setOpaque(false);
         rng.setMnemonic(KeyEvent.VK_X);
-        this.add(rng);
+        diagnosticsMenu.add(rng);
         rng.addActionListener((ActionEvent ae) -> {
                 DebugUtils.stepRNG(freeColClient);
             });
@@ -318,38 +351,18 @@ public class DebugMenu extends JMenu {
         // Unit display
         final JMenuItem du = Utility.localizedMenuItem("menuBar.debug.displayUnits");
         du.setOpaque(false);
-        this.add(du);
+        aiMenu.add(du);
         du.addActionListener((ActionEvent ae) -> {
                 DebugUtils.displayUnits(freeColClient);
             });
         du.setEnabled(true);
    
-        this.addSeparator();
-   
-        final JMenu panelMenu = Utility.localizedMenu("menuBar.debug.displayPanels");
-        panelMenu.setOpaque(false);
-   
-        final JMenuItem monarchDialog = Utility.localizedMenuItem("menuBar.debug.displayMonarchPanel");
-        monarchDialog.addActionListener((ActionEvent ae) -> {
-                gui.showMonarchDialog(
-                    Monarch.MonarchAction.RAISE_TAX_WAR, null, player.getNationId(),
-                    (Boolean b) ->
-                        freeColClient.getInGameController().monarchAction(Monarch.MonarchAction.RAISE_TAX_WAR, b));
-            });
-        panelMenu.add(monarchDialog);
-   
-        final JMenuItem errorMessage = Utility.localizedMenuItem("menuBar.debug.displayErrorMessage");
-        errorMessage.addActionListener((ActionEvent ae) -> {
-                gui.showErrorPanel(StringTemplate.name(ERROR_MESSAGE));
-            });
-        panelMenu.add(errorMessage);
-   
-        this.add(panelMenu);
+
    
         final JMenuItem europeStatus = Utility.localizedMenuItem("menuBar.debug.displayEuropeStatus");
         europeStatus.setOpaque(false);
         europeStatus.setMnemonic(KeyEvent.VK_E);
-        this.add(europeStatus);
+        aiMenu.add(europeStatus);
         europeStatus.addActionListener((ActionEvent ae) -> {
                 DebugUtils.displayEurope(freeColClient);
             });
@@ -362,7 +375,7 @@ public class DebugMenu extends JMenu {
                 FreeColDebugger.debugShowMissionInfo());
         dam.setOpaque(false);
         dam.setMnemonic(KeyEvent.VK_A);
-        this.add(dam);
+        aiMenu.add(dam);
         dam.addActionListener((ActionEvent ae) -> {
                 boolean val = ((JCheckBoxMenuItem)ae.getSource()).isSelected();
                 FreeColDebugger.setDebugShowMission(val);
@@ -373,21 +386,20 @@ public class DebugMenu extends JMenu {
    
         dami.setOpaque(false);
         dami.setMnemonic(KeyEvent.VK_I);
-        this.add(dami);
+        aiMenu.add(dami);
         dami.addActionListener((ActionEvent ae) -> {
                 boolean val = ((JCheckBoxMenuItem)ae.getSource()).isSelected();
                 FreeColDebugger.setDebugShowMissionInfo(val);
-                dami.setEnabled(val);
                 gui.refresh();
             });
-        dami.setEnabled(FreeColDebugger.debugShowMissionInfo());
+        dami.setEnabled(FreeColDebugger.debugShowMission());
    
         final JMenu aiDefenceMapMenu = Utility.localizedMenu("menuBar.debug.showDefenceMap");
         aiDefenceMapMenu.setOpaque(false);
         ButtonGroup aiDefenceMapMenuBg = new ButtonGroup();
         final JRadioButtonMenuItem aiDefenceMapMenuCv1
             = Utility.localizedRadioButtonMenuItem(StringTemplate.template("none"),
-                FreeColDebugger.debugDisplayColonyValuePlayer() == null);
+                FreeColDebugger.debugShowDefenceMapForPlayer() == null);
         aiDefenceMapMenuCv1.setOpaque(false);
         aiDefenceMapMenu.add(aiDefenceMapMenuCv1);
         aiDefenceMapMenuBg.add(aiDefenceMapMenuCv1);
@@ -395,7 +407,7 @@ public class DebugMenu extends JMenu {
                 FreeColDebugger.setDebugShowDefenceMapForPlayer(null);
                 gui.refresh();
             });
-        this.add(aiDefenceMapMenu);
+        aiMenu.add(aiDefenceMapMenu);
         aiDefenceMapMenu.addSeparator();
         for (Player p : game.getLiveEuropeanPlayerList()) {
             if (!p.isAI()) {
@@ -417,7 +429,7 @@ public class DebugMenu extends JMenu {
         
         
         
-        this.addSeparator();
+
    
         final JMenuItem compareMaps = Utility.localizedMenuItem("menuBar.debug.compareMaps");
         compareMaps.setOpaque(false);
@@ -431,9 +443,35 @@ public class DebugMenu extends JMenu {
                 // present in Java 7.
                 InputEvent.CTRL_DOWN_MASK
                 | InputEvent.ALT_DOWN_MASK));
-        this.add(compareMaps);
+        diagnosticsMenu.add(compareMaps);
         compareMaps.addActionListener((ActionEvent ae) -> {
                 DebugUtils.checkDesyncAction(freeColClient);
             });
+    }
+
+    private void addPanelOptions(GUI gui, Player player, boolean hasGameMap) {
+        final JMenu panelMenu = Utility.localizedMenu("menuBar.debug.displayPanels");
+        panelMenu.setOpaque(false);
+
+        final JMenuItem testScreens = Utility.localizedMenuItem("menuBar.debug.testScreens");
+        testScreens.addActionListener((ActionEvent ae) -> gui.showTestScreensPanel());
+        panelMenu.add(testScreens);
+
+        final JMenuItem monarchDialog = Utility.localizedMenuItem("menuBar.debug.displayMonarchPanel");
+        monarchDialog.setEnabled(hasGameMap && player != null);
+        monarchDialog.addActionListener((ActionEvent ae) -> {
+                gui.showMonarchDialog(
+                    Monarch.MonarchAction.RAISE_TAX_WAR, null, player.getNationId(),
+                    (Boolean b) ->
+                        freeColClient.getInGameController().monarchAction(Monarch.MonarchAction.RAISE_TAX_WAR, b));
+            });
+        panelMenu.add(monarchDialog);
+
+        final JMenuItem errorMessage = Utility.localizedMenuItem("menuBar.debug.displayErrorMessage");
+        errorMessage.addActionListener((ActionEvent ae) -> {
+                gui.showErrorPanel(StringTemplate.name(ERROR_MESSAGE));
+            });
+        panelMenu.add(errorMessage);
+        this.add(panelMenu);
     }
 }

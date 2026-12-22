@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- One rules type per file; see data/base/how-to.md, "Rules folders". -->
+<european-nation-types>
+  <european-nation-type id="model.nationType.agriculture"
+                        extends="model.nationType.default">
+    <unit id="pioneer" type="model.unit.expertFarmer"
+          role="model.role.pioneer"/>
+    <modifier id="model.goods.grain" index="80"
+              type="additive" value="2"/>
+  </european-nation-type>
+</european-nation-types>

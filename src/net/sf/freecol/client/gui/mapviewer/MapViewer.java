@@ -29,6 +29,7 @@ import java.awt.Dimension;
 import java.awt.Font;
 import java.awt.FontMetrics;
 import java.awt.Graphics2D;
+import java.awt.Image;
 import java.awt.Point;
 import java.awt.Rectangle;
 import java.awt.RenderingHints;
@@ -44,7 +45,6 @@ import java.awt.geom.Rectangle2D;
 import java.awt.geom.RoundRectangle2D;
 import java.awt.image.BufferedImage;
 import java.awt.image.RescaleOp;
-import java.awt.image.VolatileImage;
 import java.util.ArrayList;
 import java.util.EnumMap;
 import java.util.List;
@@ -68,9 +68,9 @@ import net.sf.freecol.common.debug.FreeColDebugger;
 import net.sf.freecol.common.i18n.Messages;
 import net.sf.freecol.common.model.Ability;
 import net.sf.freecol.common.model.Area;
-import net.sf.freecol.common.model.BuildableType;
 import net.sf.freecol.common.model.Colony;
 import net.sf.freecol.common.model.Direction;
+import net.sf.freecol.common.model.Fort;
 import net.sf.freecol.common.model.IndianSettlement;
 import net.sf.freecol.common.model.Map;
 import net.sf.freecol.common.model.PathNode;
@@ -78,7 +78,6 @@ import net.sf.freecol.common.model.Player;
 import net.sf.freecol.common.model.Region;
 import net.sf.freecol.common.model.Settlement;
 import net.sf.freecol.common.model.Tile;
-import net.sf.freecol.common.model.Turn;
 import net.sf.freecol.common.model.Unit;
 import net.sf.freecol.common.option.GameOptions;
 import net.sf.freecol.common.util.ImageUtils;
@@ -103,8 +102,13 @@ import net.sf.freecol.server.ai.military.DefensiveZone;
  * @see MapViewerBounds
  */
 public final class MapViewer extends FreeColClientHolder {
+    private final UnexploredMapBackground unexploredBackground = new UnexploredMapBackground();
+    private final RegionLabels regionLabels = new RegionLabels();
 
     private static final Logger logger = Logger.getLogger(MapViewer.class.getName());
+    private static final RescaleOp FOG_RESCALE = new RescaleOp(
+        new float[] { .8f, .8f, .8f, 1f }, new float[] { 0, 0, 0, 0 }, null);
+
 
     private static enum BorderType { COUNTRY, REGION }
 
@@ -157,6 +161,23 @@ public final class MapViewer extends FreeColClientHolder {
      * used when painting this {@code MapViewer}.
      */
     private MapAsyncPainter asyncPainter = null;
+
+    private boolean mapPanning;
+    private long lastAnimationTick = Long.MIN_VALUE;
+    private long panAnimationTick;
+
+    /** Keep the existing animation frame while grabbing the map, so shifted pixels can be reused. */
+    public void setMapPanning(boolean enabled) {
+        if (mapPanning == enabled) return;
+        mapPanning = enabled;
+        if (enabled) {
+            panAnimationTick = lastAnimationTick == Long.MIN_VALUE
+                ? System.currentTimeMillis() / 125 : lastAnimationTick;
+        } else {
+            lastAnimationTick = Long.MIN_VALUE;
+        }
+    }
+
     
 
     /**
@@ -288,17 +309,24 @@ public final class MapViewer extends FreeColClientHolder {
         }
 
         if (rpm.isRepaintsBlocked(size)) {
-            final VolatileImage backBufferImage = rpm.getBackBufferImage();
+            final Image backBufferImage = rpm.getBackBufferImage();
             g2d.setColor(Color.black);
             g2d.fillRect(0, 0, size.width, size.height);
-            g2d.drawImage(backBufferImage, 0, 0, null);
+            g2d.drawImage(backBufferImage, rpm.getBufferDrawX(), rpm.getBufferDrawY(), null);
+            displayRegionNames(g2d, size, mapViewerBounds, false);
             
             mapViewerState.getChatDisplay().display(g2d, mapViewerBounds.getSize());
             
             return false;
         }
 
-        return paintMap(g2d, size, mapViewerBounds, true);
+        for (int attempt = 0; attempt < 3; attempt++) {
+            boolean full = paintMap(g2d, size, mapViewerBounds, true);
+            if (!rpm.contentsLost()) return full;
+            rpm.markAsDirty();
+            if (attempt == 1) rpm.useSoftwareBuffers();
+        }
+        return false;
     }
     
     /**
@@ -331,7 +359,7 @@ public final class MapViewer extends FreeColClientHolder {
         final Rectangle dirtyClipBounds;
         boolean fullMapRenderedWithoutUsingBackBuffer;
         if (useBuffers) {
-            fullMapRenderedWithoutUsingBackBuffer = rpm.prepareBuffers(mapViewerBounds, mapViewerBounds.getFocus());
+            fullMapRenderedWithoutUsingBackBuffer = rpm.prepareBuffers(mapViewerBounds, mapViewerBounds.getFocus(), mapPanning);
             dirtyClipBounds = rpm.getDirtyClipBounds();
             if (rpm.isAllDirty()) {
                 fullMapRenderedWithoutUsingBackBuffer = true;
@@ -341,15 +369,15 @@ public final class MapViewer extends FreeColClientHolder {
             fullMapRenderedWithoutUsingBackBuffer = true;
         }
         
-        final VolatileImage backBufferImage;
-        final BufferedImage nonAnimationBufferImage;
+        final Image backBufferImage;
+        final Image nonAnimationBufferImage;
         final Graphics2D backBufferG2d;
         final Graphics2D nonAnimationG2d;
         if (useBuffers) {
             backBufferImage = rpm.getBackBufferImage();
             nonAnimationBufferImage = rpm.getNonAnimationBufferImage();
-            backBufferG2d = backBufferImage.createGraphics();
-            nonAnimationG2d = nonAnimationBufferImage.createGraphics();
+            backBufferG2d = rpm.createBackBufferGraphics();
+            nonAnimationG2d = rpm.createNonAnimationBufferGraphics();
         } else {
             backBufferImage = null;
             nonAnimationBufferImage = null;
@@ -365,35 +393,39 @@ public final class MapViewer extends FreeColClientHolder {
 
         final Map map = getMap();
 
-        Rectangle allRenderingClipBounds;
-        if (dirtyClipBounds.isEmpty()) {
-            allRenderingClipBounds = clipBounds;
-        } else {
-            allRenderingClipBounds = clipBounds.union(dirtyClipBounds);
-        }
-        
-        if (!getClientOptions().isTerrainAnimationsEnabled()) {
-            allRenderingClipBounds = dirtyClipBounds;
-        }
-        
-        paintBlackBackground(backBufferG2d, allRenderingClipBounds);
-        
-        // Display the animated base tiles:
-        final TileClippingBounds animatedBaseTileTcb = new TileClippingBounds(mapViewerBounds, map, allRenderingClipBounds);
+        final long animationTick = !getClientOptions().isTerrainAnimationsEnabled() ? 0
+            : mapPanning ? panAnimationTick : System.currentTimeMillis() / 125;
+        // A camera move shifts both buffers. Only the exposed strips need rebuilding
+        // until the animation clock advances; a pan deliberately holds that clock.
+        final List<Rectangle> presentationRegions = !useBuffers
+            ? java.util.Collections.singletonList(clipBounds)
+            : animationTick != lastAnimationTick
+                ? java.util.Collections.singletonList(rpm.getBufferBounds())
+                : rpm.getDirtyRegions();
         final long initMs = now();
-        if (useBuffers) {
-            backBufferG2d.setClip(allRenderingClipBounds);
+        for (Rectangle region : presentationRegions) {
+            Graphics2D regionGraphics = (Graphics2D) backBufferG2d.create();
+            regionGraphics.setClip(region);
+            paintBlackBackground(regionGraphics, region);
+            TileClippingBounds tcb = new TileClippingBounds(mapViewerBounds, map, region);
+            regionGraphics.translate(tcb.clipLeftX, tcb.clipTopY);
+            paintEachTile(regionGraphics, tcb,
+                (tileG2d, tile) -> this.tv.displayAnimatedBaseTiles(tileG2d, tile, animationTick));
+            regionGraphics.dispose();
         }
-        backBufferG2d.translate(animatedBaseTileTcb.clipLeftX, animatedBaseTileTcb.clipTopY);
-        paintEachTile(backBufferG2d, animatedBaseTileTcb, (tileG2d, tile) -> this.tv.displayAnimatedBaseTiles(tileG2d, tile, false));
-        if (!useBuffers) {
-            backBufferG2d.translate(-animatedBaseTileTcb.clipLeftX, -animatedBaseTileTcb.clipTopY);
-        }
-               
+
         // Display everything else:
         final long animatedBaseMs = now();
         if (!dirtyClipBounds.isEmpty()) {
-            displayToNonAnimationBufferImage(mapViewerBounds, dirtyClipBounds, nonAnimationG2d, map, useBuffers);
+            if (useBuffers) {
+                for (Rectangle region : rpm.getDirtyRegions()) {
+                    Graphics2D regionGraphics = (Graphics2D) nonAnimationG2d.create();
+                    displayToNonAnimationBufferImage(mapViewerBounds, region, regionGraphics, map, true);
+                    regionGraphics.dispose();
+                }
+            } else {
+                displayToNonAnimationBufferImage(mapViewerBounds, dirtyClipBounds, nonAnimationG2d, map, false);
+            }
         }
         
         if (useBuffers) {
@@ -403,13 +435,20 @@ public final class MapViewer extends FreeColClientHolder {
         final long nonAnimatedMs = now();
         if (useBuffers) {
             backBufferG2d.setTransform(backBufferOriginTransform);
-            backBufferG2d.setClip(allRenderingClipBounds);
-            backBufferG2d.drawImage(nonAnimationBufferImage, 0, 0, null);
+            for (Rectangle region : presentationRegions) {
+                backBufferG2d.setClip(region);
+                backBufferG2d.drawImage(nonAnimationBufferImage, rpm.getBufferDrawX(), rpm.getBufferDrawY(), null);
+            }
+            lastAnimationTick = animationTick;
             backBufferG2d.dispose();
-            g2d.drawImage(backBufferImage, 0, 0, null);
+            g2d.drawImage(backBufferImage, rpm.getBufferDrawX(), rpm.getBufferDrawY(), null);
         }
         
         final long useBuffersMs = now();
+
+        // Viewport annotations stay outside the retained terrain buffers, so
+        // choosing a visible part of a region never leaves scroll artefacts.
+        displayRegionNames(g2d, size, mapViewerBounds, !dirtyClipBounds.isEmpty() && !mapPanning);
         
         // Display cursor for selected tile or active unit
         final Tile cursorTile = getVisibleCursorTile(mapViewerBounds);
@@ -525,33 +564,44 @@ public final class MapViewer extends FreeColClientHolder {
             return;
         }
         
-        rpm.prepareBuffers(mapViewerBounds, mapViewerBounds.getFocus());
+        rpm.prepareBuffers(mapViewerBounds, mapViewerBounds.getFocus(), mapPanning);
         final Rectangle dirtyClipBounds = rpm.getDirtyClipBounds();
         
         if (dirtyClipBounds.isEmpty()) {
             return;
         }
         
-        final BufferedImage nonAnimationBufferImage = rpm.getNonAnimationBufferImage();
+        final Image nonAnimationBufferImage = rpm.getNonAnimationBufferImage();
         final Map map = getMap();
-        final Graphics2D nonAnimationG2d = nonAnimationBufferImage.createGraphics();
-        displayToNonAnimationBufferImage(mapViewerBounds, dirtyClipBounds, nonAnimationG2d, map, true);
+        final Graphics2D nonAnimationG2d = rpm.createNonAnimationBufferGraphics();
+        for (Rectangle region : rpm.getDirtyRegions()) {
+            Graphics2D regionGraphics = (Graphics2D) nonAnimationG2d.create();
+            displayToNonAnimationBufferImage(mapViewerBounds, region, regionGraphics, map, true);
+            regionGraphics.dispose();
+        }
         nonAnimationG2d.dispose();
         if (FreeColDebugger.debugRendering()) {
             fullyRepaintedAreas.add(dirtyClipBounds);
         }
         rpm.markAsClean();
+        // Static pixels changed without being composited into the presentation buffer.
+        lastAnimationTick = Long.MIN_VALUE;
     }
 
     private void displayToNonAnimationBufferImage(MapViewerBounds mapViewerBounds, Rectangle dirtyClipBounds, Graphics2D nonAnimationG2d, Map map, boolean useBuffers) {
-        final TileClippingBounds tcb = new TileClippingBounds(mapViewerBounds, map, dirtyClipBounds);
-        displayNonAnimationImages(nonAnimationG2d, dirtyClipBounds, tcb, useBuffers);
+        // Tall forests, flags, units and settlement labels can originate outside
+        // a narrow exposed strip. Collect their source tiles as well, while
+        // keeping the actual paint clip restricted to the damaged pixels.
+        Rectangle collection = new Rectangle(dirtyClipBounds);
+        if (useBuffers) collection.grow(tileBounds.getWidth() * 2, tileBounds.getHeight() * 4);
+        final TileClippingBounds tcb = new TileClippingBounds(mapViewerBounds, map, collection);
+        displayNonAnimationImages(nonAnimationG2d, dirtyClipBounds, tcb, useBuffers, mapViewerBounds);
     }
 
     private void displayNonAnimationImages(Graphics2D nonAnimationG2d,
             Rectangle clipBounds,
             TileClippingBounds tcb,
-            boolean useBuffers) {
+            boolean useBuffers, MapViewerBounds bounds) {
         
         long t0 = now();
         final Player player = getMyPlayer(); // Check, can be null in map editor
@@ -567,11 +617,19 @@ public final class MapViewer extends FreeColClientHolder {
             nonAnimationG2d.setComposite(AlphaComposite.SrcOver);
             nonAnimationG2d.setClip(clipBounds);
         }
+        boolean hasUnknown = false;
+        if (useBuffers) {
+            for (Tile tile : tcb.getBaseTiles()) {
+                if (!tile.isExplored()) { hasUnknown = true; break; }
+            }
+        }
+        if (hasUnknown) unexploredBackground.paint(nonAnimationG2d, clipBounds, getMap(), bounds, lib);
+        final boolean unknownBackgroundPainted = hasUnknown;
         nonAnimationG2d.translate(tcb.clipLeftX, tcb.clipTopY);
         
         long t1 = now();
         
-        paintEachTile(nonAnimationG2d, tcb, (tileG2d, tile) -> this.tv.displayTileWithBeach(tileG2d, tile));
+        paintEachTile(nonAnimationG2d, tcb, (tileG2d, tile) -> this.tv.displayTileWithBeach(tileG2d, tile, unknownBackgroundPainted));
         
         nonAnimationG2d.setRenderingHint(RenderingHints.KEY_ANTIALIASING,
                 RenderingHints.VALUE_ANTIALIAS_ON);
@@ -610,9 +668,7 @@ public final class MapViewer extends FreeColClientHolder {
         if (shouldFogOfWarBeDisplayed(player, options)) {
             // Knowing that we have FOW, prepare a rescaling for the
             // overlay step below.
-            fow = new RescaleOp(new float[] { 0.8f, 0.8f, 0.8f, 1f },
-                                new float[] { 0, 0, 0, 0 },
-                                null);
+            fow = FOG_RESCALE;
 
             final Composite oldComposite = nonAnimationG2d.getComposite();
             nonAnimationG2d.setColor(Color.BLACK);
@@ -637,7 +693,6 @@ public final class MapViewer extends FreeColClientHolder {
         // Display the Tile overlays
         long t8 = now();
         final int colonyLabels = options.getInteger(ClientOptions.DISPLAY_COLONY_LABELS);
-        boolean withNumbers = (colonyLabels == ClientOptions.COLONY_LABELS_CLASSIC);
         paintEachTileWithExtendedImageSize(nonAnimationG2d, tcb, (tileG2d, tile) -> {
             if (!tile.isExplored()) {
                 return;
@@ -645,8 +700,7 @@ public final class MapViewer extends FreeColClientHolder {
             BufferedImage overlayImage = this.lib.getScaledOverlayImage(tile);
             RescaleOp rop = (player == null || player.canSee(tile)) ? null : fow;
             this.tv.displayTileItems(tileG2d, tile, rop, overlayImage);
-            this.tv.displaySettlementWithChipsOrPopulationNumber(tileG2d, tile,
-                withNumbers, rop);
+            this.tv.displaySettlement(tileG2d, tile, rop);
             this.tv.displayOptionalTileText(tileG2d, tile);
         });
         
@@ -667,31 +721,14 @@ public final class MapViewer extends FreeColClientHolder {
         // Display units
         long t12 = now();
         nonAnimationG2d.setColor(Color.BLACK);
-        final boolean revengeMode = getGame().isInRevengeMode();
-        if (!revengeMode) {
-            paintEachTile(nonAnimationG2d, tcb.getTopLeftDirtyTile(), tcb.getUnitTiles(), (tileG2d, tile) -> {
-                final Unit unit = mapViewerState.findUnitInFront(tile);
-                if (unit == null || mapViewerState.getUnitAnimator().isOutForAnimation(unit)) {
-                    return;
-                }
-                displayUnit(tileG2d, unit);
-            });
-        } else {
-            final BufferedImage darkness = this.lib.getScaledImage(ImageLibrary.DARKNESS);
-            paintEachTileWithSuperExtendedImageSize(nonAnimationG2d, tcb, (tileG2d, tile) -> {
-                final Unit unit = mapViewerState.findUnitInFront(tile);
-                if (unit == null || mapViewerState.getUnitAnimator().isOutForAnimation(unit)) {
-                    return;
-                }
-                
-                if (unit.isUndead()) {
-                    this.tv.displayCenteredImage(tileG2d, darkness);
-                }
-                displayUnit(tileG2d, unit);
+        paintEachTile(nonAnimationG2d, tcb.getTopLeftDirtyTile(), tcb.getUnitTiles(), (tileG2d, tile) -> {
+            final Unit unit = mapViewerState.findUnitInFront(tile);
+            if (unit == null || mapViewerState.getUnitAnimator().isOutForAnimation(unit)) {
+                return;
+            }
+            displayUnit(tileG2d, unit);
+        });
 
-            });
-        }
-        
         long t13 = now();
         paintEachTileWithExtendedImageSize(nonAnimationG2d, tcb, (tileG2d, tile) -> {
             if (!tile.isExplored()) {
@@ -699,9 +736,10 @@ public final class MapViewer extends FreeColClientHolder {
             }
             BufferedImage overlayImage = this.lib.getScaledAboveTileImage(tile);
             if (overlayImage != null) {
+                final java.awt.Point offset = this.lib.getAboveTileImageOffset(tile);
             	tileG2d.drawImage(overlayImage,
-            			(tileBounds.getWidth() - overlayImage.getWidth()) / 2,
-            			(tileBounds.getHeight() - overlayImage.getHeight()) / 2,
+            			(tileBounds.getWidth() - overlayImage.getWidth()) / 2 + offset.x,
+            			(tileBounds.getHeight() - overlayImage.getHeight()) / 2 + offset.y,
             			null);
             }
         });
@@ -760,6 +798,13 @@ public final class MapViewer extends FreeColClientHolder {
         }
     }
 
+
+    private void displayRegionNames(Graphics2D graphics, Dimension size, MapViewerBounds bounds, boolean invalidated) {
+        if (getClientOptions().getBoolean(ClientOptions.DISPLAY_REGION_NAMES)) {
+            regionLabels.paint(graphics, getMap(), getMyPlayer(), bounds, size,
+                lib.getScaleFactor(), invalidated, mapPanning);
+        }
+    }
 
     private void displayAreasInMapEditor(Graphics2D nonAnimationG2d, TileClippingBounds tcb) {
         if (!getFreeColClient().isMapEditor()) {
@@ -859,28 +904,19 @@ public final class MapViewer extends FreeColClientHolder {
 
     private void displayGrid(Graphics2D g2d, final ClientOptions options, final TileClippingBounds tcb) {
         if (options.getBoolean(ClientOptions.DISPLAY_GRID)) {
-            // Generate a zigzag GeneralPath
             final AffineTransform baseTransform = g2d.getTransform();
-            GeneralPath gridPath = new GeneralPath();
-            gridPath.moveTo(0, 0);
-            int nextX = tileBounds.getHalfWidth();
-            int nextY = -tileBounds.getHalfHeight();
-            for (int i = 0; i <= ((tcb.getBottomRightDirtyTile().getX() - tcb.getTopLeftDirtyTile().getX()) * 2 + 1); i++) {
-                gridPath.lineTo(nextX, nextY);
-                nextX += tileBounds.getHalfWidth();
-                nextY = (nextY == 0) ? -tileBounds.getHalfHeight() : 0;
-            }
-
-            // Display the grid
-            g2d.setStroke(mapViewerScaledUtils.getGridStroke());
-            g2d.setColor(Color.BLACK);
+            // The sprite contains only the two upper edges, so shared edges
+            // never darken twice. Cache an entire row rather than blitting
+            // hundreds of individual tile outlines during every repaint.
+            final BufferedImage gridRow = mapViewerScaledUtils.getGridRow(lib,
+                    tcb.getBottomRightDirtyTile().getX() - tcb.getTopLeftDirtyTile().getX() + 2);
             for (int row = tcb.getTopLeftDirtyTile().getY(); row <= tcb.getBottomRightDirtyTile().getY(); row++) {
                 g2d.translate(0, tileBounds.getHalfHeight());
                 AffineTransform rowTransform = g2d.getTransform();
                 if ((row & 1) == 1) {
                     g2d.translate(tileBounds.getHalfWidth(), 0);
                 }
-                g2d.draw(gridPath);
+                g2d.drawImage(gridRow, 0, -tileBounds.getHalfHeight(), null);
                 g2d.setTransform(rowTransform);
             }
             g2d.setTransform(baseTransform);
@@ -903,133 +939,122 @@ public final class MapViewer extends FreeColClientHolder {
         String name = Messages.message(settlement.getLocationLabelFor(player));
         if (name == null) return;
 
-        Color backgroundColor = settlement.getOwner().getNationColor();
-        if (backgroundColor == null) backgroundColor = Color.WHITE;
-        // int yOffset = this.lib.getSettlementImage(settlement).getHeight() + 1;
+        Color nationColor = settlement.getOwner().getNationColor();
+        if (nationColor == null) nationColor = Color.WHITE;
         int yOffset = tileBounds.getHeight();
-        switch (colonyLabels) {
-        case ClientOptions.COLONY_LABELS_CLASSIC:
-            BufferedImage img = this.lib.getStringImage(g2d, name, backgroundColor,
-                    mapViewerScaledUtils.getFontNormal());
-            g2d.drawImage(img, rop, (tileBounds.getWidth() - img.getWidth())/2 + 1,
-                          yOffset);
-            break;
+        // A fort's name is smaller than a settlement's.
+        final Font labelFont = (settlement instanceof Fort
+            && mapViewerScaledUtils.getFontProduction() != null)
+            ? mapViewerScaledUtils.getFontProduction()
+            : mapViewerScaledUtils.getFontNormal();
+        final boolean classic = colonyLabels == ClientOptions.COLONY_LABELS_CLASSIC;
+        final Color labelColor = new Color(nationColor.getRed(), nationColor.getGreen(),
+            nationColor.getBlue(), 128);
+        final BufferedImage nameImage = classic
+            ? this.lib.getStringImage(g2d, name, nationColor, labelFont)
+            : createLabel(g2d, name, labelFont, labelColor);
+        if (!classic) yOffset -= nameImage.getHeight() / 2;
 
-        case ClientOptions.COLONY_LABELS_MODERN:
-        default:
-            backgroundColor = new Color(backgroundColor.getRed(),
-                                        backgroundColor.getGreen(),
-                                        backgroundColor.getBlue(), 128);
-            TextSpecification[] specs = new TextSpecification[1];
-            if (settlement instanceof Colony
-                && settlement.getOwner() == player) {
-                Colony colony = (Colony) settlement;
-                BuildableType buildable = colony.getCurrentlyBuilding();
-                if (buildable != null && mapViewerScaledUtils.getFontProduction() != null) {
-                    specs = new TextSpecification[2];
-                    String t = Messages.getName(buildable) + " " +
-                        Turn.getTurnsText(colony.getTurnsToComplete(buildable));
-                    specs[1] = new TextSpecification(t, mapViewerScaledUtils.getFontProduction());
-                }
-            }
-            specs[0] = new TextSpecification(name, mapViewerScaledUtils.getFontNormal());
+        final int nameX = classic
+            ? (tileBounds.getWidth() - nameImage.getWidth()) / 2 + 1
+            : tileBounds.getWidth() / 2 - nameImage.getWidth() / 2;
+        final int spacing = Math.max(2, this.lib.scaleInt(3));
+        final boolean capital = settlement instanceof Colony
+            ? ((Colony) settlement).isColonialCapital() : settlement.isCapital();
+        g2d.drawImage(nameImage, rop, nameX, yOffset);
 
-            BufferedImage nameImage = createLabel(g2d, specs, backgroundColor);
-            int spacing = this.lib.scaleInt(3);
-            BufferedImage leftImage = null;
-            BufferedImage rightImage = null;
-            if (settlement instanceof Colony) {
-                Colony colony = (Colony)settlement;
-                String string = Integer.toString(colony.getApparentUnitCount());
-                leftImage = createLabel(g2d, string,
-                    ((colony.getPreferredSizeChange() > 0)
-                        ? mapViewerScaledUtils.getFontItalic() : mapViewerScaledUtils.getFontNormal()),
-                    backgroundColor);
-                if (player.owns(settlement)) {
-                    int bonusProduction = colony.getProductionBonus();
-                    if (bonusProduction != 0) {
-                        String bonus = (bonusProduction > 0)
-                            ? "+" + bonusProduction
-                            : Integer.toString(bonusProduction);
-                        rightImage = createLabel(g2d, bonus, mapViewerScaledUtils.getFontNormal(),
-                                                 backgroundColor);
-                    }
-                }
-            } else if (settlement instanceof IndianSettlement) {
-                IndianSettlement is = (IndianSettlement) settlement;
-                if (is.getType().isCapital()) {
-                    leftImage = createCapitalLabel(nameImage.getHeight(),
-                        5, backgroundColor);
-                }
-                
-                Unit missionary = is.getMissionary();
-                if (missionary != null) {
-                    boolean expert = missionary.hasAbility(Ability.EXPERT_MISSIONARY);
-                    backgroundColor = missionary.getOwner().getNationColor();
-                    backgroundColor = new Color(backgroundColor.getRed(),
-                                                backgroundColor.getGreen(),
-                                                backgroundColor.getBlue(), 128);
-                    rightImage = createReligiousMissionLabel(nameImage.getHeight(), 5,
-                                                             backgroundColor, expert);
-                }
+        final Colony ownColony = settlement instanceof Colony && settlement.getOwner() == player
+            ? (Colony) settlement : null;
+        if (capital || ownColony != null) {
+            final BufferedImage stats = createSettlementStats(g2d, ownColony, capital,
+                nationColor, classic ? null : labelColor);
+            g2d.drawImage(stats, rop, nameX + (nameImage.getWidth() - stats.getWidth()) / 2,
+                yOffset + nameImage.getHeight() + Math.max(1, this.lib.scaleInt(2)));
+        }
+        if (!classic && settlement instanceof IndianSettlement) {
+            final IndianSettlement is = (IndianSettlement) settlement;
+            final Unit missionary = is.getMissionary();
+            if (missionary != null) {
+                final Color missionaryColor = missionary.getOwner().getNationColor();
+                final Color missionColor = new Color(missionaryColor.getRed(),
+                    missionaryColor.getGreen(), missionaryColor.getBlue(), 128);
+                final BufferedImage mission = createReligiousMissionLabel(nameImage.getHeight(), 5,
+                    missionColor, missionary.hasAbility(Ability.EXPERT_MISSIONARY));
+                g2d.drawImage(mission, rop, nameX + nameImage.getWidth() + spacing, yOffset);
             }
-            
-            int xOffset = tileBounds.getWidth() / 2 - nameImage.getWidth() / 2
-                    - ((leftImage == null) ? 0 : leftImage.getWidth() + spacing);
-            yOffset -= nameImage.getHeight() / 2;
-            if (leftImage != null) {
-                g2d.drawImage(leftImage, rop, xOffset, yOffset);
-                xOffset += leftImage.getWidth() + spacing;
-            }
-            g2d.drawImage(nameImage, rop, xOffset, yOffset);
-            if (rightImage != null) {
-                xOffset += nameImage.getWidth() + spacing;
-                g2d.drawImage(rightImage, rop, xOffset, yOffset);
-            }
-            break;
         }
     }
 
-    /**
-     * Draws the pentagram indicating a native capital.
-     *
-     * @param extent The nominal height of the image.
-     * @param padding Padding to add around the image.
-     * @param backgroundColor The image background color.
-     * @return A suitable {@code BufferedImage}.
-     */
-    private static BufferedImage createCapitalLabel(int extent, int padding,
-                                                    Color backgroundColor) {
-        // create path
-        double deg2rad = Math.PI/180.0;
-        double angle = -90.0 * deg2rad;
-        double offset = extent * 0.5;
-        double size1 = (extent - padding - padding) * 0.5;
+    private BufferedImage createSettlementStats(Graphics2D g2d, Colony colony, boolean capital,
+                                                Color nationColor, Color labelColor) {
+        final int iconSize = Math.max(8, this.lib.scaleInt(15));
+        final int spacing = Math.max(2, this.lib.scaleInt(3));
+        final boolean classic = labelColor == null;
+        final int inset = classic ? 0 : spacing;
+        final Font productionFont = mapViewerScaledUtils.getFontProduction();
+        final Font font = productionFont != null ? productionFont
+            : mapViewerScaledUtils.getFontNormal().deriveFont(Math.max(8f, iconSize * 0.75f));
+        final FontMetrics metrics = g2d.getFontMetrics(font);
+        final int iconExtent = this.lib.getOutlinedColonyStatusIconExtent(iconSize);
+        final int height = Math.max(iconExtent, metrics.getHeight());
+        final int badgeWidth = Math.max(height, iconExtent + 2 * inset);
+        final int government = colony == null ? 0 : colony.getProductionBonus();
+        final String population = colony == null ? "" : Integer.toString(colony.getApparentUnitCount());
+        final BufferedImage outlinedCount = classic && colony != null
+            ? this.lib.getStringImage(g2d, population, nationColor, font) : null;
+        final TextLayout count = colony != null
+            ? new TextLayout(population, font, g2d.getFontRenderContext()) : null;
+        final Rectangle digits = count == null ? new Rectangle() : count.getPixelBounds(null, 0, 0);
+        final int countWidth = outlinedCount == null ? digits.width + spacing : outlinedCount.getWidth();
+        final int populationWidth = colony == null ? 0 : iconExtent + countWidth + 2 * inset;
+        final int populationX = capital ? badgeWidth + spacing : 0;
+        final int governmentX = populationX + populationWidth + spacing;
+        final int width = colony == null ? badgeWidth
+            : government == 0 ? populationX + populationWidth : governmentX + badgeWidth;
+        final BufferedImage image = ImageUtils.createBufferedImage(width, height);
 
-        GeneralPath path = new GeneralPath();
-        path.moveTo(Math.cos(angle) * size1 + offset, Math.sin(angle) * size1 + offset);
-        for (int i = 0; i < 4; i++) {
-            angle += 144 * deg2rad;
-            path.lineTo(Math.cos(angle) * size1 + offset, Math.sin(angle) * size1 + offset);
+        final Graphics2D g = image.createGraphics();
+        g.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
+        final int radius = Math.max(4, this.lib.scaleInt(8));
+        final int iconY = (height - iconExtent) / 2;
+        final int badgeIconX = (badgeWidth - iconExtent) / 2;
+        if (capital) {
+            if (!classic) {
+                g.setColor(labelColor);
+                g.fillRoundRect(0, 0, badgeWidth, height, radius, radius);
+            }
+            g.drawImage(this.lib.getOutlinedColonyStatusIcon("capital", iconSize),
+                badgeIconX, iconY, null);
         }
-        path.closePath();
+        if (colony != null) {
+            if (!classic) {
+                g.setColor(labelColor);
+                g.fillRoundRect(populationX, 0, populationWidth, height, radius, radius);
+                if (government != 0) {
+                    g.fillRoundRect(governmentX, 0, badgeWidth, height, radius, radius);
+                }
+            }
+            g.drawImage(this.lib.getOutlinedColonyStatusIcon("population", iconSize),
+                populationX + inset, iconY, null);
+            if (government != 0) {
+                final String status = government < 0 ? "loyalists" : "rebels";
+                g.drawImage(this.lib.getOutlinedColonyStatusIcon(status, iconSize),
+                    governmentX + badgeIconX, iconY, null);
+            }
 
-        // draw everything
-        BufferedImage bi = ImageUtils.createBufferedImage(extent, extent);
-        Graphics2D g2d = bi.createGraphics();
-        g2d.setRenderingHint(RenderingHints.KEY_RENDERING,
-                             RenderingHints.VALUE_RENDER_QUALITY);
-        g2d.setRenderingHint(RenderingHints.KEY_ANTIALIASING,
-                             RenderingHints.VALUE_ANTIALIAS_ON);
-        g2d.setColor(backgroundColor);
-        g2d.fill(new RoundRectangle2D.Float(0, 0, extent, extent, padding, padding));
-        g2d.setColor(Color.BLACK);
-        g2d.setStroke(new BasicStroke(2.4f, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND));
-        g2d.draw(path);
-        g2d.setColor(Color.WHITE);
-        g2d.fill(path);
-        g2d.dispose();
-        return bi;
+            final int countX = populationX + inset + iconExtent;
+            final int countY = (height - digits.height) / 2;
+            if (classic) {
+                g.drawImage(outlinedCount, countX, countY - digits.y - metrics.getMaxAscent(), null);
+            } else {
+                g.setRenderingHint(RenderingHints.KEY_FRACTIONALMETRICS,
+                    RenderingHints.VALUE_FRACTIONALMETRICS_ON);
+                g.setColor(ImageLibrary.makeForegroundColor(labelColor));
+                count.draw(g, countX - digits.x, countY - digits.y);
+            }
+        }
+        g.dispose();
+        return image;
     }
 
     /**
@@ -1044,49 +1069,15 @@ public final class MapViewer extends FreeColClientHolder {
      */
     private static BufferedImage createLabel(Graphics2D g2d, String text,
                                              Font font, Color backgroundColor) {
-        TextSpecification[] specs = new TextSpecification[1];
-        specs[0] = new TextSpecification(text, font);
-        return createLabel(g2d, specs, backgroundColor);
-    }
-
-    /**
-     * Creates an BufferedImage that shows the given text centred on a
-     * translucent rounded rectangle with the given color.
-     *
-     * @param g2d a {@code Graphics2D}
-     * @param textSpecs a {@code TextSpecification} array
-     * @param backgroundColor a {@code Color}
-     * @return a {@code BufferedImage}
-     */
-    private static BufferedImage createLabel(Graphics2D g2d,
-                                             TextSpecification[] textSpecs,
-                                             Color backgroundColor) {
-        int hPadding = 15;
-        int vPadding = 10;
-        int linePadding = 5;
-        int width = 0;
-        int height = vPadding;
-        int i;
-
-        TextSpecification spec;
-        TextLayout[] labels = new TextLayout[textSpecs.length];
-        TextLayout label;
-
-        for (i = 0; i < textSpecs.length; i++) {
-            spec = textSpecs[i];
-            label = new TextLayout(spec.text, spec.font,
-                                   g2d.getFontRenderContext());
-            labels[i] = label;
-            Rectangle textRectangle = label.getPixelBounds(null, 0, 0);
-            width = Math.max(width, textRectangle.width + hPadding);
-            if (i > 0) height += linePadding;
-            height += (int) (label.getAscent() + label.getDescent());
-        }
-
-        int radius = Math.min(hPadding, vPadding);
-
-        BufferedImage bi = ImageUtils.createBufferedImage(width, height);
-        Graphics2D g2 = bi.createGraphics();
+        final int hPadding = 15;
+        final int vPadding = 10;
+        final int radius = Math.min(hPadding, vPadding);
+        final TextLayout label = new TextLayout(text, font, g2d.getFontRenderContext());
+        final Rectangle textRectangle = label.getPixelBounds(null, 0, 0);
+        final int width = textRectangle.width + hPadding;
+        final int height = vPadding + (int) (label.getAscent() + label.getDescent());
+        final BufferedImage bi = ImageUtils.createBufferedImage(width, height);
+        final Graphics2D g2 = bi.createGraphics();
         g2.setRenderingHint(RenderingHints.KEY_RENDERING,
                             RenderingHints.VALUE_RENDER_QUALITY);
         g2.setRenderingHint(RenderingHints.KEY_ANTIALIASING,
@@ -1096,14 +1087,8 @@ public final class MapViewer extends FreeColClientHolder {
         g2.setColor(backgroundColor);
         g2.fill(new RoundRectangle2D.Float(0, 0, width, height, radius, radius));
         g2.setColor(ImageLibrary.makeForegroundColor(backgroundColor));
-        float y = vPadding / 2.0f;
-        for (i = 0; i < labels.length; i++) {
-            Rectangle textRectangle = labels[i].getPixelBounds(null, 0, 0);
-            float x = (width - textRectangle.width) / 2.0f;
-            y += labels[i].getAscent();
-            labels[i].draw(g2, x, y);
-            y += labels[i].getDescent() + linePadding;
-        }
+        label.draw(g2, (width - textRectangle.width) / 2.0f,
+            vPadding / 2.0f + label.getAscent());
         g2.dispose();
         return bi;
     }
@@ -1244,21 +1229,40 @@ public final class MapViewer extends FreeColClientHolder {
      * @param unit The Unit to draw.
      */
     void displayUnit(Graphics2D g2d, Unit unit) {
-        final Player player = getMyPlayer();
+        Direction facing = unit.getFacing();
+        displayUnit(g2d, unit, getUnitImage(unit, facing), facing);
+    }
 
-        // Draw the unit.
-        // If unit is sentry, draw in grayscale
+    BufferedImage getUnitImage(Unit unit, Direction facing) {
+        final Player player = getMyPlayer();
         boolean fade = (unit.getState() == Unit.UnitState.SENTRY)
             || (unit.hasTile()
                 && player != null && !player.canSee(unit.getTile()));
-        BufferedImage image = this.lib.getScaledUnitImage(unit, fade);
-        Point p = calculateUnitImagePositionInTile(image);
-        g2d.drawImage(image, p.x, p.y, null);
+        return this.lib.getMapUnitImage(unit, fade, facing);
+    }
+
+    void displayUnit(Graphics2D g2d, Unit unit, BufferedImage image, Direction facing) {
+        final Player player = getMyPlayer();
+        Point p = calculateUnitImagePositionInTile(unit, image);
+        if (!unit.isNaval() && facing == Direction.W) {
+            g2d.drawImage(image, p.x + image.getWidth(), p.y,
+                -image.getWidth(), image.getHeight(), null);
+        } else {
+            g2d.drawImage(image, p.x, p.y, null);
+        }
 
         // Draw an occupation and nation indicator.
         String text = Messages.message(unit.getOccupationLabel(player, false));
-        g2d.drawImage(this.lib.getOccupationIndicatorChip(g2d, unit, text),
-                      this.lib.scaleInt(TileViewer.STATE_OFFSET_X), 0, null);
+        BufferedImage chip = this.lib.getOccupationIndicatorChip(g2d, unit, text);
+        // Naval sprites overhang the upper part of the tile. Use the water
+        // beside the lower-left side of the hull for the indicator.
+        boolean naval = unit.isNaval();
+        int stateX = naval ? Math.max(lib.scaleInt(5), p.x - chip.getWidth() - lib.scaleInt(3))
+            : lib.scaleInt(TileViewer.STATE_OFFSET_X);
+        int stateY = naval ? Math.max(0, Math.min(
+            tileBounds.getHalfHeight() + lib.scaleInt(2),
+            tileBounds.getHeight() - chip.getHeight())) : 0;
+        g2d.drawImage(chip, stateX, stateY, null);
 
         // Draw one small line for each additional unit (like in civ3).
         int unitsOnTile = 0;
@@ -1271,14 +1275,16 @@ public final class MapViewer extends FreeColClientHolder {
         }
         if (unitsOnTile > 1) {
             g2d.setColor(Color.WHITE);
-            int unitLinesY = TileBounds.OTHER_UNITS_OFFSET_Y;
-            int x1 = this.lib.scaleInt(TileViewer.STATE_OFFSET_X
-                + TileBounds.OTHER_UNITS_OFFSET_X);
-            int x2 = this.lib.scaleInt(TileViewer.STATE_OFFSET_X
+            int unitLinesY = stateY + TileBounds.OTHER_UNITS_OFFSET_Y;
+            int x1 = naval ? stateX + lib.scaleInt(TileBounds.OTHER_UNITS_OFFSET_X)
+                : lib.scaleInt(TileViewer.STATE_OFFSET_X + TileBounds.OTHER_UNITS_OFFSET_X);
+            int x2 = naval ? x1 + lib.scaleInt(TileBounds.OTHER_UNITS_WIDTH)
+                : lib.scaleInt(TileViewer.STATE_OFFSET_X
                 + TileBounds.OTHER_UNITS_OFFSET_X + TileBounds.OTHER_UNITS_WIDTH);
+            int lineGap = naval ? Math.max(1, lib.scaleInt(2)) : 2;
             for (int i = 0; i < unitsOnTile && i < TileBounds.MAX_OTHER_UNITS; i++) {
                 g2d.drawLine(x1, unitLinesY, x2, unitLinesY);
-                unitLinesY += 2;
+                unitLinesY += lineGap;
             }
         }
         
@@ -1286,21 +1292,21 @@ public final class MapViewer extends FreeColClientHolder {
             final int offsetX = lib.scaleInt(8);
             final int hitpointsBarWidth = lib.scaleInt(5);
             final int hitpointsBarMargin = lib.scaleInt(5);
-            final int fullHeight = tileBounds.getHeight() - 2 * hitpointsBarMargin;
+            final int barX = naval ? stateX + (chip.getWidth() - hitpointsBarWidth) / 2
+                : hitpointsBarMargin + hitpointsBarWidth + offsetX;
+            final int barY = naval ? 0
+                : hitpointsBarMargin - lib.scaleInt(TileBounds.UNIT_OFFSET);
+            final int fullHeight = naval ? Math.max(0, stateY - lib.scaleInt(3))
+                : tileBounds.getHeight() - 2 * hitpointsBarMargin;
             final int filledHeight = (int) (fullHeight * (((float) unit.getHitPoints()) / unit.getMaximumHitPoints()));
             g2d.setColor(new Color(0, 255, 0, 255));
-            g2d.fillRect(hitpointsBarMargin + hitpointsBarWidth + offsetX,
-                    hitpointsBarMargin - this.lib.scaleInt(TileBounds.UNIT_OFFSET)
-                    + fullHeight - filledHeight,
+            g2d.fillRect(barX, barY + fullHeight - filledHeight,
                     hitpointsBarWidth,
                     filledHeight);
             final Stroke defaultStroke = g2d.getStroke();
             g2d.setStroke(new BasicStroke(lib.scaleInt(1)));
             g2d.setColor(Color.BLACK);
-            g2d.drawRect(hitpointsBarMargin + hitpointsBarWidth + offsetX,
-                    hitpointsBarMargin - this.lib.scaleInt(TileBounds.UNIT_OFFSET),
-                    hitpointsBarWidth,
-                    fullHeight);
+            g2d.drawRect(barX, barY, hitpointsBarWidth, fullHeight);
             g2d.setStroke(defaultStroke);
         }
 
@@ -1361,13 +1367,17 @@ public final class MapViewer extends FreeColClientHolder {
     /**
      * Gets the coordinates to draw a unit in a given tile.
      *
-     * @param unitImage The unit's image
+     * @param unit The unit being drawn.
+     * @param unitImage The unit's image.
      * @return The coordinates where the unit should be drawn on screen
      */
-    private Point calculateUnitImagePositionInTile(BufferedImage unitImage) {
+    Point calculateUnitImagePositionInTile(Unit unit, BufferedImage unitImage) {
         int unitX = (tileBounds.getWidth() - unitImage.getWidth()) / 2;
-        int unitY = (tileBounds.getHeight() - unitImage.getHeight()) / 2
-            - this.lib.scaleInt(TileBounds.UNIT_OFFSET);
+        // Ships share a waterline inside the lower half of the tile.
+        int unitY = unit.isNaval()
+            ? tileBounds.getHeight() - this.lib.scaleInt(9) - unitImage.getHeight()
+            : (tileBounds.getHeight() - unitImage.getHeight()) / 2
+                - this.lib.scaleInt(TileBounds.UNIT_OFFSET);
         return new Point(unitX, unitY);
     }
 
@@ -1394,74 +1404,27 @@ public final class MapViewer extends FreeColClientHolder {
                 c = owner.getNationColor();
             if (c == null)
                 c = Color.WHITE;
+            // Extended source-tile passes are needed for outlines reaching across
+            // tile edges. A tint bitmap covers only its own tile: do not generate
+            // its expensive ownership mask when all its pixels are outside the clip.
+            if (opaque && type == BorderType.COUNTRY
+                    && g2d.hitClip(0, 0, tileBounds.getWidth(), tileBounds.getHeight())) {
+                BufferedImage tint = mapViewerScaledUtils.getTerritorialTint(tile, c);
+                if (tint != null) g2d.drawImage(tint, 0, 0,
+                        tileBounds.getWidth(), tileBounds.getHeight(), null);
+            }
             Color newColor = new Color(c.getRed(), c.getGreen(), c.getBlue(),
-                                 (opaque) ? 255 : 100);
+                    type == BorderType.COUNTRY ? (opaque ? 180 : 65) : (opaque ? 255 : 100));
             g2d.setColor(newColor);
-            GeneralPath path = new GeneralPath(GeneralPath.WIND_EVEN_ODD);
-            final EnumMap<Direction, Float> borderPoints = mapViewerScaledUtils.getBorderPoints();
-            EnumMap<Direction, Float> controlPoints = mapViewerScaledUtils.getControlPoints();
-            
-            path.moveTo(borderPoints.get(Direction.longSides.get(0)).x,
-                    borderPoints.get(Direction.longSides.get(0)).y);
-            for (Direction d : Direction.longSides) {
-                Tile otherTile = tile.getNeighbourOrNull(d);
-                Direction next = d.getNextDirection();
-                Direction next2 = next.getNextDirection();
-                if (otherTile == null
-                    || (type == BorderType.COUNTRY && !owner.owns(otherTile))
-                    || (type == BorderType.REGION && otherTile.getRegion() != region)) {
-                    Tile tile1 = tile.getNeighbourOrNull(next);
-                    Tile tile2 = tile.getNeighbourOrNull(next2);
-                    if (tile2 == null
-                        || (type == BorderType.COUNTRY && !owner.owns(tile2))
-                        || (type == BorderType.REGION && tile2.getRegion() != region)) {
-                        // small corner
-                        path.lineTo(borderPoints.get(next).x,
-                                borderPoints.get(next).y);
-                        path.quadTo(controlPoints.get(next).x,
-                                controlPoints.get(next).y,
-                                borderPoints.get(next2).x,
-                                borderPoints.get(next2).y);
-                    } else {
-                        int dx = 0, dy = 0;
-                        switch(d) {
-                        case NW: dx = tileBounds.getHalfWidth(); dy = -tileBounds.getHalfHeight(); break;
-                        case NE: dx = tileBounds.getHalfWidth(); dy = tileBounds.getHalfHeight(); break;
-                        case SE: dx = -tileBounds.getHalfWidth(); dy = tileBounds.getHalfHeight(); break;
-                        case SW: dx = -tileBounds.getHalfWidth(); dy = -tileBounds.getHalfHeight(); break;
-                        default: break;
-                        }
-                        if (tile1 != null
-                            && ((type == BorderType.COUNTRY && owner.owns(tile1))
-                                || (type == BorderType.REGION && tile1.getRegion() == region))) {
-                            // short straight line
-                            path.lineTo(borderPoints.get(next).x,
-                                    borderPoints.get(next).y);
-                            // big corner
-                            Direction previous = d.getPreviousDirection();
-                            Direction previous2 = previous.getPreviousDirection();
-                            int ddx = 0, ddy = 0;
-                            switch(d) {
-                            case NW: ddy = -tileBounds.getHeight(); break;
-                            case NE: ddx = tileBounds.getWidth(); break;
-                            case SE: ddy = tileBounds.getHeight(); break;
-                            case SW: ddx = -tileBounds.getWidth(); break;
-                            default: break;
-                            }
-                            path.quadTo(controlPoints.get(previous).x + dx,
-                                        controlPoints.get(previous).y + dy,
-                                        borderPoints.get(previous2).x + ddx,
-                                        borderPoints.get(previous2).y + ddy);
-                        } else {
-                            // straight line
-                            path.lineTo(borderPoints.get(d).x + dx,
-                                    borderPoints.get(d).y + dy);
-                        }
-                    }
-                } else {
-                    path.moveTo(borderPoints.get(next2).x,
-                            borderPoints.get(next2).y);
-                }
+            java.awt.Shape path = TerritorialBorderGeometry.path(direction -> {
+                Tile neighbour = tile.getNeighbourOrNull(direction);
+                return neighbour != null && (type == BorderType.COUNTRY
+                    ? owner.owns(neighbour) : neighbour.getRegion() == region);
+            });
+            if (tileBounds.getWidth() != 128 || tileBounds.getHeight() != 64) {
+                path = java.awt.geom.AffineTransform.getScaleInstance(
+                    tileBounds.getWidth() / 128.0, tileBounds.getHeight() / 64.0)
+                    .createTransformedShape(path);
             }
             g2d.draw(path);
             g2d.setColor(oldColor);
@@ -1596,25 +1559,7 @@ public final class MapViewer extends FreeColClientHolder {
         paintEachTile(g2d, tcb.getTopLeftDirtyTile(), tcb.getExtendedTiles(), c);
     }
     
-    /**
-     * Paints all "dirty" tiles and includes
-     * {@link TileClippingBounds#getSuperExtendedTiles() many extra tiles} to be rendered.
-     * 
-     * This method should only be used if the rendered graphics can go way
-     * beyond the tile size.
-     * 
-     * @param g2d The {@code Graphics2D} that is used for rendering.
-     * @param tcb The bounds used for clipping the area to be rendered.
-     * @param c A callback that should render the tile. The coordinates for the
-     *      {@code Graphics2D}, that's provided by the, callback will be
-     *      translated so that position (0, 0) is the upper left corner of the
-     *      tile image (that is, outside of the tile diamond itself).
-     */
-    private void paintEachTileWithSuperExtendedImageSize(Graphics2D g2d, TileClippingBounds tcb, TileRenderingCallback c) {
-        paintEachTile(g2d, tcb.getTopLeftDirtyTile(), tcb.getSuperExtendedTiles(), c);
-    }
-    
-    private void paintEachTile(Graphics2D g2d, Map.Position firstTile, List<Tile> tiles, TileRenderingCallback c) {
+private void paintEachTile(Graphics2D g2d, Map.Position firstTile, List<Tile> tiles, TileRenderingCallback c) {
         if (tiles.isEmpty()) {
             return;
         }
@@ -1647,8 +1592,7 @@ public final class MapViewer extends FreeColClientHolder {
      * 
      * The list of tiles to be repainted depends on the possible image sizes
      * that can be drawn on a tile: {@link #getBaseTiles() baseTiles},
-     * {@link #getExtendedTiles() extendedTiles} and
-     * {@link #getSuperExtendedTiles() superExtendedTiles}.
+     * {@link #getExtendedTiles() extendedTiles}.
      */
     private static final class TileClippingBounds {
         private final Map.Position topLeftDirtyTile;
@@ -1659,21 +1603,20 @@ public final class MapViewer extends FreeColClientHolder {
         private final List<Tile> baseTiles;
         private final List<Tile> unitTiles;
         private final List<Tile> extendedTiles;
-        private final List<Tile> superExtendedTiles;
         
         private TileClippingBounds(MapViewerBounds mapViewerBounds, Map map, Rectangle clipBounds) {
             final TileBounds tileBounds = mapViewerBounds.getTileBounds();
-            final int firstRowTiles = (clipBounds.y - mapViewerBounds.getTopLeftVisibleTilePoint().y) / tileBounds.getHalfHeight() - 1;
+            final int firstRowTiles = Math.floorDiv(clipBounds.y - mapViewerBounds.getTopLeftVisibleTilePoint().y, tileBounds.getHalfHeight()) - 1;
             this.clipTopY = mapViewerBounds.getTopLeftVisibleTilePoint().y + firstRowTiles * tileBounds.getHalfHeight();
             final int firstRow = mapViewerBounds.getTopLeftVisibleTile().getY() + firstRowTiles;
             
-            final int firstColumnTiles = (clipBounds.x - mapViewerBounds.getTopLeftVisibleTilePoint().x) / tileBounds.getWidth() - 1;
+            final int firstColumnTiles = Math.floorDiv(clipBounds.x - mapViewerBounds.getTopLeftVisibleTilePoint().x, tileBounds.getWidth()) - 1;
             this.clipLeftX = mapViewerBounds.getTopLeftVisibleTilePoint().x + firstColumnTiles * tileBounds.getWidth();
             final int firstColumn = mapViewerBounds.getTopLeftVisibleTile().getX() + firstColumnTiles;
             
-            final int lastRowTiles = (clipBounds.y + clipBounds.height - mapViewerBounds.getTopLeftVisibleTilePoint().y) / tileBounds.getHalfHeight();
+            final int lastRowTiles = Math.floorDiv(clipBounds.y + clipBounds.height - mapViewerBounds.getTopLeftVisibleTilePoint().y, tileBounds.getHalfHeight());
             final int lastRow = mapViewerBounds.getTopLeftVisibleTile().getY() + lastRowTiles;
-            final int lastColumnTiles = (clipBounds.x + clipBounds.width - mapViewerBounds.getTopLeftVisibleTilePoint().x) / tileBounds.getWidth();
+            final int lastColumnTiles = Math.floorDiv(clipBounds.x + clipBounds.width - mapViewerBounds.getTopLeftVisibleTilePoint().x, tileBounds.getWidth());
             final int lastColumn = mapViewerBounds.getTopLeftVisibleTile().getX() + lastColumnTiles;
 
             this.topLeftDirtyTile = new Map.Position(firstColumn, firstRow);
@@ -1708,11 +1651,6 @@ public final class MapViewer extends FreeColClientHolder {
                     subMapWidth,
                     subMapHeight + 2);
             
-            superExtendedTiles = map.subMap(
-                    topLeftDirtyTile.getX() - 2,
-                    topLeftDirtyTile.getY() - 4,
-                    subMapWidth + 4,
-                    subMapHeight + 8);
         }
 
         public Map.Position getTopLeftDirtyTile() {
@@ -1753,16 +1691,7 @@ public final class MapViewer extends FreeColClientHolder {
             return extendedTiles;
         }
         
-        /**
-         * The tiles to be repainted for graphics that might extend
-         * far into other tiles in every direction (typically halos,
-         * like in revenge mode).
-         *
-         * @return The list of potentially haloed tiles.
-         */
-        public List<Tile> getSuperExtendedTiles() {
-            return superExtendedTiles;
-        }
+
     }
     
     /**
@@ -1780,16 +1709,5 @@ public final class MapViewer extends FreeColClientHolder {
          * @param tile The {@code Tile} to be rendered. 
          */
         void render(Graphics2D tileG2d, Tile tile);
-    }
-    
-    private static class TextSpecification {
-
-        public final String text;
-        public final Font font;
-
-        public TextSpecification(String newText, Font newFont) {
-            this.text = newText;
-            this.font = newFont;
-        }
     }
 }

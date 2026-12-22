@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<tile-improvement-types>
+  <tile-improvement-type id="model.improvement.river" preserve="true">
+    <modifier id="model.goods.stone" index="50"
+              type="additive" value="2"/>
+  </tile-improvement-type>
+</tile-improvement-types>

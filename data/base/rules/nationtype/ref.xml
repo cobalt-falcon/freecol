@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- One rules type per file; see data/base/how-to.md, "Rules folders". -->
+<european-nation-types>
+  <!-- default REF nation -->
+  <european-nation-type id="model.nationType.ref" ref="true">
+    <settlement id="model.settlement.colony" capital="false"
+                claimable-radius="1" visible-radius="2">
+      <modifier id="model.modifier.defence" index="50"
+                type="percentage" value="50"/>
+    </settlement>
+    <ability id="model.ability.ambushPenalty"
+             value="true"/>
+    <ability id="model.ability.royalExpeditionaryForce"
+             value="true"/>
+    <ability id="model.ability.independentNation"
+             value="true"/>
+    <modifier id="model.modifier.bombardBonus" index="50"
+              type="percentage" value="50"/>
+  </european-nation-type>
+</european-nation-types>

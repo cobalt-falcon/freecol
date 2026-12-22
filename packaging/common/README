@@ -49,18 +49,18 @@ Launch a command prompt and go to the directory where you unpacked
 the FreeCol package (in case you downloaded the binary package) or
 the directory where you executed the 'ant' command (in case you
 downloaded the source package).
-Make sure the file named 'FreeCol.jar' is in your current directory.
+Make sure the file named 'FreeCol.jar' is in the jar subdirectory.
 
-Execute the command 'java -Xmx2G -jar FreeCol.jar'
+Execute the command 'java -Xmx2G -jar jar/FreeCol.jar'
 
 Windows users may need to execute
-'java -Xmx2G -cp . -jar FreeCol.jar'
+'java -Xmx2G -cp . -jar jar/FreeCol.jar'
 
 In case the command could not be found, check your Java installation
 and make sure that the java (*nix) or java.exe (Windows) file is in
 your PATH.
 
-Run 'java -jar FreeCol.jar --usage' to get a list of available
+Run 'java -jar jar/FreeCol.jar --usage' to get a list of available
 command-line parameters.
 
 You may ignore the message:
@@ -74,11 +74,11 @@ Q: I get the following error:
    The data file "data/images/units/Unit0.png" could not be found.
 A: Use the command-line option --freecol-data to specify the location
    of the 'data' directory.
-   For example: java -jar FreeCol.jar --freecol-data C:\Games\FreeCol\data
+   For example: java -jar jar/FreeCol.jar --freecol-data C:\Games\FreeCol\data
 
 Q: I am unable to start the game.
 A: Try running the game in windowed mode: 
-   'java -Xmx2G -jar FreeCol.jar --windowed'
+   'java -Xmx2G -jar jar/FreeCol.jar --windowed'
 
 
 V.   Help, Feedback & Bug Reports

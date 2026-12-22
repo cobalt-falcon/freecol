@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- One rules type per file; see data/base/how-to.md, "Rules folders". -->
+<building-types>
+  <building-type id="model.building.country"
+                 workplaces="0" priority="700">
+    <production unattended="true">
+      <input goods-type="model.goods.food" value="1"/>
+      <output goods-type="model.goods.horses" value="1"/>
+    </production>
+    <ability id="model.ability.autoProduction"/>
+    <ability id="model.ability.avoidExcessProduction"/>
+    <modifier id="model.modifier.breedingDivisor" index="60"
+              type="additive" value="50"/>
+    <modifier id="model.modifier.breedingFactor" index="60"
+              type="additive" value="2"/>
+    <modifier id="model.goods.horses" index="60"
+              type="multiplicative" value="1.0"/>
+    <modifier id="model.modifier.consumeOnlySurplusProduction" index="60"
+              type="multiplicative" value="0.5" />
+  </building-type>
+</building-types>

@@ -146,6 +146,9 @@ public class AIColonyTest extends FreeColTestCase {
 
         // Add food so that the starvation avoidance is not triggered
         colony.addGoods(foodType, GoodsContainer.CARGO_SIZE);
+        // Some liberty, so that the colony can grow and liberty does
+        // not take the hands first
+        colony.modifyLiberty(2 * Colony.LIBERTY_PER_REBEL);
 
         aiColony.propertyChange(null); // force rearranging workers
         aiColony.rearrangeColony(lb);
@@ -246,6 +249,9 @@ public class AIColonyTest extends FreeColTestCase {
             colony.getGoodsCount(lumberType));
         assertEquals("Colony has no ore", 0,
             colony.getGoodsCount(oreType));
+        // Some liberty, so that the colony can grow and liberty does
+        // not come first
+        colony.modifyLiberty(2 * Colony.LIBERTY_PER_REBEL);
 
         aiColony.propertyChange(null); // force rearranging workers
         aiColony.rearrangeColony(lb);
@@ -306,8 +312,10 @@ public class AIColonyTest extends FreeColTestCase {
             colony.getNetProductionOf(oreType) > 0);
         assertEquals("Colony can not have a blacksmith, no ore",
             0, blacksmithHouse.getUnitCount());
-        assertEquals("Colony should be building tools-requirer", toolsBuild,
-            colony.getCurrentlyBuilding());
+        // Which one depends on the weights of the nation
+        assertNotNull(toolsBuild);
+        assertTrue("Colony should be building tools-requirer",
+            colony.getCurrentlyBuilding().getRequiredAmountOf(toolsType) > 0);
 
         // Add ore to stock, re-arrange and re-check
         colony.addGoods(oreType, GoodsContainer.CARGO_SIZE);

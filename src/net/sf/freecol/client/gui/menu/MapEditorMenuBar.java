@@ -20,7 +20,6 @@
 package net.sf.freecol.client.gui.menu;
 
 import java.awt.event.KeyEvent;
-import java.awt.event.MouseMotionListener;
 import java.util.logging.Logger;
 
 import javax.swing.ButtonGroup;
@@ -30,6 +29,7 @@ import net.sf.freecol.client.FreeColClient;
 import net.sf.freecol.client.gui.action.ChangeWindowedModeAction;
 import net.sf.freecol.client.gui.action.DetermineHighSeasAction;
 import net.sf.freecol.client.gui.action.DisplayGridAction;
+import net.sf.freecol.client.gui.action.DisplayBordersAction;
 import net.sf.freecol.client.gui.action.DisplayTileTextAction;
 import net.sf.freecol.client.gui.action.DisplayTileTextAction.DisplayText;
 import net.sf.freecol.client.gui.action.MapControlsAction;
@@ -71,10 +71,9 @@ public class MapEditorMenuBar extends FreeColMenuBar {
      * all of the submenus and items.
      *
      * @param freeColClient The {@code FreeColClient} for the game.
-     * @param listener An optional mouse motion listener.
      */
-    public MapEditorMenuBar(final FreeColClient freeColClient, MouseMotionListener listener) {
-        super(freeColClient, listener);
+    public MapEditorMenuBar(final FreeColClient freeColClient) {
+        super(freeColClient);
         reset();
     }
 
@@ -135,6 +134,7 @@ public class MapEditorMenuBar extends FreeColMenuBar {
         menu.add(getCheckBoxMenuItem(MapEditorToolboxPanelAction.id));
         menu.add(getCheckBoxMenuItem(MapEditorTransformPanelAction.id));
         menu.add(getCheckBoxMenuItem(DisplayGridAction.id));
+        menu.add(getCheckBoxMenuItem(DisplayBordersAction.id));
         menu.add(getCheckBoxMenuItem(ChangeWindowedModeAction.id));
 
         menu.addSeparator();
@@ -145,8 +145,6 @@ public class MapEditorMenuBar extends FreeColMenuBar {
         }
 
         menu.addSeparator();
-        menu.add(getMenuItem(ZoomInAction.id));
-        menu.add(getMenuItem(ZoomOutAction.id));
 
         add(menu);
     }

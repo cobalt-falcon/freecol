@@ -1,0 +1,34 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<disasters>
+  <disaster id="model.disaster.common" abstract="true" effects="several" natural="true">
+    <effect id="model.disaster.effect.lossOfMoney" probability="10" />
+    <effect id="model.disaster.effect.lossOfGoods" probability="10" />
+    <effect id="model.disaster.effect.lossOfTileProduction" probability="10">
+      <modifier id="model.goods.grain" type="percentage" value="-50" duration="3" temporary="true" />
+      <modifier id="model.goods.sugar" type="percentage" value="-50" duration="3" temporary="true" />
+      <modifier id="model.goods.tobacco" type="percentage" value="-50" duration="3" temporary="true" />
+      <modifier id="model.goods.cotton" type="percentage" value="-50" duration="3" temporary="true" />
+      <modifier id="model.goods.furs" type="percentage" value="-50" duration="3" temporary="true" />
+      <modifier id="model.goods.lumber" type="percentage" value="-50" duration="3" temporary="true" />
+      <modifier id="model.goods.ore" type="percentage" value="-50" duration="3" temporary="true" />
+    </effect>
+    <effect id="model.disaster.effect.lossOfBuildingProduction" probability="10">
+      <modifier id="model.goods.rum" type="percentage" value="-50" duration="3" temporary="true" />
+      <modifier id="model.goods.cigars" type="percentage" value="-50" duration="3" temporary="true" />
+      <modifier id="model.goods.cloth" type="percentage" value="-50" duration="3" temporary="true" />
+      <modifier id="model.goods.coats" type="percentage" value="-50" duration="3" temporary="true" />
+      <modifier id="model.goods.tools" type="percentage" value="-50" duration="3" temporary="true" />
+      <modifier id="model.goods.muskets" type="percentage" value="-50" duration="3" temporary="true" />
+      <modifier id="model.goods.bells" type="percentage" value="-50" duration="3" temporary="true" />
+      <modifier id="model.goods.hammers" type="percentage" value="-50" duration="3" temporary="true" />
+      <modifier id="model.goods.crosses" type="percentage" value="-50" duration="3" temporary="true" />
+    </effect>
+    <effect id="model.disaster.effect.lossOfBuilding" probability="10" />
+    <effect id="model.disaster.effect.damagedUnit" probability="5">
+      <scope ability-id="model.ability.navalUnit" />
+    </effect>
+    <effect id="model.disaster.effect.lossOfUnit" probability="5">
+      <scope ability-id="model.ability.person" />
+    </effect>
+  </disaster>
+</disasters>

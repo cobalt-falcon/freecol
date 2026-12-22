@@ -168,7 +168,7 @@ public class BuildQueue<T extends BuildableType> implements Consumer {
             final boolean overflow = this.colony.getSpecification()
                 .getBoolean(GameOptions.SAVE_PRODUCTION_OVERFLOW);
             List<AbstractGoods> consumption = new ArrayList<>();
-            for (AbstractGoods ag : current.getRequiredGoodsList()) {
+            for (AbstractGoods ag : this.colony.getRequiredGoodsFor(current)) {
                 AbstractGoods available = find(input, AbstractGoods.matches(ag.getType()));
                 if (available != null
                     && ag.getAmount() <= available.getAmount()) {
@@ -195,7 +195,7 @@ public class BuildQueue<T extends BuildableType> implements Consumer {
     public List<AbstractGoods> getConsumedGoods() {
         T current = getCurrentlyBuilding();
         return (current == null) ? Collections.<AbstractGoods>emptyList()
-            : current.getRequiredGoodsList();
+            : this.colony.getRequiredGoodsFor(current);
     }
 
     /**

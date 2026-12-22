@@ -139,6 +139,13 @@ public class FreeColXMLWriter implements Closeable, XMLStreamWriter {
     /** A write scope to use for FreeCol object writes. */
     private WriteScope writeScope;
 
+    /** Map files omit the specification while objects still need their rules. */
+    private boolean writeSpecification = true;
+
+    public boolean isWriteSpecification() { return writeSpecification; }
+
+    public void setWriteSpecification(boolean value) { writeSpecification = value; }
+
 
     /**
      * Creates a new {@code FreeColXMLWriter}.

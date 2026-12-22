@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- One rules type per file; see data/base/how-to.md, "Rules folders". -->
+<building-types>
+  <building-type id="model.building.warehouse"
+                 extends="model.building.depot"
+                 upgrades-from="model.building.depot"
+                 upkeep="5">
+    <required-goods id="model.goods.hammers"
+                    value="80"/>
+    <modifier id="model.modifier.warehouseStorage"
+              type="additive" value="100"/>
+  </building-type>
+</building-types>

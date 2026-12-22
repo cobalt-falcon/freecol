@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- One rules type per file; see data/base/how-to.md, "Rules folders". -->
+<building-types>
+  <building-type id="model.building.university"
+                 extends="model.building.college"
+                 workplaces="3" maximum-skill="4"
+                 upgrades-from="model.building.college"
+                 required-population="10" upkeep="15">
+    <required-goods id="model.goods.hammers"
+                    value="200"/>
+    <required-goods id="model.goods.tools"
+                    value="100"/>
+  </building-type>
+</building-types>

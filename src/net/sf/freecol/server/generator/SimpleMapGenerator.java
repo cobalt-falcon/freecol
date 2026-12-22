@@ -129,12 +129,28 @@ public class SimpleMapGenerator implements MapGenerator {
      */
     @Override
     public Map generateMap(Game game, Map importMap, boolean generateEuropeanPlayerUnits, LogBuilder lb) {
-        final LandMap landMap = (importMap != null)
-            ? new LandMap(importMap, this.cache)
-            : new LandMap(game.getMapGeneratorOptions(), this.cache);
+        final OptionGroup mgo = game.getMapGeneratorOptions();
+        final Map map;
+        if (importMap == null) {
+            // A new world: the natural world generator.
+            final NaturalWorld nw = new NaturalWorld(new NaturalWorld.Settings(mgo,
+                    MapGeneratorOptions.landForm(
+                        mgo.getRange(MapGeneratorOptions.LAND_GENERATOR_TYPE))),
+                this.random);
+            final boolean[][] mask = new boolean[nw.height][nw.width];
+            for (int y = 0; y < nw.height; y++) for (int x = 0; x < nw.width; x++) {
+                mask[y][x] = nw.isPolarRow(y) || (nw.land[y][x] && !nw.lake[y][x]);
+            }
+            lb.add("Natural world ", nw.width, "x", nw.height, ", form ",
+                nw.settings.form, ", stretch ", nw.stretch, "\n");
+            map = new TerrainGenerator(this.random)
+                .generateNaturalMap(game, nw, new LandMap(mask, this.cache), lb);
+        } else {
+            // A loaded map: its terrain as it is.
+            map = new TerrainGenerator(this.random).generateMap(game, importMap,
+                new LandMap(importMap, this.cache), lb);
+        }
 
-        final Map map = new TerrainGenerator(this.random).generateMap(game, importMap, landMap, lb);
-        
         makeNativeSettlements(map, importMap, lb);
         makeLostCityRumours(map, importMap, lb);
         if (generateEuropeanPlayerUnits) {
@@ -214,40 +230,28 @@ public class SimpleMapGenerator implements MapGenerator {
      * @param map The {@code Map} to import settlements to.
      * @param importMap The {@code Map} to import from.
      * @param lb The {@code LogBuilder} to log to.
-     * @return True if the settlements were imported.
      */
-    private boolean importIndianSettlements(Map map, Map importMap,
+    private void importIndianSettlements(Map map, Map importMap,
                                             LogBuilder lb) {
         final Game game = map.getGame();
         final Specification spec = game.getSpecification();
-        // First make sure all the players are present.
-        for (Player iPlayer : importMap.getGame().getLiveNativePlayerList()) {
-            Player indian = game.getPlayerByNationId(iPlayer.getNationId());
-            if (indian == null) {
-                Nation nation = spec.getNation(iPlayer.getNationId());
-                if (nation == null) {
-                    lb.add("Native nation ", iPlayer.getNationId(),
-                        " not found in spec.\n");
-                } else {
-                    indian = new ServerPlayer(game, false, nation);
-                    lb.add("Imported new native nation ",
-                        iPlayer.getNationId(), ": ", indian.getId(), "\n");
-                    game.addPlayer(indian);
-                }
-            } else {
-                lb.add("Found native nation ", iPlayer.getNationId(),
-                    " for import: ", indian.getId(), "\n");
-            }
-        }
+        List<Tile> iTiles = importMap.getTileList(isNotNull(Tile::getIndianSettlement));
+        List<Player> sources = iTiles.stream()
+            .map(t -> t.getIndianSettlement().getOwner())
+            .filter(java.util.Objects::nonNull).distinct()
+            .filter(p -> {
+                var nation = spec.getNation(p.getNationId());
+                var state = game.getNationOptions().getNationState(nation);
+                return nation != null && state != null
+                    && state != net.sf.freecol.common.model.NationOptions.NationState.NOT_AVAILABLE;
+            }).collect(java.util.stream.Collectors.toList());
+        java.util.Map<Player, Player> owners = MapLoader.importPlayers(game, sources);
 
-        // Make new settlements.
-        List<Tile> iTiles = importMap.getTileList(isNotNull(Tile::getIndianSettlement)); 
         Set<IndianSettlement> newSettlements = new HashSet<>(iTiles.size());
         for (Tile iTile : iTiles) {
             final IndianSettlement is = iTile.getIndianSettlement();
             if (is.getOwner() == null) continue;
-            final Player owner = game.getPlayerByNationId(is.getOwner()
-                .getNationId());
+            final Player owner = owners.get(is.getOwner());
             if (owner == null) continue;
             
             final UnitType iSkill = is.getLearnableSkill();
@@ -256,6 +260,7 @@ public class SimpleMapGenerator implements MapGenerator {
                 is.isCapital(),
                 ((iSkill == null) ? null : spec.getUnitType(iSkill.getId())),
                 null);
+            sis.setSettlementSize(is.getSettlementSize());
             sis.placeSettlement(false);
             for (Tile it : is.getOwnedTiles()) {
                 map.getTile(it.getX(), it.getY()).changeOwnership(owner, sis);
@@ -270,6 +275,7 @@ public class SimpleMapGenerator implements MapGenerator {
                     if (it != null) {
                         Unit su = new ServerUnit(game, sis, owner, it);
                         sis.add(su);
+                        su.setHomeIndianSettlement(sis);
                         sis.addOwnedUnit(su);
                     }
                 }
@@ -296,7 +302,6 @@ public class SimpleMapGenerator implements MapGenerator {
         }
 
         lb.add("Imported ", newSettlements.size(), " native settlements.\n");
-        return !newSettlements.isEmpty();
     }
 
     /**
@@ -312,7 +317,8 @@ public class SimpleMapGenerator implements MapGenerator {
         final Game game = map.getGame();
         final Specification spec = game.getSpecification();
         final boolean importSettlements = game.getMapGeneratorOptions() .getBoolean(MapGeneratorOptions.IMPORT_SETTLEMENTS);
-        if (importSettlements && importMap != null && importIndianSettlements(map, importMap, lb)) {
+        if (importSettlements && importMap != null) {
+            importIndianSettlements(map, importMap, lb);
             return;
         }
         
@@ -382,69 +388,65 @@ public class SimpleMapGenerator implements MapGenerator {
             designatedArea.put(player, settlementTilesForNation);
         }
         
-        // Place the capitals:
+        // Decide which nation lives at each site: first the capital site
+        // of every nation, then the other sites.
+        final java.util.Map<Player, List<Tile>> sites = new java.util.LinkedHashMap<>();
         for (Player player : nativePlayers) {
             final Set<Tile> allowedPlacements = designatedArea.get(player);
-            if (allowedPlacements == null) {
-                continue;
-            }
+            if (allowedPlacements == null) continue;
             for (Tile settlementTile : new ArrayList<>(settlementTiles)) {
-                if (!allowedPlacements.contains(settlementTile)) {
-                    continue;
-                }
-                
-                final IndianSettlement capital = placeIndianSettlement(player, true, settlementTile, map, lb);
-                settlements.add(capital);
+                if (!allowedPlacements.contains(settlementTile)) continue;
+                sites.computeIfAbsent(player, k -> new ArrayList<>()).add(settlementTile);
                 settlementTiles.remove(settlementTile);
                 break;
             }
         }
-        
         for (Tile settlementTile : settlementTiles) {
             final List<Player> players = new ArrayList<>(designatedArea.keySet());
             Collections.shuffle(players, random);
-            
             final Player owner = players.stream().filter(p -> {
                     final Set<Tile> tiles = designatedArea.get(p);
-                    if (tiles == null) {
-                        return false;
-                    }
-                    return tiles.contains(settlementTile);
+                    return tiles != null && tiles.contains(settlementTile);
                 })
                 .findFirst()
                 .orElse(null);
-            
-            if (owner == null) {
-                continue;
-            }
-            
-            final IndianSettlement settlement = placeIndianSettlement(owner, false, settlementTile, map, lb);
-            settlements.add(settlement);
+            if (owner == null) continue;
+            sites.computeIfAbsent(owner, k -> new ArrayList<>()).add(settlementTile);
         }
-        
-        // Grow some more tiles.
-        // FIXME: move the magic numbers below to the spec
-        // Also collect the skills provided
+
+        // Sizes: a nation of fewer, larger settlements keeps its sites
+        // further apart; the sites with the most room get the larger
+        // sizes; the capital is usually the largest.
+        final List<Object[]> placements = new ArrayList<>();
+        for (java.util.Map.Entry<Player, List<Tile>> e : sites.entrySet()) {
+            final Player player = e.getKey();
+            final String pattern = player.getNation().getSettlementPattern();
+            List<Tile> kept = new ArrayList<>();
+            for (Tile t : e.getValue()) {
+                if (Nation.FEWER_LARGER.equals(pattern)
+                    && any(kept, k -> k.getDistanceTo(t) < minDistance + 2)) continue;
+                kept.add(t);
+            }
+            kept.sort(java.util.Comparator.comparingInt((Tile t) -> -NativeSettlementSizes.room(t, player)));
+            final String[] sizes = NativeSettlementSizes.sizesFor(kept.size(), pattern);
+            final int capital = NativeSettlementSizes.capitalIndex(kept.size(), random);
+            for (int i = 0; i < kept.size(); i++) {
+                placements.add(new Object[] { player, kept.get(i), sizes[i], i == capital });
+            }
+        }
+        // The larger settlements claim their land first.
+        placements.sort(java.util.Comparator.comparingInt((Object[] o)
+            -> -NativeSettlementSizes.sizeRank((String)o[2])));
+        for (Object[] o : placements) {
+            settlements.add(placeIndianSettlement((Player)o[0], (Boolean)o[3],
+                    (Tile)o[1], map, lb, (String)o[2]));
+        }
+
+        // Territory is the settlement radius, no random extra land.
+        // Collect the skills provided.
         HashMap<UnitType, List<IndianSettlement>> skills = new HashMap<>();
         randomShuffle(logger, "Settlements", settlements, random);
         for (IndianSettlement is : settlements) {
-            List<Tile> tiles = transform(is.getOwnedTiles(),
-                t -> any(t.getSurroundingTiles(1, 1),
-                         isNull(Tile::getOwningSettlement)));
-            randomShuffle(logger, "Settlement tiles", tiles, random);
-            int minGrow = is.getType().getMinimumGrowth();
-            int maxGrow = is.getType().getMaximumGrowth();
-            if (maxGrow > minGrow) {
-                for (int i = randomInt(logger, "Gdiff", random,
-                                       maxGrow - minGrow) + minGrow;
-                     i > 0; i--) {
-                    Tile tile = findFreeNeighbouringTile(is, tiles);
-                    if (tile == null) break;
-                    tile.changeOwnership(is.getOwner(), is);
-                    tiles.add(tile);
-                }
-            }
-
             // Collect settlements by skill
             UnitType skill = is.getLearnableSkill();
             List<IndianSettlement> isList = skills.get(skill);
@@ -572,7 +574,7 @@ public class SimpleMapGenerator implements MapGenerator {
      *      on the map.
      */
     private IndianSettlement placeIndianSettlement(Player player,
-        boolean capital, Tile tile, Map map, LogBuilder lb) {
+        boolean capital, Tile tile, Map map, LogBuilder lb, String size) {
         String name = (capital) ? player.getCapitalName(random)
             : player.getSettlementName(random);
         UnitType skill
@@ -580,6 +582,7 @@ public class SimpleMapGenerator implements MapGenerator {
         ServerIndianSettlement sis
             = new ServerIndianSettlement(map.getGame(), player, name, tile,
                                          capital, skill, null);
+        sis.setSettlementSize(size);
         player.addSettlement(sis);
         lb.add("Generated skill for ", sis.getName(),
             ": ", sis.getLearnableSkill().getSuffix(), "\n");

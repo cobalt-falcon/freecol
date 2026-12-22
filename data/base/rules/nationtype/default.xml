@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- One rules type per file; see data/base/how-to.md, "Rules folders". -->
+<european-nation-types>
+  <!-- default nation for multi-player games -->
+  <european-nation-type id="model.nationType.default">
+    <unit id="pioneer" type="model.unit.freeColonist"
+          role="model.role.pioneer"/>
+    <unit id="soldier" type="model.unit.freeColonist"
+          role="model.role.soldier"/>
+    <unit id="soldier" type="model.unit.veteranSoldier"
+          role="model.role.soldier" expert-starting-units="true"/>
+    <unit id="ship" type="model.unit.caravel"/>
+    <settlement id="model.settlement.colony" capital="false"
+                claimable-radius="1" visible-radius="2">
+      <modifier id="model.modifier.defence" index="50"
+                type="percentage" value="50"/>
+    </settlement>
+    <!-- default to units being recruitable for Europeans, note that
+         Brewster disables this for specific unit types, but we do
+         not do this for other unit types (man-o-war, natives) and
+         perhaps should -->
+    <ability id="model.ability.canRecruitUnit"
+             value="true"/>
+    <ability id="model.ability.electFoundingFather"
+             value="true"/>
+    <ability id="model.ability.foundsColonies"
+             value="true"/>
+  </european-nation-type>
+</european-nation-types>

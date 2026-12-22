@@ -52,6 +52,7 @@ public class LoginMessage extends ObjectMessage {
     private static final String STATE_TAG = "state";
     private static final String USER_NAME_TAG = "userName";
     private static final String NATION_ID_TAG = "nationId";
+    private static final String PLAYER_ID_TAG = "playerId";
     private static final String VERSION_TAG = "version";
 
     /** The player in the attached game, if any. */
@@ -82,6 +83,8 @@ public class LoginMessage extends ObjectMessage {
               CURRENT_PLAYER_TAG, Boolean.toString(currentPlayer));
 
         this.player = player;
+        if (player != null) selectPlayer(player.getId());
+        if (game != null) setStringAttribute("heraldryCatalog", game.getSpecification().getHeraldryLibrary().fingerprint());
         if (state != null) setStringAttribute(STATE_TAG, state.toString());
         appendChild(game);
     }
@@ -96,8 +99,8 @@ public class LoginMessage extends ObjectMessage {
      */
     public LoginMessage(@SuppressWarnings("unused") Game ignoredGame,
                         FreeColXMLReader xr) throws XMLStreamException {
-        super(TAG, xr, USER_NAME_TAG, NATION_ID_TAG, VERSION_TAG, STATE_TAG,
-              SINGLE_PLAYER_TAG, CURRENT_PLAYER_TAG);
+        super(TAG, xr, USER_NAME_TAG, NATION_ID_TAG, PLAYER_ID_TAG, VERSION_TAG, STATE_TAG,
+              SINGLE_PLAYER_TAG, CURRENT_PLAYER_TAG, "heraldryCatalog");
 
         Game game = null;
         while (xr.moreTags()) {
@@ -113,6 +116,12 @@ public class LoginMessage extends ObjectMessage {
         this.player = (game == null) ? null : getPlayer(game);
     }
 
+
+    /** Select a political actor, never an arbitrary player of a culture. */
+    public LoginMessage selectPlayer(String playerId) {
+        setStringAttribute(PLAYER_ID_TAG, playerId);
+        return this;
+    }
 
     private String getUserName() {
         return getStringAttribute(USER_NAME_TAG);
@@ -150,12 +159,16 @@ public class LoginMessage extends ObjectMessage {
      * @return The {@code ServerPlayer} found.
      */
     private Player getPlayer(Game game) {
+        String playerId = getStringAttribute(PLAYER_ID_TAG);
+        // An invalid explicit selection must fail, not fall back to another state.
+        if (playerId != null) return game.getPlayer(p -> playerId.equals(p.getId()));
         final Player playerByUsername = game.getPlayerByName(getUserName());
         if (playerByUsername != null) {
             return playerByUsername;
         }
 
-        return game.getPlayerByNationId(getNationId());
+        // Old clients may select a culture only when it identifies exactly one state.
+        return game.getUniquePlayerByNationId(getNationId());
     }
 
 
@@ -173,8 +186,21 @@ public class LoginMessage extends ObjectMessage {
     @Override
     public void clientHandler(FreeColClient freeColClient) {
         Game game = getGame();
+        String catalog = getStringAttribute("heraldryCatalog");
+        if (game != null && catalog != null) {
+            try {
+                if (!catalog.equals(game.getSpecification().getHeraldryLibrary().fingerprint())
+                    || !catalog.equals(net.sf.freecol.client.gui.images.HeraldryImages.library().fingerprint()))
+                    throw new IllegalStateException("Incompatible heraldry resources");
+            } catch (IllegalStateException | IllegalArgumentException ex) {
+                freeColClient.askServer().disconnect();
+                javax.swing.SwingUtilities.invokeLater(() -> freeColClient.getGUI()
+                    .showErrorPanel(StringTemplate.key("nationalIdentity.catalogMismatch")));
+                return;
+            }
+        }
         freeColClient.getConnectController()
-            .login(getState(), game, getUserName(),
+            .login(getState(), game, getUserName(), getStringAttribute(PLAYER_ID_TAG),
                    getSinglePlayer(), getCurrentPlayer());
     }
 
@@ -370,7 +396,14 @@ public class LoginMessage extends ObjectMessage {
 
         } else {
             // Join allowed, including over an AI
-            if (present.isAI()) serverGame.changeAI(present, false);
+            if (present.isAI()) {
+                Connection aiConnection = present.getConnection();
+                if (aiConnection != null) {
+                    freeColServer.getServer().removeConnection(aiConnection);
+                    aiConnection.close();
+                }
+                serverGame.changeAI(present, false);
+            }
 
             present.setName(userName);
             present.setConnection(connection);

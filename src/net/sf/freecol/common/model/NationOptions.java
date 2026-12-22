@@ -110,6 +110,8 @@ public class NationOptions extends FreeColSpecObject {
 
     /** All nations in the game. */
     private final Map<Nation, NationState> nations = new HashMap<>();
+    /** Lobby choices for nations whose computer player may not have been created yet. */
+    private final Map<Nation, NationType> nationTypes = new HashMap<>();
 
 
     /**
@@ -163,6 +165,17 @@ public class NationOptions extends FreeColSpecObject {
         return nationalAdvantages;
     }
 
+    public NationType getNationType(Nation nation) {
+        if (!nation.getType().isEuropean() || nation.getType().isREF()) return nation.getType();
+        switch (nationalAdvantages) {
+        case NONE: return getSpecification().getDefaultNationType();
+        case SELECTABLE: return nationTypes.getOrDefault(nation, nation.getType());
+        default: return nation.getType();
+        }
+    }
+
+    public void setNationType(Nation nation, NationType type) { nationTypes.put(nation, type); }
+
     /**
      * Get the nations in the game.
      *
@@ -215,6 +228,8 @@ public class NationOptions extends FreeColSpecObject {
         if (o == null || !super.copyIn(o)) return false;
         this.nationalAdvantages = o.getNationalAdvantages();
         this.setNations(o.getNations());
+        this.nationTypes.clear();
+        this.nationTypes.putAll(o.nationTypes);
         return true;
     }
 
@@ -255,6 +270,7 @@ public class NationOptions extends FreeColSpecObject {
             xw.writeAttribute(ID_ATTRIBUTE_TAG, nation);
 
             xw.writeAttribute(STATE_TAG, nations.get(nation));
+            if (nationTypes.containsKey(nation)) xw.writeAttribute("nationType", nationTypes.get(nation));
             
             xw.writeEndElement();
         }
@@ -279,6 +295,7 @@ public class NationOptions extends FreeColSpecObject {
     protected void readChildren(FreeColXMLReader xr) throws XMLStreamException {
         // Clear containers.
         nations.clear();
+        nationTypes.clear();
 
         super.readChildren(xr);
     }
@@ -298,6 +315,8 @@ public class NationOptions extends FreeColSpecObject {
                                                 (NationState)null);
             if (nation != null && state != null) {
                 nations.put(nation, state);
+                NationType type = xr.getType(spec, "nationType", NationType.class, (NationType)null);
+                if (type != null) nationTypes.put(nation, type);
             }
             xr.closeTag(NATION_OPTION_TAG);
 

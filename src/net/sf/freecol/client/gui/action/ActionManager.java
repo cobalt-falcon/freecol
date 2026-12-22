@@ -90,6 +90,8 @@ public class ActionManager extends OptionGroup {
         add(new AboutAction(freeColClient));
         add(new AssignTradeRouteAction(freeColClient));
         add(new BuildColonyAction(freeColClient));
+        add(new ClaimLandAction(freeColClient));
+        add(new DestroyFortAction(freeColClient));
         add(new CenterAction(freeColClient));
         add(new ChangeAction(freeColClient));
         add(new ChangeWindowedModeAction(freeColClient));
@@ -104,6 +106,7 @@ public class ActionManager extends OptionGroup {
         add(new DetermineHighSeasAction(freeColClient));
         add(new DisbandUnitAction(freeColClient));
         add(new DisplayBordersAction(freeColClient));
+        add(new DisplayRegionNamesAction(freeColClient));
         add(new DisplayGridAction(freeColClient));
         add(new DisplayFogOfWarAction(freeColClient));
         for (DisplayText type : DisplayText.values()) {
@@ -148,11 +151,14 @@ public class ActionManager extends OptionGroup {
         add(new ReportEducationAction(freeColClient));
         add(new ReportExplorationAction(freeColClient));
         add(new ReportForeignAction(freeColClient));
+        add(new NationalIdentityAction(freeColClient));
+        add(new ManageColonyAction(freeColClient));
         add(new ReportHighScoresAction(freeColClient));
         add(new ReportHistoryAction(freeColClient));
         add(new ReportIndianAction(freeColClient));
         add(new ReportLabourAction(freeColClient));
         add(new ReportMilitaryAction(freeColClient));
+        add(new ReportForcesAction(freeColClient));
         add(new ReportNavalAction(freeColClient));
         add(new ReportProductionAction(freeColClient));
         add(new ReportReligionAction(freeColClient));
@@ -257,8 +263,10 @@ public class ActionManager extends OptionGroup {
             for (TileImprovementType ti : spec.getTileImprovementTypeList()) {
                 String id = ti.getSuffix() + "Action";
                 FreeColAction a = getFreeColAction(id);
-                if (a != null && a.hasOrderButtons() && !ti.isNatural()) {
-                    ret.add(new UnitButton(this, id));
+                if (a != null && !ti.isNatural()) {
+                    // The specification and the map controls may be installed in the same EDT pass.
+                    if (!a.hasOrderButtons()) a.updateRegisteredImageIcons();
+                    if (a.hasOrderButtons()) ret.add(new UnitButton(this, id));
                 }
             }
         }

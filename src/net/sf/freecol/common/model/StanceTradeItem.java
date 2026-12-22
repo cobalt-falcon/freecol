@@ -73,7 +73,9 @@ public class StanceTradeItem extends TradeItem {
      */
     @Override
     public boolean isValid() {
-        return stance != null;
+        // A stance two players are bound to is not for negotiation.
+        final Stance bound = Player.boundStance(getSource(), getDestination());
+        return stance != null && (bound == null || stance == bound);
     }
 
     /**

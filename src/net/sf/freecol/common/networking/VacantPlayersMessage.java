@@ -55,6 +55,8 @@ public class VacantPlayersMessage extends AttributeMessage {
      */
     public VacantPlayersMessage(Game game, FreeColXMLReader xr) {
         super(TAG, xr.getArrayAttributeMap());
+        for (int i = 0; i < getArrayAttributes().size(); i++)
+            setStringAttribute("label" + i, xr.getAttribute("label" + i, (String)null));
     }
 
 
@@ -74,6 +76,10 @@ public class VacantPlayersMessage extends AttributeMessage {
         final List<String> vacant = getVacantPlayers();
 
         freeColClient.setVacantPlayerNames(vacant);
+        for (int i = 0; i < vacant.size(); i++) {
+            String label = getStringAttribute("label" + i);
+            if (label != null) freeColClient.setVacantPlayerLabel(vacant.get(i), label);
+        }
     }
 
     /**
@@ -109,8 +115,13 @@ public class VacantPlayersMessage extends AttributeMessage {
         if (game == null) return this;
         final Predicate<Player> vacantPred = p ->
             !p.isREF() && (p.isAI() || !p.isConnected());
-        setArrayAttributes(transform(game.getLiveEuropeanPlayers(),
-                                     vacantPred, Player::getNationId));
+        List<Player> players = transform(game.getLiveEuropeanPlayers(), vacantPred);
+        setArrayAttributes(transform(players, p -> true, Player::getId));
+        for (int i = 0; i < players.size(); i++) {
+            Player player = players.get(i);
+            setStringAttribute("label" + i, net.sf.freecol.common.i18n.Messages.message(
+                player.getCountryLabel()) + " (" + player.getName() + ")");
+        }
         return this;
     }
 }

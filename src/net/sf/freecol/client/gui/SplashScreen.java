@@ -19,9 +19,9 @@
 
 package net.sf.freecol.client.gui;
 
-import java.awt.DisplayMode;
+import java.awt.Color;
+import java.awt.Rectangle;
 import java.awt.GraphicsDevice;
-import java.awt.Point;
 import java.awt.image.BufferedImage;
 import java.io.IOException;
 import java.io.InputStream;
@@ -49,14 +49,26 @@ public final class SplashScreen extends JFrame {
         super(gd.getDefaultConfiguration());
         
         BufferedImage im = ImageIO.read(splashStream);
-        this.getContentPane().add(new JLabel(new ImageIcon(im)));
+        if (im == null) throw new IOException("Unsupported splash image");
+        Rectangle bounds = gd.getDefaultConfiguration().getBounds();
+        double scale = Math.min(1.0, Math.min(bounds.width * 0.8 / im.getWidth(),
+                                              bounds.height * 0.8 / im.getHeight()));
+        if (scale < 1.0) {
+            im = net.sf.freecol.common.util.ImageUtils.createResizedImage(im,
+                Math.max(1, (int) Math.round(im.getWidth() * scale)),
+                Math.max(1, (int) Math.round(im.getHeight() * scale)), true);
+        }
         setUndecorated(true);
+        if (gd.isWindowTranslucencySupported(GraphicsDevice.WindowTranslucency.PERPIXEL_TRANSLUCENT)) {
+            setBackground(new Color(0, 0, 0, 0));
+            getRootPane().setOpaque(false);
+            ((javax.swing.JComponent) getContentPane()).setOpaque(false);
+        } else {
+            getContentPane().setBackground(Color.BLACK);
+        }
+        this.getContentPane().add(new JLabel(new ImageIcon(im)));
         this.pack();
-
-        Point start = this.getLocation();
-        DisplayMode dm = gd.getDisplayMode();
-        int x = start.x + dm.getWidth()/2 - this.getWidth() / 2;
-        int y = start.y + dm.getHeight()/2 - this.getHeight() / 2;
-        this.setLocation(x, y);
+        this.setLocation(bounds.x + (bounds.width - getWidth()) / 2,
+                         bounds.y + (bounds.height - getHeight()) / 2);
     }
 }

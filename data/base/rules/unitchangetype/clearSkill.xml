@@ -1,0 +1,75 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- One rules type per file; see data/base/how-to.md, "Rules folders". -->
+<unit-change-types>
+  <unit-change-type id="model.unitChange.clearSkill">
+    <unit-type-change id="model.unitChange.clearSkill.expertFarmer"
+                      from="model.unit.expertFarmer"
+                      to="model.unit.freeColonist" probability="100"/>
+    <unit-type-change id="model.unitChange.clearSkill.expertFisherman"
+                      from="model.unit.expertFisherman"
+                      to="model.unit.freeColonist" probability="100"/>
+    <unit-type-change id="model.unitChange.clearSkill.expertFurTrapper"
+                      from="model.unit.expertFurTrapper"
+                      to="model.unit.freeColonist" probability="100"/>
+    <unit-type-change id="model.unitChange.clearSkill.expertSilverMiner"
+                      from="model.unit.expertSilverMiner"
+                      to="model.unit.freeColonist" probability="100"/>
+    <unit-type-change id="model.unitChange.clearSkill.expertLumberJack"
+                      from="model.unit.expertLumberJack"
+                      to="model.unit.freeColonist" probability="100"/>
+    <unit-type-change id="model.unitChange.clearSkill.expertOreMiner"
+                      from="model.unit.expertOreMiner"
+                      to="model.unit.freeColonist" probability="100"/>
+    <unit-type-change id="model.unitChange.clearSkill.masterSugarPlanter"
+                      from="model.unit.masterSugarPlanter"
+                      to="model.unit.freeColonist" probability="100"/>
+    <unit-type-change id="model.unitChange.clearSkill.masterCottonPlanter"
+                      from="model.unit.masterCottonPlanter"
+                      to="model.unit.freeColonist" probability="100"/>
+    <unit-type-change id="model.unitChange.clearSkill.masterTobaccoPlanter"
+                      from="model.unit.masterTobaccoPlanter"
+                      to="model.unit.freeColonist" probability="100"/>
+    <unit-type-change id="model.unitChange.clearSkill.firebrandPreacher"
+                      from="model.unit.firebrandPreacher"
+                      to="model.unit.freeColonist" probability="100"/>
+    <unit-type-change id="model.unitChange.clearSkill.elderStatesman"
+                      from="model.unit.elderStatesman"
+                      to="model.unit.freeColonist" probability="100"/>
+    <unit-type-change id="model.unitChange.clearSkill.masterCarpenter"
+                      from="model.unit.masterCarpenter"
+                      to="model.unit.freeColonist" probability="100"/>
+    <unit-type-change id="model.unitChange.clearSkill.masterDistiller"
+                      from="model.unit.masterDistiller"
+                      to="model.unit.freeColonist" probability="100"/>
+    <unit-type-change id="model.unitChange.clearSkill.masterWeaver"
+                      from="model.unit.masterWeaver"
+                      to="model.unit.freeColonist" probability="100"/>
+    <unit-type-change id="model.unitChange.clearSkill.masterTobacconist"
+                      from="model.unit.masterTobacconist"
+                      to="model.unit.freeColonist" probability="100"/>
+    <unit-type-change id="model.unitChange.clearSkill.masterFurTrader"
+                      from="model.unit.masterFurTrader"
+                      to="model.unit.freeColonist" probability="100"/>
+    <unit-type-change id="model.unitChange.clearSkill.masterBlacksmith"
+                      from="model.unit.masterBlacksmith"
+                      to="model.unit.freeColonist" probability="100"/>
+    <unit-type-change id="model.unitChange.clearSkill.masterGunsmith"
+                      from="model.unit.masterGunsmith"
+                      to="model.unit.freeColonist" probability="100"/>
+    <unit-type-change id="model.unitChange.clearSkill.seasonedScout"
+                      from="model.unit.seasonedScout"
+                      to="model.unit.freeColonist" probability="100"/>
+    <unit-type-change id="model.unitChange.clearSkill.hardyPioneer"
+                      from="model.unit.hardyPioneer"
+                      to="model.unit.freeColonist" probability="100"/>
+    <unit-type-change id="model.unitChange.clearSkill.veteranSoldier"
+                      from="model.unit.veteranSoldier"
+                      to="model.unit.freeColonist" probability="100"/>
+    <unit-type-change id="model.unitChange.clearSkill.jesuitMissionary"
+                      from="model.unit.jesuitMissionary"
+                      to="model.unit.freeColonist" probability="100"/>
+    <unit-type-change id="model.unitChange.clearSkill.colonialRegular"
+                      from="model.unit.colonialRegular"
+                      to="model.unit.freeColonist" probability="100"/>
+  </unit-change-type>
+</unit-change-types>

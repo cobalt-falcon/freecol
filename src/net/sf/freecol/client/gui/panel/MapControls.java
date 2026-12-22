@@ -61,19 +61,15 @@ public abstract class MapControls extends FreeColClientHolder {
     /** The buttons to control unit actions. */
     protected final List<UnitButton> unitButtons = new ArrayList<>();
 
-    private boolean useSkin;
-
     /**
      * The basic constructor.
      *
      * @param freeColClient The {@code FreeColClient} for the game.
-     * @param useSkin Use a skin or not in the info panel.
      */
     protected MapControls(final FreeColClient freeColClient) {
         super(freeColClient);
 
-        this.useSkin = !this.getFreeColClient().isMapEditor();
-        this.infoPanel = new InfoPanel(freeColClient, useSkin);
+        this.infoPanel = new InfoPanel(freeColClient);
         this.infoPanel.setFocusable(false);
 
         this.miniMap = new MiniMap(freeColClient);
@@ -89,16 +85,11 @@ public abstract class MapControls extends FreeColClientHolder {
     }
 
     
-    public boolean isUseSkin() {
-        return useSkin;
-    }
-
     /**
      * Updates the layout with possibly a new skin and/or size.
      */
     public void updateLayoutIfNeeded() {
-        this.useSkin = !this.getFreeColClient().isMapEditor();
-        infoPanel.updateLayoutIfNeeded(this.useSkin);
+        infoPanel.updateLayoutIfNeeded(!getFreeColClient().isMapEditor());
     }
     
     /**
@@ -163,12 +154,12 @@ public abstract class MapControls extends FreeColClientHolder {
     public void update(GUI.ViewMode viewMode, Unit active, Tile tile) {
         updateLayoutIfNeeded();
         
-        if (active != null) {
+        if (getFreeColClient().isInGame()) {
             boolean iub = initializeUnitButtons();
             if (iub) logger.fine("Unit buttons initialized.");
         }
         for (UnitButton ub : this.unitButtons) {
-            ub.setVisible(active != null);
+            ub.updateFor(active);
         }
         
         switch (viewMode) {

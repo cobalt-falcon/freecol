@@ -2,13 +2,14 @@ package net.sf.freecol.client.gui.mapviewer;
 
 import java.awt.Dimension;
 import java.awt.Graphics2D;
+import java.awt.GraphicsConfiguration;
+import java.awt.image.VolatileImage;
 import java.awt.Image;
 import java.awt.Point;
 import java.awt.Rectangle;
 import java.awt.Transparency;
-import java.awt.geom.Area;
-import java.awt.image.BufferedImage;
-import java.awt.image.VolatileImage;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Collection;
 import java.util.HashSet;
 import java.util.Objects;
@@ -29,10 +30,15 @@ import net.sf.freecol.common.util.Utils;
  */
 public class MapViewerRepaintManager {
 
-    private VolatileImage backBufferImage = null;
-    private BufferedImage nonAnimationBufferImage = null;
+    private Image backBufferImage = null;
+    private Image nonAnimationBufferImage = null;
+    private GraphicsConfiguration bufferConfiguration;
+    private Dimension viewportSize;
+    private static final int BUFFER_MARGIN = 192;
+    private final Point bufferOffset = new Point();
+    private boolean softwareBuffers = Boolean.getBoolean("net.sf.freecol.map.softwareBuffers");
 
-    private Rectangle dirtyRegion = new Rectangle(0, 0, 0, 0);
+    private final List<Rectangle> dirtyRegions = new ArrayList<>();
     private Tile focus = null;
     private Point focusPoint = null;
     private boolean repaintsBlocked = false;
@@ -49,10 +55,11 @@ public class MapViewerRepaintManager {
      * @param mapViewerBounds The bounds used when determining the size of the
      *      buffers, and also for checking if the focus has changed.
      * @param focus A new {@code Tile} to focus on.
+     * @param panning Whether the camera is being continuously dragged.
      * @return {@code true} if the buffers have been reset -- meaning
      *      prior content has been lost.
      */
-    boolean prepareBuffers(MapViewerBounds mapViewerBounds, Tile focus) {
+    boolean prepareBuffers(MapViewerBounds mapViewerBounds, Tile focus, boolean panning) {
         assert SwingUtilities.isEventDispatchThread();
         
         final Dimension size = mapViewerBounds.getSize();
@@ -64,7 +71,7 @@ public class MapViewerRepaintManager {
         this.focusPoint = mapViewerBounds.tileToPoint(focus);
         this.repaintsBlocked = false;
 
-        if (isBuffersUninitialized(size)) {
+        if (isBuffersUninitialized(size) || !validateBuffers()) {
             initializeBuffers(size);
             markAsDirty();
             dirtyTiles.clear();
@@ -81,23 +88,85 @@ public class MapViewerRepaintManager {
             dirtyTiles.clear();
             return false;
         }
-        
-        updateDirtyRegionWithDirtyTiles(mapViewerBounds);
+
+        // Automatic camera jumps can change the clipping/raster origin at
+        // fractional zooms. Do not retain pixels composed against the old
+        // origin. Continuous Ctrl dragging still uses the overscan buffers.
+        if (!panning && !mapViewerBounds.tileToPoint(oldFocus).equals(oldFocusPoint)) {
+            markAsDirty();
+            dirtyTiles.clear();
+            return false;
+        }
         
         reuseNonDirtyAreasIfPossible(mapViewerBounds, oldFocus, oldFocusPoint);
+        updateDirtyRegionWithDirtyTiles(mapViewerBounds);
         
         return false;
     }
 
 
     private void initializeBuffers(final Dimension size) {
-        backBufferImage = Utils.getGoodGraphicsDevice()
-                .getDefaultConfiguration()
-                .createCompatibleVolatileImage(size.width, size.height, Transparency.OPAQUE);
-        nonAnimationBufferImage = Utils.getGoodGraphicsDevice()
-                .getDefaultConfiguration()
-                .createCompatibleImage(size.width, size.height, Transparency.TRANSLUCENT);
+        if (backBufferImage != null) backBufferImage.flush();
+        if (nonAnimationBufferImage != null) nonAnimationBufferImage.flush();
+        bufferConfiguration = Utils.getGoodGraphicsDevice().getDefaultConfiguration();
+        viewportSize = new Dimension(size);
+        bufferOffset.setLocation(0, 0);
+        Dimension bufferedSize = new Dimension(size.width + BUFFER_MARGIN * 2, size.height + BUFFER_MARGIN * 2);
+        // Fractional device transforms cannot copy integer map pixels without drift.
+        boolean nativePixels = bufferConfiguration.getDefaultTransform().isIdentity();
+        backBufferImage = createBuffer(bufferedSize, Transparency.OPAQUE, nativePixels);
+        nonAnimationBufferImage = createBuffer(bufferedSize, Transparency.TRANSLUCENT, nativePixels);
     }
+
+    private Image createBuffer(Dimension size, int transparency, boolean nativePixels) {
+        if (nativePixels && !softwareBuffers) {
+            VolatileImage candidate = bufferConfiguration.createCompatibleVolatileImage(size.width, size.height, transparency);
+            if (candidate.getCapabilities().isAccelerated()) {
+                candidate.validate(bufferConfiguration);
+                return candidate;
+            }
+            candidate.flush();
+        }
+        return bufferConfiguration.createCompatibleImage(size.width, size.height, transparency);
+    }
+
+    private boolean validateBuffers() {
+        for (Image image : new Image[] { backBufferImage, nonAnimationBufferImage }) {
+            if (image instanceof VolatileImage) {
+                int result = ((VolatileImage) image).validate(bufferConfiguration);
+                if (result == VolatileImage.IMAGE_INCOMPATIBLE) return false;
+                if (result == VolatileImage.IMAGE_RESTORED) markAsDirty();
+            }
+        }
+        return true;
+    }
+
+    boolean contentsLost() {
+        return backBufferImage instanceof VolatileImage && ((VolatileImage) backBufferImage).contentsLost()
+            || nonAnimationBufferImage instanceof VolatileImage && ((VolatileImage) nonAnimationBufferImage).contentsLost();
+    }
+
+    void useSoftwareBuffers() {
+        softwareBuffers = true;
+        if (backBufferImage != null) backBufferImage.flush();
+        if (nonAnimationBufferImage != null) nonAnimationBufferImage.flush();
+        backBufferImage = nonAnimationBufferImage = null;
+    }
+
+    int getBufferDrawX() { return bufferOffset.x - BUFFER_MARGIN; }
+    int getBufferDrawY() { return bufferOffset.y - BUFFER_MARGIN; }
+
+    Rectangle getBufferBounds() {
+        return new Rectangle(getBufferDrawX(), getBufferDrawY(), backBufferImage.getWidth(null), backBufferImage.getHeight(null));
+    }
+
+    private Graphics2D createBufferGraphics(Image image) {
+        Graphics2D graphics = (Graphics2D) image.getGraphics();
+        graphics.translate(-getBufferDrawX(), -getBufferDrawY());
+        return graphics;
+    }
+    Graphics2D createBackBufferGraphics() { return createBufferGraphics(backBufferImage); }
+    Graphics2D createNonAnimationBufferGraphics() { return createBufferGraphics(nonAnimationBufferImage); }
 
     /**
      * Gets the clip bounds that should be fully redrawn.
@@ -107,7 +176,16 @@ public class MapViewerRepaintManager {
     Rectangle getDirtyClipBounds() {
         assert SwingUtilities.isEventDispatchThread();
         
-        return dirtyRegion;
+        Rectangle bounds = new Rectangle();
+        for (Rectangle region : dirtyRegions) {
+            bounds = bounds.isEmpty() ? new Rectangle(region) : bounds.union(region);
+        }
+        return bounds;
+    }
+
+    /** Keep exposed horizontal and vertical strips separate when panning diagonally. */
+    List<Rectangle> getDirtyRegions() {
+        return new ArrayList<>(dirtyRegions);
     }
 
     /**
@@ -119,12 +197,8 @@ public class MapViewerRepaintManager {
     public boolean isAllDirty() {
         assert SwingUtilities.isEventDispatchThread();
         
-        return backBufferImage == null
-                || dirtyRegion != null
-                && dirtyRegion.x == 0
-                && dirtyRegion.y == 0
-                && dirtyRegion.width == backBufferImage.getWidth()
-                && dirtyRegion.height == backBufferImage.getHeight();
+        return backBufferImage == null || dirtyRegions.stream().anyMatch(r ->
+            r.contains(getBufferBounds()));
     }
 
     /**
@@ -138,13 +212,37 @@ public class MapViewerRepaintManager {
     public void markAsDirty(Rectangle bounds) {
         assert SwingUtilities.isEventDispatchThread();
         
-        if (dirtyRegion.isEmpty()) {
-            this.dirtyRegion = bounds;
-        } else {
-            this.dirtyRegion = this.dirtyRegion.union(bounds);
+        if (bounds == null || bounds.isEmpty()) return;
+        Rectangle clipped = new Rectangle(bounds);
+        if (backBufferImage != null) {
+            clipped = clipped.intersection(getBufferBounds());
         }
+        if (clipped.isEmpty()) return;
+        List<Rectangle> additions = new ArrayList<>();
+        additions.add(clipped);
+        for (Rectangle existing : dirtyRegions) {
+            List<Rectangle> remaining = new ArrayList<>();
+            for (Rectangle region : additions) {
+                Rectangle overlap = region.intersection(existing);
+                if (overlap.isEmpty()) { remaining.add(region); continue; }
+                addPositive(remaining, new Rectangle(region.x, region.y, region.width, overlap.y - region.y));
+                addPositive(remaining, new Rectangle(region.x, overlap.y + overlap.height, region.width,
+                    region.y + region.height - overlap.y - overlap.height));
+                addPositive(remaining, new Rectangle(region.x, overlap.y, overlap.x - region.x, overlap.height));
+                addPositive(remaining, new Rectangle(overlap.x + overlap.width, overlap.y,
+                    region.x + region.width - overlap.x - overlap.width, overlap.height));
+            }
+            additions = remaining;
+            if (additions.isEmpty()) return;
+        }
+        dirtyRegions.addAll(additions);
+        if (dirtyRegions.size() > 64) markAsDirty();
     }
     
+    private static void addPositive(List<Rectangle> regions, Rectangle rectangle) {
+        if (!rectangle.isEmpty()) regions.add(rectangle);
+    }
+
     /**
      * Marks the given {@code Tile} as dirty for all layers.
      * 
@@ -175,12 +273,9 @@ public class MapViewerRepaintManager {
     public void markAsDirty() {
         assert SwingUtilities.isEventDispatchThread();
         
-        if (backBufferImage == null) {
-            /* The dirtyRegion will be defined by the next call to prepareBuffers */
-            this.dirtyRegion = null;
-            return;
-        }
-        this.dirtyRegion = new Rectangle(0, 0, backBufferImage.getWidth(), backBufferImage.getHeight());
+        dirtyRegions.clear();
+        bufferOffset.setLocation(0, 0);
+        if (backBufferImage != null) dirtyRegions.add(getBufferBounds());
     }
 
     /**
@@ -192,7 +287,7 @@ public class MapViewerRepaintManager {
     void markAsClean() {
         assert SwingUtilities.isEventDispatchThread();
         
-        this.dirtyRegion = new Rectangle(0, 0, 0 ,0);
+        dirtyRegions.clear();
     }
 
     /**
@@ -200,7 +295,7 @@ public class MapViewerRepaintManager {
      *
      * @return The map buffer.
      */
-    VolatileImage getBackBufferImage() {
+    Image getBackBufferImage() {
         assert SwingUtilities.isEventDispatchThread();
         
         return backBufferImage;
@@ -212,7 +307,7 @@ public class MapViewerRepaintManager {
      *
      * @return The static map buffer.
      */
-    BufferedImage getNonAnimationBufferImage() {
+    Image getNonAnimationBufferImage() {
         assert SwingUtilities.isEventDispatchThread();
         
         return nonAnimationBufferImage;
@@ -249,13 +344,13 @@ public class MapViewerRepaintManager {
     boolean isRepaintsBlocked(Dimension size) {
         assert SwingUtilities.isEventDispatchThread();
         
-        return repaintsBlocked && !isBuffersUninitialized(size);
+        return repaintsBlocked && !isBuffersUninitialized(size) && validateBuffers()
+            && !contentsLost() && !isAllDirty();
     }
 
     private boolean isBuffersUninitialized(Dimension size) {
         return backBufferImage == null
-                || backBufferImage.getWidth() != size.width
-                || backBufferImage.getHeight() != size.height;
+                || !size.equals(viewportSize);
     }
     
     /**
@@ -271,88 +366,49 @@ public class MapViewerRepaintManager {
             final Tile oldFocus,
             final Point oldFocusPoint) {
         final Point repositionedOldFocusPoint = mapViewerBounds.tileToPoint(oldFocus);
-
         final int dx = repositionedOldFocusPoint.x - oldFocusPoint.x;
         final int dy = repositionedOldFocusPoint.y - oldFocusPoint.y;
-        updateDirtyRegion(mapViewerBounds, dx, dy);
-
-        if (!isAllDirty()) {
-            moveContents(backBufferImage, dx, dy);
-            nonAnimationBufferImage = moveContentsAndRecreateImage(nonAnimationBufferImage, dx, dy);
+        if (dx == 0 && dy == 0) return;
+        bufferOffset.translate(dx, dy);
+        // Damage follows world pixels, while the viewport can move within the retained margin.
+        List<Rectangle> previousDamage = getDirtyRegions();
+        dirtyRegions.clear();
+        for (Rectangle region : previousDamage) {
+            region.translate(dx, dy);
+            markAsDirty(region);
         }
-    }
+        if (Math.abs(bufferOffset.x) <= BUFFER_MARGIN && Math.abs(bufferOffset.y) <= BUFFER_MARGIN) return;
 
-    /**
-     * Updates the dirty region by moving it in the specified direction.
-     * 
-     * @param mapViewerBounds The bounds defining the focus.
-     * @param dx The number of pixels to move the contents of the buffers
-     *      for the x coordinate. The value can be negative.
-     * @param dy The number of pixels to move the contents of the buffers
-     *      for the y coordinate. The value can be negative.
-     */
-    private void updateDirtyRegion(final MapViewerBounds mapViewerBounds,
-                                   final int dx, final int dy) {
-        final Dimension size = mapViewerBounds.getSize();
-        
-        final Rectangle alreadyPaintedBounds = new Rectangle(0, 0, size.width, size.height);
-        alreadyPaintedBounds.translate(dx, dy);
-
-        final Area dirtyArea = new Area(new Rectangle(0, 0, size.width, size.height));
-        dirtyArea.subtract(new Area(alreadyPaintedBounds));
-        final Rectangle newDirtyBounds = dirtyArea.getBounds();
-        if (dirtyRegion != null && !dirtyRegion.isEmpty()) {
-            dirtyRegion = dirtyRegion.union(newDirtyBounds);
-        } else {
-            dirtyRegion = newDirtyBounds;
+        int sx = bufferOffset.x, sy = bufferOffset.y;
+        int w = backBufferImage.getWidth(null), h = backBufferImage.getHeight(null);
+        if (Math.abs(sx) >= w || Math.abs(sy) >= h) {
+            markAsDirty();
+            return;
         }
-        
-        dirtyRegion = dirtyRegion.intersection(new Rectangle(0, 0, size.width, size.height));
+        // Recenter retained world pixels instead of rebuilding the entire view
+        // every time a drag crosses the overscan margin.
+        for (Image image : new Image[]{backBufferImage, nonAnimationBufferImage}) {
+            Graphics2D g = (Graphics2D) image.getGraphics();
+            try {
+                g.setComposite(java.awt.AlphaComposite.Src);
+                g.copyArea(Math.max(0, -sx), Math.max(0, -sy),
+                    w - Math.abs(sx), h - Math.abs(sy), sx, sy);
+            } finally { g.dispose(); }
+        }
+        List<Rectangle> pending = getDirtyRegions();
+        bufferOffset.setLocation(0, 0);
+        dirtyRegions.clear();
+        for (Rectangle r : pending) markAsDirty(r);
+        int x = -BUFFER_MARGIN, y = -BUFFER_MARGIN;
+        if (sx > 0) markAsDirty(new Rectangle(x, y, sx, h));
+        else if (sx < 0) markAsDirty(new Rectangle(x + w + sx, y, -sx, h));
+        if (sy > 0) markAsDirty(new Rectangle(x, y, w, sy));
+        else if (sy < 0) markAsDirty(new Rectangle(x, y + h + sy, w, -sy));
     }
 
-    /**
-     * Move the content of an opaque {@code Image}.
-     *
-     * @param image The {@code Image} to move.
-     * @param dx The x-coordinate change.
-     * @param dy The y-coordinate change.
-     */
-    private static void moveContents(Image image, final int dx, final int dy) {
-        final Graphics2D g2d = (Graphics2D) image.getGraphics();
-        g2d.copyArea(0, 0, image.getWidth(null), image.getHeight(null), dx, dy);
-        g2d.dispose();
-    }
-
-    /**
-     * Move the content of a transparent {@code BufferedImage} by creating a
-     * new image.
-     * 
-     * Please use the more efficient {@link #moveContents(Image, int, int)}
-     * for opaque images.
-     *
-     * @param image The {@code Image} to move.
-     * @param dx The x-coordinate change.
-     * @param dy The y-coordinate change.
-     * @return The new image.
-     */
-    private static BufferedImage moveContentsAndRecreateImage(BufferedImage image, final int dx, final int dy) {
-        final BufferedImage result = Utils.getGoodGraphicsDevice()
-                .getDefaultConfiguration()
-                .createCompatibleImage(image.getWidth(), image.getHeight(), Transparency.TRANSLUCENT);
-        final Graphics2D g2d = result.createGraphics();
-        g2d.drawImage(image, dx, dy, null);
-        g2d.dispose();
-        return result;
-    }
-    
     private void updateDirtyRegionWithDirtyTiles(MapViewerBounds mapViewerBounds) {
         for (Tile dirtyTile : dirtyTiles) {
-            final Rectangle dirtyTileBounds = mapViewerBounds.calculateDrawnTileBounds(dirtyTile);
-            if (dirtyRegion.isEmpty()) {
-                dirtyRegion = dirtyTileBounds;
-            } else {
-                dirtyRegion = dirtyRegion.union(dirtyTileBounds);
-            }
+            markAsDirty(mapViewerBounds.calculateDrawnTileBoundsIncludingOffscreen(dirtyTile));
         }
         dirtyTiles.clear();
     }

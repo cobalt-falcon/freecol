@@ -24,6 +24,7 @@ import javax.xml.stream.XMLStreamException;
 import net.sf.freecol.client.FreeColClient;
 import net.sf.freecol.common.io.FreeColXMLReader;
 import net.sf.freecol.common.model.Game;
+import net.sf.freecol.common.model.NationOptions;
 import net.sf.freecol.common.option.OptionGroup;
 import net.sf.freecol.server.FreeColServer;
 import net.sf.freecol.server.model.ServerPlayer;
@@ -44,9 +45,13 @@ public class UpdateMapGeneratorOptionsMessage extends ObjectMessage {
      * @param mapGeneratorOptions The map generator {@code OptionGroup}.
      */
     public UpdateMapGeneratorOptionsMessage(OptionGroup mapGeneratorOptions) {
-        super(TAG);
+        this(mapGeneratorOptions, null);
+    }
 
+    public UpdateMapGeneratorOptionsMessage(OptionGroup mapGeneratorOptions, NationOptions roster) {
+        super(TAG);
         appendChild(mapGeneratorOptions);
+        if (roster != null) appendChild(roster);
     }
 
     /**
@@ -63,6 +68,7 @@ public class UpdateMapGeneratorOptionsMessage extends ObjectMessage {
         FreeColXMLReader.ReadScope rs
             = xr.replaceScope(FreeColXMLReader.ReadScope.NOINTERN);
         OptionGroup optionGroup = null;
+        NationOptions roster = null;
         try {
             while (xr.moreTags()) {
                 String tag = xr.getLocalName();
@@ -72,6 +78,8 @@ public class UpdateMapGeneratorOptionsMessage extends ObjectMessage {
                     } else {
                         expected(TAG, tag);
                     }
+                } else if (optionGroup != null && roster == null && NationOptions.TAG.equals(tag)) {
+                    roster = new NationOptions(xr, game.getSpecification());
                 } else {
                     expected(OptionGroup.TAG, tag);
                 }
@@ -82,6 +90,7 @@ public class UpdateMapGeneratorOptionsMessage extends ObjectMessage {
             xr.replaceScope(rs);
         }
         appendChild(optionGroup);
+        if (roster != null) appendChild(roster);
     }
 
 
@@ -114,6 +123,11 @@ public class UpdateMapGeneratorOptionsMessage extends ObjectMessage {
             ; // Ignore
         } else {
             pgc(freeColClient).updateMapGeneratorOptionsHandler(mapOptions);
+            NationOptions roster = getChild(1, NationOptions.class);
+            if (roster != null) {
+                freeColClient.getGame().setNationOptions(roster);
+                freeColClient.getGUI().refreshPlayersTable();
+            }
         }
     }
 

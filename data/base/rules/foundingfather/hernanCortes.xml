@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- One rules type per file; see data/base/how-to.md, "Rules folders". -->
+<founding-fathers>
+  <founding-father id="model.foundingFather.hernanCortes" type="military"
+                   weight1="6" weight2="5" weight3="1">
+    <ability id="model.ability.plunderNatives"/>
+    <modifier id="model.modifier.treasureTransportFee"
+              type="percentage" value="-100"/>
+  </founding-father>
+</founding-fathers>

@@ -81,6 +81,8 @@ import net.sf.freecol.common.model.Direction;
 import net.sf.freecol.common.model.Europe;
 import net.sf.freecol.common.model.Europe.MigrationType;
 import net.sf.freecol.common.model.EuropeWas;
+import net.sf.freecol.common.model.Fort;
+import net.sf.freecol.common.model.NativeHire;
 import net.sf.freecol.common.model.FoundingFather;
 import net.sf.freecol.common.model.FreeColGameObject;
 import net.sf.freecol.common.model.FreeColObject;
@@ -196,6 +198,18 @@ public final class InGameController extends FreeColClientHolder {
     }
 
 
+    /** Discard client-only state belonging to the country we just stopped controlling. */
+    public void resetForPlayerSwitch() {
+        debugManualTurn = true;
+        moveMode = MoveMode.NEXT_ACTIVE_UNIT;
+        messagesToIgnore.clear();
+        turnReportMessages.clear();
+    }
+
+    // Possession can target a country whose units have already moved. Do not
+    // interpret that as permission to execute its orders or end its turn.
+    private boolean debugManualTurn;
+
     // Simple utilities
 
     /**
@@ -214,6 +228,7 @@ public final class InGameController extends FreeColClientHolder {
      * @return True if it is our turn.
      */
     private boolean requireOurTurn() {
+        if (getConnectController().isDebugSwitchingPlayer()) return false;
         if (currentPlayerIsMyPlayer()) return true;
         if (getFreeColClient().isInGame()) {
             showInformationPanel(null, "info.notYourTurn");
@@ -546,6 +561,11 @@ public final class InGameController extends FreeColClientHolder {
             return true;
         }
 
+        if (debugManualTurn) {
+            changeView(tile);
+            return true;
+        }
+
         // No active units left.  Do the goto orders.
         if (!doExecuteGotoOrders()) return true;
 
@@ -568,6 +588,7 @@ public final class InGameController extends FreeColClientHolder {
      *     active unit to be selected (useful for the Wait command).
      */
     private void updateGUI(final Tile tile, boolean updateUnit) {
+        final Player viewPlayer = getMyPlayer();
         displayModelMessages(false, false);
         
         /* This seems dubious, so I am just displaying the message and
@@ -594,6 +615,8 @@ public final class InGameController extends FreeColClientHolder {
         // Tile is displayed if no new active unit is found,
         // which is useful when the last unit might have died
         invokeLater(() -> {
+                if (getMyPlayer() != viewPlayer || !currentPlayerIsMyPlayer()
+                    || getConnectController().isDebugSwitchingPlayer()) return;
                 if (update) updateActiveUnit(tile);
                 gui.updateMapControls();
                 gui.updateMenuBar();
@@ -901,7 +924,7 @@ public final class InGameController extends FreeColClientHolder {
         if (server != null) {
             showStatusPanel(Messages.message("status.savingGame"));
             try {
-                server.saveGame(file, getClientOptions(), getGUI().getActiveUnit());
+                server.saveGame(file, getClientOptions(), getGUI().getActiveUnit(), getMyPlayer().getId());
                 result = true;
             } catch (IOException ioe) {
                 error(FreeCol.badFile("error.couldNotSave", file), null);
@@ -1400,6 +1423,15 @@ public final class InGameController extends FreeColClientHolder {
                     .template("move.noAccessSettlement")
                     .addStringTemplate("%unit%",
                         unit.getLabel(Unit.UnitLabelType.NATIONAL))
+                    .addStringTemplate("%nation%", nation));
+            }
+            break;
+        case MOVE_NO_ACCESS_SISTER:
+            if (interactive || destinationImminent) {
+                sound("sound.event.illegalMove");
+                StringTemplate nation = getNationAt(unit.getTile(), direction);
+                showInformationPanel(unit, StringTemplate
+                    .template("move.noAccessSister")
                     .addStringTemplate("%nation%", nation));
             }
             break;
@@ -1963,6 +1995,11 @@ public final class InGameController extends FreeColClientHolder {
 
         if (!askClearGotoOrders(unit)) return false;
 
+        // A sister colony is only looked over, never fought or negotiated with.
+        if (Player.areSiblingStates(unit.getOwner(), colony.getOwner())) {
+            return moveSpy(unit, direction);
+        }
+
         ScoutColonyAction act
             = getGUI().getScoutForeignColonyChoice(colony, unit, canNeg);
         if (act == null) return true; // Cancelled
@@ -2025,11 +2062,56 @@ public final class InGameController extends FreeColClientHolder {
             break;
         case SCOUT_SETTLEMENT_TRIBUTE:
             return moveTribute(unit, 1, direction);
+        case SCOUT_SETTLEMENT_HIRE:
+            hireNatives(unit, is);
+            break;
         default:
             logger.warning("showScoutIndianSettlementDialog fail: " + act);
             break;
         }
         return false;
+    }
+
+    /**
+     * Hire a native at a settlement next to the unit (2026-12-13): the
+     * choice of scout, warrior or mounted warrior at the settlement's
+     * prices, which depend on how friendly the natives are.
+     *
+     * @param unit The {@code Unit} next to the settlement.
+     * @param is The {@code IndianSettlement}.
+     * @return True if a native was hired.
+     */
+    private boolean hireNatives(Unit unit, IndianSettlement is) {
+        final Player player = unit.getOwner();
+        List<ChoiceItem<NativeHire.Kind>> choices = new ArrayList<>();
+        for (NativeHire.Kind kind : NativeHire.Kind.values()) {
+            int price = NativeHire.getPrice(is, player, kind);
+            if (price < 0) continue;
+            ChoiceItem<NativeHire.Kind> item = new ChoiceItem<>(
+                Messages.message(StringTemplate.template(kind.getKey())
+                    .addAmount("%amount%", price)), kind);
+            if (!player.checkGold(price)) {
+                item.setEnabled(false);
+                item.showWhenDisabled();
+            }
+            choices.add(item);
+        }
+        if (choices.isEmpty()) {
+            showInformationPanel(is, "nativeHire.refused");
+            return false;
+        }
+        NativeHire.Kind kind = getGUI().getChoice(unit.getTile(),
+            StringTemplate.template("nativeHire.choose")
+                .addName("%settlement%", is.getName()),
+            unit, "cancel", choices);
+        if (kind == null) return false;
+        UnitWas unitWas = new UnitWas(unit);
+        boolean ret = askServer().hireNatives(unit, is, kind);
+        if (ret) {
+            fireChanges(unitWas);
+            updateGUI(null, false);
+        }
+        return ret;
     }
 
     /**
@@ -2647,8 +2729,42 @@ public final class InGameController extends FreeColClientHolder {
         // Proceed to abandon
         final Tile tile = colony.getTile();
         boolean ret = askServer().abandonColony(colony)
-            && !tile.hasSettlement();
+            && !(tile.getSettlement() instanceof Colony);
         if (ret) {
+            player.invalidateCanSeeTiles();
+            updateGUI(tile, false);
+        }
+        return ret;
+    }
+
+    /**
+     * Abandon a colony with its colonists in it, after confirmation:
+     * they leave it and stay on the tile.  A colony with a wall (any
+     * level) leaves a small fort of the same name behind.
+     *
+     * Called from TilePopup.
+     *
+     * @param colony The {@code Colony} to abandon.
+     * @return True if the colony was abandoned.
+     */
+    public boolean abandonColonyWithColonists(Colony colony) {
+        final Player player = getMyPlayer();
+        if (colony == null || !player.owns(colony) || !requireOurTurn()) {
+            return false;
+        }
+        final Building wall = colony.getStockade();
+        StringTemplate question = (wall == null)
+            ? StringTemplate.template("abandonColony.colonists.text")
+                .addName("%colony%", colony.getName())
+            : StringTemplate.template("abandonColony.fort.text")
+                .addName("%colony%", colony.getName());
+        if (!getGUI().confirm(colony.getTile(), question, colony,
+                "abandonColony.yes", "abandonColony.no")) return false;
+        final Tile tile = colony.getTile();
+        boolean ret = askServer().abandonColonyWithColonists(colony)
+            && !(tile.getSettlement() instanceof Colony);
+        if (ret) {
+            getGUI().closeColonyPanel(colony);
             player.invalidateCanSeeTiles();
             updateGUI(tile, false);
         }
@@ -2796,12 +2912,33 @@ public final class InGameController extends FreeColClientHolder {
         // Join existing colony if present
         if (joinColony(unit) || tile.getColony() != null) return false;
 
-        // Check for other impediments.
+        // In a fort of our own: the colony keeps the fort's name and
+        // has its wall at once.
         final Player player = getMyPlayer();
+        if (tile.getSettlement() instanceof Fort
+            && player.owns(tile.getSettlement())) {
+            UnitWas unitWas = new UnitWas(unit);
+            String fortName = tile.getSettlement().getName();
+            boolean ret = askServer().buildColony(fortName, unit)
+                && tile.getColony() != null;
+            if (ret) {
+                sound("sound.event.buildingComplete");
+                player.invalidateCanSeeTiles();
+                fireChanges(unitWas);
+                updateGUI(null, false);
+                showColonyPanelWithCarrier(tile.getColony(), unit);
+            }
+            return ret;
+        }
+
+        // Check for other impediments.
         NoClaimReason reason = player.canClaimToFoundSettlementReason(tile);
         switch (reason) {
         case NONE:
         case NATIVES: // Tile can still be claimed
+            break;
+        case PEACE: // Loose land of a player at peace: only by war
+            if (!confirmLandWar(tile)) return false;
             break;
         default:
             showInformationPanel(null, reason.getDescriptionKey());
@@ -2828,7 +2965,10 @@ public final class InGameController extends FreeColClientHolder {
         UnitWas unitWas = new UnitWas(unit);
         boolean ret = player.owns(tile);
         if (!ret) {
-            ret = askClaimTile(player, tile, unit, player.getLandPrice(tile));
+            ret = (reason == NoClaimReason.PEACE)
+                ? askServer().claimTile(tile, unit, STEAL_LAND)
+                    && player.owns(tile)
+                : askClaimTile(player, tile, unit, player.getLandPrice(tile));
             if (!ret) NameCache.putSettlementName(player, name);
         }            
         if (ret) {
@@ -2965,12 +3105,19 @@ public final class InGameController extends FreeColClientHolder {
             || improvementType == null || improvementType.isNatural()
             || !requireOurTurn()) return false;
 
-        // May need to claim the tile first
+        // Building never claims land.  A road may be built anywhere.
+        // Other work on land that is not ours: free land and land a
+        // European holds without a settlement are worked as they are;
+        // native land must be bought or taken first, and land of
+        // another European settlement can not be worked.
         final Player player = getMyPlayer();
         final Tile tile = unit.getTile();
         UnitWas unitWas = new UnitWas(unit);
+        final int price = player.getLandPrice(tile);
         boolean ret = player.owns(tile)
-            || askClaimTile(player, tile, unit, player.getLandPrice(tile));
+            || "model.improvement.road".equals(improvementType.getId())
+            || price == 0
+            || (price > 0 && askClaimTile(player, tile, unit, price));
         if (ret) {
             updateGUI(null, false);
 
@@ -3087,6 +3234,73 @@ public final class InGameController extends FreeColClientHolder {
     }
 
     /**
+     * A military unit destroys the fort of its own player it stands in,
+     * after confirmation.  Takes the unit's turn.
+     *
+     * Called from DestroyFortAction.
+     *
+     * @param unit The military {@code Unit} in the fort.
+     * @return True if the fort was destroyed.
+     */
+    public boolean destroyFort(Unit unit) {
+        if (unit == null || !unit.canDestroyFort() || !requireOurTurn()) {
+            return false;
+        }
+        final Tile tile = unit.getTile();
+        if (!getGUI().confirm(tile, StringTemplate
+                .template("destroyFort.confirm")
+                .addName("%fort%", tile.getSettlement().getName()),
+                unit, "ok", "cancel")) return false;
+        UnitWas unitWas = new UnitWas(unit);
+        boolean ret = askServer().destroyFort(unit) && !tile.hasSettlement();
+        if (ret) {
+            fireChanges(unitWas);
+            updateGUI(null, false);
+        }
+        return ret;
+    }
+
+    /**
+     * A unit claims the land it stands on, explicitly: free land, land
+     * a European holds without a settlement, or native land bought or
+     * taken.  Costs no tools, but takes the unit's turn.
+     *
+     * Called from ClaimLandAction.
+     *
+     * @param unit The {@code Unit} that claims.
+     * @return True if the claim succeeded.
+     */
+    public boolean claimLandWithUnit(Unit unit) {
+        if (unit == null || !unit.canClaimLand() || !requireOurTurn()) {
+            return false;
+        }
+        final Player player = getMyPlayer();
+        final Tile tile = unit.getTile();
+        int price = player.getLandPrice(tile);
+        if (player.looseLandReason(tile) == NoClaimReason.PEACE) {
+            // Loose land of a player at peace: only by war.
+            if (!confirmLandWar(tile)) return false;
+            price = STEAL_LAND;
+        } else if (price > 0) {
+            ClaimAction act = getGUI().getClaimChoice(tile, player, price,
+                                                      tile.getOwner());
+            if (act == ClaimAction.CLAIM_STEAL) {
+                price = STEAL_LAND;
+            } else if (act != ClaimAction.CLAIM_ACCEPT) {
+                return false;
+            }
+        }
+        UnitWas unitWas = new UnitWas(unit);
+        boolean ret = askServer().claimTileWithUnit(tile, unit, price)
+            && player.owns(tile);
+        if (ret) {
+            fireChanges(unitWas);
+            updateGUI(null, false);
+        }
+        return ret;
+    }
+
+    /**
      * Claim a tile.
      *
      * Called from ColonyPanel.ASingleTilePanel, UnitLabel and work()
@@ -3101,6 +3315,11 @@ public final class InGameController extends FreeColClientHolder {
             || !requireOurTurn()) return false;
 
         final Player player = getMyPlayer();
+        final NoClaimReason loose = player.looseLandReason(tile);
+        if (loose == NoClaimReason.ALLY) {
+            showInformationPanel(null, loose.getDescriptionKey());
+            return false;
+        }
         final int price = ((claimant instanceof Settlement)
                 ? player.canClaimForSettlement(tile)
                 : player.canClaimForImprovement(tile))
@@ -3108,12 +3327,32 @@ public final class InGameController extends FreeColClientHolder {
             : player.getLandPrice(tile);
         UnitWas unitWas = (claimant instanceof Unit)
             ? new UnitWas((Unit)claimant) : null;
-        boolean ret = askClaimTile(player, tile, claimant, price);
+        boolean ret = (loose == NoClaimReason.PEACE)
+            // Loose land of a player at peace: only by war.
+            ? confirmLandWar(tile)
+                && askServer().claimTile(tile, claimant, STEAL_LAND)
+                && player.owns(tile)
+            : askClaimTile(player, tile, claimant, price);
         if (ret) {
             fireChanges(unitWas);
             updateGUI(null, false);
         }
         return ret;
+    }
+
+    /**
+     * Ask whether to take loose land of a player we are at peace with,
+     * which is an act of war.
+     *
+     * @param tile The {@code Tile} to take.
+     * @return True if the player chose war.
+     */
+    private boolean confirmLandWar(Tile tile) {
+        final Player other = tile.getOwner();
+        return other != null && getGUI().confirm(StringTemplate
+            .template("claimLand.war")
+            .addStringTemplate("%nation%", other.getNationLabel()),
+            "confirmHostile.yes", "cancel");
     }
 
     /**
@@ -3256,20 +3495,38 @@ public final class InGameController extends FreeColClientHolder {
             return false;
         }
 
-        // Confirm intention, and collect nation+country names.
-        List<String> names = getGUI().showConfirmDeclarationDialog();
-        if (names == null
-            || names.get(0) == null || names.get(0).isEmpty()
-            || names.get(1) == null || names.get(1).isEmpty()) {
-            // Empty name => user cancelled.
-            return false;
-        }
-
-        getGUI().showDeclarationPanel(() -> {
-            askServer().declareIndependence(names.get(0), names.get(1));
-            updateGUI(null, false);
-        });
+        showNationalIdentityPanel(true);
         return true;
+    }
+
+    /** The same draft editor is used for ordinary changes and independence. */
+    public void showNationalIdentityPanel(boolean independence) {
+        final Player player = getMyPlayer();
+        if (player == null || player.isAI() || player.getDead()) return;
+        var catalog = player.getSpecification().getHeraldryLibrary();
+        var initial = player.getNationalIdentity();
+        if (independence) {
+            var recommendedFlag = initial.flag.equals(catalog.attribution(player.getHeraldryDefaultId(), false))
+                ? catalog.attribution(player.getNationResourceKey() + "Indep", false) : initial.flag;
+            var recommendedArms = initial.arms.equals(catalog.attribution(player.getHeraldryDefaultId(), true))
+                ? catalog.attribution(player.getNationResourceKey() + "Indep", true) : initial.arms;
+            initial = new net.sf.freecol.common.model.heraldry.NationalIdentity(
+                player.getNewLandName() == null ? initial.countryName : player.getNewLandName(),
+                initial.nationName, initial.color, recommendedFlag, recommendedArms);
+        }
+        var panel = new net.sf.freecol.client.gui.panel.NationalIdentityPanel(getFreeColClient(), initial, identity -> {
+            if (independence) {
+                getGUI().showDeclarationPanel(() -> {
+                    askServer().declareIndependence(identity, catalog.fingerprint());
+                    updateGUI(null, false);
+                });
+                return true;
+            }
+            boolean changed = askServer().changeNationalIdentity(identity, catalog.fingerprint());
+            if (changed) updateGUI(null, false);
+            return changed;
+        });
+        getGUI().showFreeColPanel(panel, false, net.sf.freecol.client.gui.SwingGUI.PopupPosition.CENTERED, true);
     }
 
     /**
@@ -3344,6 +3601,53 @@ public final class InGameController extends FreeColClientHolder {
     }
 
     /**
+     * Negotiate at a distance with another governor, from the foreign
+     * affairs report: peace, alliances, maps, trade agreements, gold
+     * and war declarations, but nothing that has to change hands on
+     * the spot.
+     *
+     * Called from ReportForeignAffairPanel.
+     *
+     * @param other The {@code Player} to negotiate with.
+     * @return True if a proposal was sent.
+     */
+    public boolean negotiate(Player other) {
+        final Player player = getMyPlayer();
+        if (!requireOurTurn()
+            || DiplomaticTrade.checkRemote(player, other) != null) return false;
+        final DiplomaticTrade agreement = new DiplomaticTrade(getGame(),
+            TradeContext.REMOTE, player, other, null, 0);
+        final StringTemplate comment
+            = StringTemplate.template("model.diplomaticTrade.send.remote")
+                .addStringTemplate("%nation%", other.getCountryLabel());
+        final DiplomaticTrade dt = getGUI()
+            .showNegotiationDialog(player, other, agreement, comment);
+        if (dt == null || dt.getStatus() != TradeStatus.PROPOSE_TRADE
+            || dt.isEmpty()) return false;
+        return askServer().diplomacy(player, other, dt);
+    }
+
+    /**
+     * End our trade agreement with another player.
+     *
+     * Called from ReportForeignAffairPanel.
+     *
+     * @param other The {@code Player} the agreement is with.
+     * @return True if the agreement ended.
+     */
+    public boolean endTradeAgreement(Player other) {
+        final Player player = getMyPlayer();
+        if (!requireOurTurn() || !player.hasTradeAgreement(other)
+            || !getGUI().confirm(null, StringTemplate
+                .template("report.foreignAffair.endTradeAgreement.confirm")
+                .addStringTemplate("%nation%", other.getCountryLabel()),
+                (javax.swing.ImageIcon)null,
+                "report.foreignAffair.endTradeAgreement", "cancel")) return false;
+        return askServer().endTradeAgreement(other)
+            && !player.hasTradeAgreement(other);
+    }
+
+    /**
      * Disbands the active unit.
      *
      * Called from DisbandUnitAction.
@@ -3366,9 +3670,8 @@ public final class InGameController extends FreeColClientHolder {
         if (ret) {
             updateGUI(tile, false);
         }
-        // Special case if no units left, might end up undead
-        if (getMyPlayer().getUnitCount() == 0 && setDead()) {
-            updateGUI(null, true);
+        if (getMyPlayer().getUnitCount() == 0) {
+            setDead();
         }
 
         return ret;
@@ -3403,6 +3706,7 @@ public final class InGameController extends FreeColClientHolder {
             return;
         }
 
+        debugManualTurn = false;
         doEndTurn(showDialog && getClientOptions().getBoolean(ClientOptions.SHOW_END_TURN_DIALOG));
     }
 
@@ -3725,6 +4029,30 @@ public final class InGameController extends FreeColClientHolder {
                     }
                 });
         }
+    }
+
+    /**
+     * A native nation under attack asks us for help, for gold
+     * (2026-12-13).  Accepting pays the gold and means war with the
+     * attacker; refusing disappoints them.
+     *
+     * @param natives The native {@code Player} asking.
+     * @param enemy Their attacker.
+     * @param amount The gold offered.
+     */
+    public void nativeHelpHandler(Player natives, Player enemy, int amount) {
+        final Player player = getMyPlayer();
+        StringTemplate t = StringTemplate.template((player.atWarWith(enemy))
+                ? "nativeHelp.ask.atWar" : "nativeHelp.ask")
+            .addStringTemplate("%nation%", natives.getNationLabel())
+            .addStringTemplate("%enemy%", enemy.getNationLabel())
+            .addAmount("%amount%", amount);
+        invokeLater(() -> {
+            boolean accept = getGUI().confirm(t, "nativeHelp.yes",
+                                              "nativeHelp.no");
+            askServer().nativeHelp(natives, enemy, amount, accept);
+            updateGUI(null, false);
+        });
     }
 
     /**
@@ -4396,6 +4724,19 @@ public final class InGameController extends FreeColClientHolder {
     }
 
     /**
+     * Show an event screen the server asks for (2026-12-14): the picture
+     * image.flavor.event.EVENT with the header event.EVENT.
+     *
+     * @param event The event name.
+     * @param name An optional name for the header (%name%), or null.
+     */
+    public void showEventHandler(String event, String name) {
+        StringTemplate t = StringTemplate.template("event." + event);
+        if (name != null) t.addName("%name%", name);
+        showEventPanel(Messages.message(t), "image.flavor.event." + event, null);
+    }
+
+    /**
      * Handle new region naming.
      *
      * @param region The {@code Region} to name.
@@ -4523,11 +4864,18 @@ public final class InGameController extends FreeColClientHolder {
      */
     public void partialHandler(FreeColGameObject fcgo,
         java.util.Map<String, String> fields) {
+        final Player.PlayerType oldType = fcgo instanceof Player ? ((Player)fcgo).getPlayerType() : null;
         for (Entry<String, String> e : fields.entrySet()) {
             try {
+                if (fcgo instanceof Player && "playerType".equals(e.getKey())) {
+                    // The raw setter is private. Apply the public transition so
+                    // foreign independence announcements update their flags too.
+                    ((Player)fcgo).changePlayerType(Player.PlayerType.valueOf(e.getValue()));
+                    continue;
+                }
                 Introspector intro = new Introspector(fcgo.getClass(), e.getKey());
                 intro.setter(fcgo, e.getValue()); // Possible -vis(player)
-            } catch (Introspector.IntrospectorException ie) {
+            } catch (Introspector.IntrospectorException | IllegalArgumentException ie) {
                 logger.log(Level.WARNING, "Partial update setter fail: "
                     + fcgo.getId() + "/" + e.getKey() + "=" + e.getValue(), ie);
             }
@@ -4537,6 +4885,9 @@ public final class InGameController extends FreeColClientHolder {
         if ((fcgo instanceof Player && (fcgo == player))
             || ((fcgo instanceof Ownable) && player.owns((Ownable)fcgo))) {
             player.invalidateCanSeeTiles();//+vis(player)
+        }
+        if (fcgo instanceof Player && oldType != ((Player)fcgo).getPlayerType()) {
+            invokeLater(() -> getGUI().refresh());
         }
     }
 
@@ -4679,7 +5030,7 @@ public final class InGameController extends FreeColClientHolder {
             || !MigrationType.validMigrantIndex(index)) return false;
 
         final Player player = getMyPlayer();
-        if (!player.isColonial()) return false;
+        if (!player.isColonial() && !player.hasWorldMarket()) return false;
 
         if (!player.checkGold(player.getEuropeanRecruitPrice())) {
             showInformationPanel(null, "info.notEnoughGold");
@@ -4762,10 +5113,10 @@ public final class InGameController extends FreeColClientHolder {
                 return false;
             } else if (colony.getName().equals(name)) { // No change
                 return false;
-            } else if (player.getSettlementByName(name) != null) {
-                // Colony name must be unique.
+            } else if (!getGame().isSettlementNameAvailable(name, colony)) {
+                // Names must be unique across states, including sister colonies.
                 showInformationPanel((Colony)object, StringTemplate
-                    .template("nameColony.notUnique")
+                    .template("nameColony.notUniqueWorld")
                     .addName("%name%", name));
                 return false;
             }
@@ -4979,6 +5330,8 @@ public final class InGameController extends FreeColClientHolder {
      * @return True if the current player changes.
      */
     private boolean setCurrentPlayer(Player player) {
+        // A genuine turn notification resumes ordinary automatic turn handling.
+        debugManualTurn = false;
         if (FreeColDebugger.isInDebugMode(FreeColDebugger.DebugMode.MENUS) && currentPlayerIsMyPlayer()) {
             getFreeColClient().getGUI().invokeNowOrWait(() -> {
                 getGUI().closeMenus();
@@ -5035,42 +5388,45 @@ public final class InGameController extends FreeColClientHolder {
      *
      * @param currentPlayer The new current {@code Player}.
      */
+    private volatile boolean changingCurrentPlayer;
+
+    /** A turn notification can still be preparing reports/autosaves after setting the model. */
+    public boolean isChangingCurrentPlayer() {
+        return changingCurrentPlayer;
+    }
+
     public void setCurrentPlayerHandler(Player currentPlayer) {
-        setCurrentPlayer(currentPlayer); // Seems safe to call directly
+        changingCurrentPlayer = true;
+        try {
+            setCurrentPlayer(currentPlayer);
+        } finally {
+            changingCurrentPlayer = false;
+        }
     }
 
     /**
-     * This player has died.
-     *
-     * @return True if the player has risen as the undead.
+     * Handle a defeated player, allowing multiplayer spectators to remain.
      */
-    private boolean setDead() {
+    private void setDead() {
         final FreeColClient fcc = getFreeColClient();
         final Player player = getMyPlayer();
-        LogoutReason reason = null;
-        if (fcc.getSinglePlayer()) {
-            if (player.getPlayerType() == Player.PlayerType.RETIRED) {
-                ; // Do nothing, retire routine will quit
-            } else {
-                if (player.getPlayerType() != Player.PlayerType.UNDEAD
-                    && getGUI().confirm("defeatedSinglePlayer.text",
-                                        "defeatedSinglePlayer.yes", "quit")) {
-                    askServer().enterRevengeMode();
-                    return true;
-                }
-                reason = LogoutReason.DEFEATED;
-            }
-        } else {
-            if (!getGUI().confirm("defeated.text", "defeated.yes", "quit")) {
-                reason = LogoutReason.DEFEATED;
-            }
-        }
         FreeColDebugger.finishDebugRun(fcc, true);
-        if (reason != null) {
-            fcc.getConnectController().requestLogout(reason);
+        if (fcc.getSinglePlayer()) {
+            if (player.getPlayerType() != Player.PlayerType.RETIRED) {
+                final FreeColPanel panel = getGUI()
+                    .showInformationPanel("defeatedSinglePlayer.text");
+                if (panel != null) {
+                    panel.addClosingCallback(() -> fcc.getConnectController()
+                        .requestLogout(LogoutReason.DEFEATED));
+                } else {
+                    fcc.getConnectController().requestLogout(LogoutReason.DEFEATED);
+                }
+            }
+        } else if (!getGUI().confirm("defeated.text", "defeated.yes", "quit")) {
+            fcc.getConnectController().requestLogout(LogoutReason.DEFEATED);
         }
-        return false;
     }
+
 
     /**
      * Set a player to be dead.
@@ -5094,6 +5450,7 @@ public final class InGameController extends FreeColClientHolder {
      * No status returned to connect controller.
      */
     public void setGameConnected () {
+        debugManualTurn = false;
         final Player player = getMyPlayer();
         if (player != null) {
             player.refilterModelMessages(getClientOptions());
@@ -5197,6 +5554,13 @@ public final class InGameController extends FreeColClientHolder {
         return ret;
     }
 
+    public boolean tradeShip(Colony colony, UnitType type, Unit ship) {
+        if (!requireOurTurn() || colony == null || colony.getOwner() != getMyPlayer()) return false;
+        boolean result = askServer().tradeShip(colony,type,ship);
+        if (result) updateGUI(colony.getTile(),false);
+        return result;
+    }
+
     /**
      * Unload, including dumping cargo.
      *
@@ -5292,11 +5656,15 @@ public final class InGameController extends FreeColClientHolder {
                 logger.warning("Update of missing FCGO: " + fco.getId());
                 continue;
             }
+            final Player.PlayerType oldType = fcgo instanceof Player ? ((Player)fcgo).getPlayerType() : null;
+            final String oldIdentity = fcgo instanceof Player ? ((Player)fcgo).identityKey() : null;
             if (!fcgo.copyIn(fco)) { // Possibly -vis(player)
                 logger.warning("Update copy-in failed: " + fco.getId());
                 continue;
             } else if (fco instanceof Tile) {
                 invokeLater(() -> getGUI().refreshTile((Tile)fco));
+            } else if (fcgo instanceof Player && !java.util.Objects.equals(oldIdentity, ((Player)fcgo).identityKey())) {
+                invokeLater(() -> getGUI().nationalIdentityChanged());
             }
         }
         player.invalidateCanSeeTiles(); //+vis(player)

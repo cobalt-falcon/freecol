@@ -19,6 +19,10 @@
 
 package net.sf.freecol.common.io;
 
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.Comparator;
 import java.util.HashSet;
 import java.util.Set;
 
@@ -28,15 +32,36 @@ import net.sf.freecol.util.test.FreeColTestCase;
 public class ModTest extends FreeColTestCase {
 
     public void testAllMods() {
+        // This build ships without bundled mods (data/mods was removed);
+        // every mod that is installed must still load with an identifier.
         Set<String> ids = new HashSet<String>();
-        // Check that all mods can be loaded
         for (FreeColModFile mod : FreeColModFile.getModsList()) {
             assertNotNull("Null identifier for " + mod, mod.getId());
-            ids.add(mod.getId());
+            assertTrue("Duplicate mod " + mod.getId(), ids.add(mod.getId()));
         }
+    }
 
-        assertFalse(ids.isEmpty());
-        assertTrue(ids.contains("example"));
+    public void testModDescriptor() throws IOException {
+        // A mod is a folder with a mod.xml descriptor, as a player or a
+        // mod author would install one.
+        Path dir = Files.createTempDirectory("freecol-mod-test").resolve("example");
+        try {
+            Files.createDirectories(dir.resolve("rules/nations"));
+            Files.writeString(dir.resolve("mod.xml"), "<mod id=\"example\" />\n");
+            Files.writeString(dir.resolve("rules/nations/dutch.properties"),
+                              "color = #123456\n");
+            FreeColModFile mod = new FreeColModFile(dir.toFile());
+            assertEquals("example", mod.getId());
+            assertFalse("No specification.xml in this mod", mod.hasSpecification());
+            assertTrue("Nation file not listed",
+                       mod.listFiles("rules/nations").stream()
+                           .anyMatch(f -> f.endsWith("dutch.properties")));
+        } finally {
+            try (var walk = Files.walk(dir.getParent())) {
+                walk.sorted(Comparator.reverseOrder())
+                    .forEach(p -> p.toFile().delete());
+            }
+        }
     }
 
     public void testGetRuleSets() {

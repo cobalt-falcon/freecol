@@ -122,6 +122,7 @@ public final class Utility {
         Style regular = STYLE_CONTEXT.addStyle("regular", defaultStyle);
         StyleConstants.setFontFamily(regular, font.getFamily());
         StyleConstants.setFontSize(regular, font.getSize());
+        StyleConstants.setForeground(regular, ImageLibrary.getColor("color.parchment.paper", Color.WHITE));
 
         Style buttonStyle = STYLE_CONTEXT.addStyle("button", regular);
         StyleConstants.setForeground(buttonStyle, getLinkColor());
@@ -156,6 +157,18 @@ public final class Utility {
      */
     public static Color getWarningColor() {
         return ImageLibrary.getColor("color.warning.LookAndFeel", Color.RED);
+    }
+
+    /**
+     * The colour that marks everything of one mod (mods panel, heraldry
+     * editor), stable for its identifier.
+     *
+     * @param modId The mod identifier.
+     * @return The mod {@code Color}.
+     */
+    public static Color getModColor(String modId) {
+        float hue = ((modId.hashCode() & 0x7fffffff) % 360) / 360f;
+        return Color.getHSBColor(hue, 0.65f, 0.80f);
     }
 
     // Borders that depend on Resources
@@ -283,7 +296,11 @@ public final class Utility {
         FreeColGameObject link = null;
         if ("%colony%".equals(key) || key.endsWith("Colony%")
             || "%settlement%".equals(key)) {
-            Settlement settlement = player.getGame().getSettlementByName(val);
+            // The message source is an object ID; prefer it over a display name.
+            Settlement settlement = source instanceof Settlement
+                && ("%colony%".equals(key) || "%settlement%".equals(key))
+                ? (Settlement)source
+                : player.getGame().getUniqueSettlementByName(val);
             link = (settlement == null) ? null
                 : (player.owns(settlement)) ? settlement
                 : settlement.getTile();

@@ -130,6 +130,8 @@ public class Game extends FreeColGameObject {
                             net.sf.freecol.common.model.ColonyTile.class);
         locationClasses.put("Europe",
                             net.sf.freecol.common.model.Europe.class);
+        locationClasses.put("Fort",
+                            net.sf.freecol.common.model.Fort.class);
         locationClasses.put("HighSeas",
                             net.sf.freecol.common.model.HighSeas.class);
         locationClasses.put("IndianSettlement",
@@ -157,6 +159,8 @@ public class Game extends FreeColGameObject {
 
     /** The client player name, null in the server. */
     private String clientUserName;
+    /** Concrete actor of this client; display names need not be unique. */
+    private String clientPlayerId;
 
     /** All the players in the game. */
     protected final List<Player> players = new ArrayList<>();
@@ -187,6 +191,16 @@ public class Game extends FreeColGameObject {
 
     /** Whether the War of Spanish Succession has already taken place. */
     private boolean spanishSuccession = false;
+
+    /**
+     * The names of all colonies ever founded in this game, by any player.
+     * A name on it is not suggested again, also after the colony is gone.
+     */
+    private final java.util.Set<String> usedSettlementNames
+        = new java.util.LinkedHashSet<>();
+
+    /** Whether the used names were read (else derived from the history). */
+    private boolean usedSettlementNamesRead = false;
 
     /** Initial active unit identifier. */
     private String initialActiveUnitId = null;
@@ -809,12 +823,13 @@ public class Game extends FreeColGameObject {
 
             final int start = this.players.indexOf(beforePlayer);
             int index = start;
-            do {
+            for (int checked = 0; checked < this.players.size(); checked++) {
                 if (++index >= this.players.size()) index = 0;
                 Player player = this.players.get(index);
                 if (!player.isUnknownEnemy()
-                    && !player.isDead()) return player;
-            } while (index != start);
+                    && !player.isDead()
+                    && (!player.isMetropole() || player.isWorkForREF())) return player;
+            }
         }
         return null;
     }
@@ -829,7 +844,9 @@ public class Game extends FreeColGameObject {
             if (!this.players.contains(player)) this.players.add(player);
         }
         Nation nation = getSpecification().getNation(player.getNationId());
-        nationOptions.getNations().put(nation, NationState.NOT_AVAILABLE);
+        // Native availability controls participation, not a vacant human seat.
+        if (nation != null && nation.getType().isEuropean())
+            nationOptions.setNationState(nation, NationState.NOT_AVAILABLE);
     }
 
     /**
@@ -850,7 +867,9 @@ public class Game extends FreeColGameObject {
         }
 
         Nation nation = getSpecification().getNation(player.getNationId());
-        nationOptions.getNations().put(nation, NationState.AVAILABLE);
+        if (nation != null && nation.getType().isEuropean()
+                && getPlayersByNationId(nation.getId()).isEmpty())
+            nationOptions.getNations().put(nation, NationState.AVAILABLE);
         player.dispose();
 
         if (newCurrent != null) currentPlayer = newCurrent;
@@ -887,7 +906,8 @@ public class Game extends FreeColGameObject {
      * @return The {@code Player} or null if none found.
      */
     public Player getPlayerByName(String name) {
-        return getPlayer(matchKeyEquals(name, Player::getName));
+        List<Player> matches = getPlayerList(matchKeyEquals(name, Player::getName));
+        return matches.size() == 1 ? matches.get(0) : null;
     }
 
     /**
@@ -898,7 +918,7 @@ public class Game extends FreeColGameObject {
      *     not found.
      */
     public Player getPlayerByNation(Nation nation) {
-        return getPlayerByNationId(nation.getId());
+        return nation == null ? null : getPlayerByNationId(nation.getId());
     }
 
     /**
@@ -908,8 +928,31 @@ public class Game extends FreeColGameObject {
      * @return The {@code Player} of the given nation, or null if
      *     not found.
      */
+    /** All states using a legacy rules profile, including withdrawn states. */
+    public List<Player> getPlayersByNationId(String nationId) {
+        return getPlayerList(p -> nationId != null && nationId.equals(p.getNationId()));
+    }
+
+    /** All states of a cultural origin, regardless of political status/parentage. */
+    public List<Player> getPlayersByCulture(Nation culture) {
+        String id = culture.getCulture().getId();
+        return getPlayerList(p -> id.equals(p.getCultureId()));
+    }
+
+    /** Return the only state of this rules profile, or null if absent/ambiguous. */
+    public Player getUniquePlayerByNationId(String nationId) {
+        List<Player> matches = getPlayersByNationId(nationId);
+        return matches.size() == 1 ? matches.get(0) : null;
+    }
+
+    /**
+     * Legacy lookup by nation: the first state of that nation in turn
+     * order (the original one), or null if there is none.  Several
+     * states may share a nation; use Player IDs to address a state and
+     * getPlayersByNationId to see them all.
+     */
     public Player getPlayerByNationId(String nationId) {
-        return getPlayer(matchKeyEquals(nationId, Player::getNationId));
+        return first(getPlayersByNationId(nationId));
     }
 
     /**
@@ -1078,17 +1121,17 @@ public class Game extends FreeColGameObject {
      * @return The client {@code Player}.
      */
     public Player getClientPlayer() {
+        if (clientPlayerId != null) return getPlayer(p -> clientPlayerId.equals(p.getId()));
         return (this.clientUserName == null) ? null
-            : getPlayerByName(this.clientUserName);
+            : getPlayerByName(this.clientUserName); // old network snapshots, unique names only
     }
 
-    /**
-     * Is this game in revenge mode?
-     *
-     * @return True if an undead player is present.
-     */
-    public boolean isInRevengeMode() {
-        return getPlayer(Player::isUndead) != null;
+    /** Bind a client view to the authenticated actor, independent of its name. */
+    public void setClientPlayer(Player player) {
+        if (player != null && player.getGame() != this)
+            throw new IllegalArgumentException("Foreign client player");
+        clientPlayerId = player == null ? null : player.getId();
+        clientUserName = player == null ? null : player.getName();
     }
 
     /**
@@ -1257,6 +1300,61 @@ public class Game extends FreeColGameObject {
         this.spanishSuccession = spanishSuccession;
     }
 
+    /** Separator of the used settlement names in one attribute. */
+    private static final String NAME_SEPARATOR = "|";
+
+    /**
+     * Has a colony with this name ever been founded in this game?
+     *
+     * @param name The name.
+     * @return True if the name was used.
+     */
+    public boolean isSettlementNameUsed(String name) {
+        synchronized (usedSettlementNames) {
+            return usedSettlementNames.contains(name);
+        }
+    }
+
+    /**
+     * Record that a colony was founded with a name.
+     *
+     * @param name The name.
+     * @return True if the name was new.
+     */
+    public boolean addUsedSettlementName(String name) {
+        if (name == null || name.isEmpty()) return false;
+        synchronized (usedSettlementNames) {
+            return usedSettlementNames.add(name);
+        }
+    }
+
+    /**
+     * The used settlement names as one string (for saves and partial
+     * updates).
+     *
+     * @return The names, separated by "|".
+     */
+    public String getUsedSettlementNames() {
+        synchronized (usedSettlementNames) {
+            return String.join(NAME_SEPARATOR, usedSettlementNames);
+        }
+    }
+
+    /**
+     * Set the used settlement names from one string.
+     *
+     * @param names The names, separated by "|".
+     */
+    public void setUsedSettlementNames(String names) {
+        synchronized (usedSettlementNames) {
+            usedSettlementNames.clear();
+            if (names == null) return;
+            for (String n : names.split(java.util.regex.Pattern.quote(NAME_SEPARATOR))) {
+                if (!n.isEmpty()) usedSettlementNames.add(n);
+            }
+        }
+    }
+
     /**
      * Get the identifier for the initial active unit.
      *
@@ -1392,9 +1490,31 @@ public class Game extends FreeColGameObject {
      *     if there is no known {@code Settlement} with the
      *     specified name (the settlement might not be visible to a client).
      */
+    /** Use this for navigation: duplicate names in old saves cannot identify an object. */
+    public Settlement getUniqueSettlementByName(String name) {
+        List<Settlement> matches = transform(flatten(getLivePlayers(), Player::getSettlements),
+            matchKeyEquals(name, Settlement::getName));
+        return matches.size() == 1 ? matches.get(0) : null;
+    }
+
+    /** Validate a new/current settlement name across every living state. */
+    public boolean isSettlementNameAvailable(String name, Settlement current) {
+        if (name == null || name.isBlank() || !name.equals(name.strip())) return false;
+        if (current != null && name.equals(current.getName())) return true;
+        return !any(flatten(getLivePlayers(), Player::getSettlements),
+            s -> s != current && name.equals(s.getName()));
+    }
+
     public Settlement getSettlementByName(String name) {
-        return find(flatten(getLivePlayers(), Player::getSettlements),
-                    matchKeyEquals(name, Settlement::getName));
+        Settlement s = find(flatten(getLivePlayers(), Player::getSettlements),
+                            matchKeyEquals(name, Settlement::getName));
+        if (s != null) return s;
+        for (Player p : getLivePlayerList()) {
+            for (Fort f : p.getFortList()) {
+                if (name != null && name.equals(f.getName())) return f;
+            }
+        }
+        return null;
     }
 
     /**
@@ -1624,6 +1744,7 @@ public class Game extends FreeColGameObject {
         // Do not update nextId, it is not meaningful in the client.
         this.uuid = o.getUUID();
         this.clientUserName = o.getClientUserName();
+        this.clientPlayerId = o.clientPlayerId;
 
         // Players before map, so the tile owners work
         addPlayers(o.players);
@@ -1637,6 +1758,7 @@ public class Game extends FreeColGameObject {
         this.currentPlayer = updateRef(o.getCurrentPlayer(), Player.class);
         this.turn = o.getTurn();
         this.spanishSuccession = o.getSpanishSuccession();
+        setUsedSettlementNames(o.getUsedSettlementNames());
         this.initialActiveUnitId = o.getInitialActiveUnitId();
         return true;
     }
@@ -1655,6 +1777,7 @@ public class Game extends FreeColGameObject {
     private static final String INITIAL_ACTIVE_UNIT_ID = "initialActiveUnitId";
     private static final String NEXT_ID_TAG = "nextId";
     private static final String SPANISH_SUCCESSION_TAG = "spanishSuccession";
+    private static final String USED_SETTLEMENT_NAMES_TAG = "usedSettlementNames";
     private static final String TURN_TAG = "turn";
     private static final String UUID_TAG = "UUID";
 
@@ -1672,6 +1795,7 @@ public class Game extends FreeColGameObject {
             Player client = xw.getClientPlayer();
             if (client != null) {
                 xw.writeAttribute(CLIENT_USER_NAME_TAG, client.getName());
+                xw.writeAttribute("clientPlayerId", client.getId());
             }
         }
 
@@ -1680,6 +1804,8 @@ public class Game extends FreeColGameObject {
         xw.writeAttribute(TURN_TAG, getTurn().getNumber());
 
         xw.writeAttribute(SPANISH_SUCCESSION_TAG, spanishSuccession);
+
+        xw.writeAttribute(USED_SETTLEMENT_NAMES_TAG, getUsedSettlementNames());
 
         if (initialActiveUnitId != null) {
             xw.writeAttribute(INITIAL_ACTIVE_UNIT_ID, initialActiveUnitId);
@@ -1697,7 +1823,7 @@ public class Game extends FreeColGameObject {
     protected void writeChildren(FreeColXMLWriter xw) throws XMLStreamException {
         super.writeChildren(xw);
 
-        if (this.specification != null) {
+        if (this.specification != null && xw.isWriteSpecification()) {
             synchronized (this.specification) {
                 // Specification *must be first* if present.
                 // It is not necessarily present when reading maps, but an
@@ -1748,6 +1874,7 @@ public class Game extends FreeColGameObject {
 
         this.clientUserName = xr.getAttribute(CLIENT_USER_NAME_TAG,
                                               (String)null);
+        this.clientPlayerId = xr.getAttribute("clientPlayerId", (String)null);
 
         String str = xr.getAttribute(UUID_TAG, (String)null);
         if (str == null) {
@@ -1764,6 +1891,9 @@ public class Game extends FreeColGameObject {
         turn = new Turn(xr.getAttribute(TURN_TAG, 1));
 
         spanishSuccession = xr.getAttribute(SPANISH_SUCCESSION_TAG, false);
+
+        usedSettlementNamesRead = xr.hasAttribute(USED_SETTLEMENT_NAMES_TAG);
+        setUsedSettlementNames(xr.getAttribute(USED_SETTLEMENT_NAMES_TAG, (String)null));
 
         initialActiveUnitId = xr.getAttribute(INITIAL_ACTIVE_UNIT_ID,
                                               (String)null);
@@ -1794,6 +1924,19 @@ public class Game extends FreeColGameObject {
         // now that all tiles are defined.
         for (Colony c : getAllColoniesList(null)) {
             c.updateProductionTypes();
+        }
+
+        // An older save: the used names come from the colonies and the
+        // players' histories.
+        if (!usedSettlementNamesRead) {
+            for (Colony c : getAllColoniesList(null)) addUsedSettlementName(c.getName());
+            for (Player p : players) {
+                for (HistoryEvent h : p.getHistory()) {
+                    if (h.getEventType() != HistoryEvent.HistoryEventType.FOUND_COLONY) continue;
+                    StringTemplate t = h.getReplacement("%colony%");
+                    if (t != null) addUsedSettlementName(t.getId());
+                }
+            }
         }
     }
 

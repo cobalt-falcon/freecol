@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- One rules type per file; see data/base/how-to.md, "Rules folders". -->
+<tile-types>
+  <tile-type id="model.tile.mountains"
+             basic-move-cost="9" basic-work-turns="7"
+             is-elevation="true" can-settle="false">
+    <gen humidity-minimum="0" humidity-maximum="100"
+         temperature-minimum="-20" temperature-maximum="40"
+         altitude-minimum="20" altitude-maximum="30"/>
+    <modifier id="model.modifier.defence" index="50"
+              type="percentage" value="150"/>
+    <production>
+      <output goods-type="model.goods.ore" value="4"/>
+    </production>
+    <production>
+      <output goods-type="model.goods.silver" value="1"/>
+    </production>
+    <resource type="model.resource.silver" probability="100"/>
+    <disaster id="model.disaster.earthquake" probability="50"/>
+    <disaster id="model.disaster.landslide" probability="50"/>
+    <ability id="model.ability.ambushTerrain"
+             value="true"/>
+  </tile-type>
+</tile-types>

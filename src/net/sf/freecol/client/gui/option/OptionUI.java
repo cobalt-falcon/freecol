@@ -196,7 +196,7 @@ public abstract class OptionUI<T extends Option<?>> implements OptionUpdater {
                     return true;
                 }
                 final FreeColModFile modFile = ((ModOption) choice).getValue();
-                return !modFile.hasSpecification();
+                return !modFile.changesGame();
             });
         } else if (option instanceof TextOption) {
             return new TextOptionUI((TextOption)option, editable);

@@ -46,7 +46,8 @@ public class DiplomaticTrade extends FreeColGameObject {
         CONTACT,    /** First contact between Europeans */
         DIPLOMATIC, /** Scout negotiating */
         TRADE,      /** Carrier trading */
-        TRIBUTE;    /** Offensive unit demanding */
+        TRIBUTE,    /** Offensive unit demanding */
+        REMOTE;     /** Governors negotiating at a distance, after contact */
 
         /**
          * Get a message key for this trade context.
@@ -127,6 +128,48 @@ public class DiplomaticTrade extends FreeColGameObject {
      * @param recipient The recipient {@code Player}.
      * @return A suitable {@code DiplomaticTrade}.
      */
+    /**
+     * May two players negotiate at a distance, without a unit meeting a
+     * settlement?  Colonial governors that have met, that are not under
+     * one crown, and not a homeland or its expeditionary force.
+     *
+     * @param sender The {@code Player} that proposes.
+     * @param recipient The {@code Player} that is asked.
+     * @return Null if they may, otherwise the reason why not.
+     */
+    public static String checkRemote(Player sender, Player recipient) {
+        return (sender == null || recipient == null) ? "missing player"
+            : (sender == recipient) ? "same player"
+            : (sender.isDead() || recipient.isDead()) ? "dead player"
+            : (!sender.isEuropean() || !recipient.isEuropean()) ? "not European"
+            : (sender.isREF() || recipient.isREF()) ? "homeland or REF"
+            : (sender.isUnknownEnemy() || recipient.isUnknownEnemy()) ? "unknown enemy"
+            : (sender.getStance(recipient) == Stance.UNCONTACTED) ? "no contact"
+            : (Player.areSiblingStates(sender, recipient)) ? "sister states"
+            : null;
+    }
+
+    /**
+     * Check the items of an agreement for a negotiation at a distance.
+     *
+     * @return Null if all items are allowed, otherwise the reason why not.
+     */
+    public String checkRemoteItems() {
+        for (TradeItem item : this.items) {
+            if (item.isPhysical()) return "item needs presence: " + item;
+            if (item.getSource() != this.sender && item.getSource() != this.recipient)
+                return "item of a third party: " + item;
+            if (item.getDestination() != this.sender
+                && item.getDestination() != this.recipient)
+                return "item for a third party: " + item;
+        }
+        for (Player p : new Player[] { this.sender, this.recipient }) {
+            if (count(this.items, i -> i instanceof MapTradeItem
+                    && i.getSource() == p) > 1) return "two maps from " + p;
+        }
+        return null;
+    }
+
     public static DiplomaticTrade makePeaceTreaty(TradeContext context,
                                                   Player sender,
                                                   Player recipient) {
@@ -237,6 +280,24 @@ public class DiplomaticTrade extends FreeColGameObject {
      * @return A {@code StringTemplate} for the message.
      */
     public StringTemplate getReceiveMessage(Player player) {
+        if (getContext() == TradeContext.REMOTE) {
+            // A short word on what the letter is about.
+            final String key = (any(this.items, i -> i instanceof TradeAgreementTradeItem))
+                ? "tradeAgreement"
+                : (any(this.items, i -> i.getStance() == Stance.ALLIANCE))
+                ? "alliance"
+                : (any(this.items, i -> i.getStance() == Stance.PEACE
+                        || i.getStance() == Stance.CEASE_FIRE))
+                ? "peace"
+                : (any(this.items, i -> i instanceof InciteTradeItem))
+                ? "incite"
+                : (any(this.items, i -> i instanceof MapTradeItem))
+                ? "map"
+                : null;
+            return StringTemplate.template("model.diplomaticTrade.receive.remote"
+                + ((key == null) ? "" : "." + key))
+                .addStringTemplate("%nation%", player.getCountryLabel());
+        }
         return StringTemplate.template("model.diplomaticTrade.receive."
             + getContext().getKey())
             .addStringTemplate("%nation%", player.getCountryLabel());
@@ -528,6 +589,10 @@ public class DiplomaticTrade extends FreeColGameObject {
 
         } else if (UnitTradeItem.TAG.equals(tag)) {
             add(new UnitTradeItem(getGame(), xr));
+        } else if (MapTradeItem.TAG.equals(tag)) {
+            add(new MapTradeItem(getGame(), xr));
+        } else if (TradeAgreementTradeItem.TAG.equals(tag)) {
+            add(new TradeAgreementTradeItem(getGame(), xr));
 
         } else {
             super.readChild(xr);

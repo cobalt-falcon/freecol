@@ -28,6 +28,43 @@ import net.sf.freecol.util.test.FreeColTestCase;
 
 public class NationTypeTest extends FreeColTestCase {
 
+    private NationOptions lobbyOptions(Specification spec, String mode, Nation nation, NationType type) throws Exception {
+        String xml = "<nationOptions nationalAdvantages='" + mode + "'><nationOption id='" + nation.getId()
+            + "' state='AVAILABLE' nationType='" + type.getId() + "'/></nationOptions>";
+        try (var xr = new net.sf.freecol.common.io.FreeColXMLReader(new java.io.StringReader(xml))) {
+            xr.nextTag(); return new NationOptions(xr, spec);
+        }
+    }
+
+    public void testSelectableAdvantagesBelongToLobbyNationsAndRoundTrip() throws Exception {
+        Specification s = spec();
+        Nation dutch = s.getNation("model.nation.dutch"), french = s.getNation("model.nation.french");
+        NationType original = dutch.getType(), naval = s.getNationType("model.nationType.naval");
+        NationOptions options = lobbyOptions(s, "SELECTABLE", dutch, naval);
+        options.setNationState(french, NationOptions.NationState.AVAILABLE);
+        options.setNationType(french, naval); // Reusing an advantage is allowed.
+        assertSame(naval, options.getNationType(dutch)); assertSame(naval, options.getNationType(french));
+        assertSame("Lobby choices must not change fixed rules", original, dutch.getType());
+        String xml = options.serialize();
+        try (var xr = new net.sf.freecol.common.io.FreeColXMLReader(new java.io.StringReader(xml))) {
+            xr.nextTag(); NationOptions loaded = new NationOptions(xr, s);
+            assertSame(naval, loaded.getNationType(dutch)); assertSame(naval, loaded.getNationType(french));
+        }
+        NationOptions copy = new NationOptions(s); copy.setId("options"); options.setId("options"); assertTrue(copy.copyIn(options));
+        assertSame(naval, copy.getNationType(dutch));
+    }
+
+    public void testFixedAndNoneOverrideStoredLobbyChoices() throws Exception {
+        Specification s = spec(); Nation dutch = s.getNation("model.nation.dutch");
+        NationType naval = s.getNationType("model.nationType.naval");
+        assertSame(dutch.getType(), lobbyOptions(s,"FIXED",dutch,naval).getNationType(dutch));
+        NationOptions none = lobbyOptions(s,"NONE",dutch,naval);
+        assertSame(s.getDefaultNationType(), none.getNationType(dutch));
+        Nation nativeNation = s.getNation("model.nation.apache"), ref = s.getNation("model.nation.dutchREF");
+        assertSame(nativeNation.getType(), none.getNationType(nativeNation));
+        assertSame(ref.getType(), none.getNationType(ref));
+    }
+
     public void testHasType(){
 
         Specification s = spec();

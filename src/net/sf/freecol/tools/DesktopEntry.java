@@ -59,7 +59,7 @@ public class DesktopEntry {
             result.append("Type=Application\n");
             result.append("Name=FreeCol\n");
             result.append("Exec=freecol\n");
-            result.append("Icon=data/freecol.png\n");
+            result.append("Icon=data/base/graphics/ui/freecol.png\n");
             result.append("Categories=Game;StrategyGame;\n");
             
             String[] sourceFiles = SOURCE_DIRECTORY.list(new FilenameFilter() {

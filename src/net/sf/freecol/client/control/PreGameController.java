@@ -173,6 +173,7 @@ public final class PreGameController extends FreeColClientHolder {
      */
     public void setAvailableHandler(Nation nation, NationState nationState) {
         getGame().getNationOptions().setNationState(nation, nationState);
+        getGUI().refreshPlayersTable();
     }
     
     /**
@@ -214,9 +215,12 @@ public final class PreGameController extends FreeColClientHolder {
      * @param nationType Which nation type this player wishes to set.
      */
     public void setNationType(NationType nationType) {
-        getMyPlayer().changeNationType(nationType);
+        setNationType(getMyPlayer().getNation(), getMyPlayer(), nationType);
+    }
 
-        askServer().setNationType(nationType);
+    public void setNationType(Nation nation, Player target, NationType nationType) {
+        if (askServer().setNationType(target, nation, nationType))
+            setNationTypeHandler(target, nation, nationType);
     }
 
     /**
@@ -225,7 +229,13 @@ public final class PreGameController extends FreeColClientHolder {
      * @param nationType Which nation type this player wishes to set.
      */
     public void setNationTypeHandler(NationType nationType) {
-        getMyPlayer().changeNationType(nationType);
+        setNationTypeHandler(getMyPlayer(), getMyPlayer().getNation(), nationType);
+    }
+
+    public void setNationTypeHandler(Player target, Nation nation, NationType nationType) {
+        if (nation != null) getGame().getNationOptions().setNationType(nation, nationType);
+        if (target != null) target.changeNationType(nationType);
+        getGUI().refreshPlayersTable();
     }
 
     /**
@@ -341,6 +351,16 @@ public final class PreGameController extends FreeColClientHolder {
                     fcc.addSpecificationActions(((Game)fco).getSpecification());
                 } else {
                     logger.warning("Pre-game copy-in failed: " + fco.getId());
+                }
+            } else if (fco instanceof Player) {
+                // Nation selection also changes starting sovereignty, Europe
+                // and the monarch; apply the complete server player snapshot.
+                Player p = game.getFreeColGameObject(fco.getId(), Player.class);
+                if (p == null) {
+                    logger.warning("Pre-game update of unknown player: " + fco.getId());
+                } else {
+                    p.copyIn((Player)fco);
+                    getGUI().refreshPlayersTable();
                 }
             } else {
                 logger.warning("Game node expected: " + fco.getId());

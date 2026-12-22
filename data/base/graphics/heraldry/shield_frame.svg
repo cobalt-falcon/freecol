@@ -1,0 +1,428 @@
+<?xml version="1.0" encoding="UTF-8" standalone="no"?>
+<svg
+   width="500"
+   height="500"
+   viewBox="0 0 500 500"
+   version="1.1"
+   id="svg61"
+   sodipodi:docname="shield_frame.svg"
+   inkscape:export-filename="shield_frame.png"
+   inkscape:export-xdpi="96"
+   inkscape:export-ydpi="96"
+   inkscape:version="1.4.4 (dcaf3e7, 2026-05-05)"
+   xmlns:inkscape="http://www.inkscape.org/namespaces/inkscape"
+   xmlns:sodipodi="http://sodipodi.sourceforge.net/DTD/sodipodi-0.dtd"
+   xmlns:xlink="http://www.w3.org/1999/xlink"
+   xmlns="http://www.w3.org/2000/svg"
+   xmlns:svg="http://www.w3.org/2000/svg"
+   xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#"
+   xmlns:cc="http://creativecommons.org/ns#"
+   xmlns:dc="http://purl.org/dc/elements/1.1/">
+  <sodipodi:namedview
+     id="namedview61"
+     pagecolor="#505050"
+     bordercolor="#eeeeee"
+     borderopacity="1"
+     inkscape:showpageshadow="0"
+     inkscape:pageopacity="0"
+     inkscape:pagecheckerboard="0"
+     inkscape:deskcolor="#d1d1d1"
+     inkscape:current-layer="svg61" />
+  <title
+     id="title1">Aged painted shield with brass rim</title>
+  <desc
+     id="desc1">Transparent presentation overlay: convex painted relief with directional gloss, a few engraved scratches and shallow dents, and aged brass. No grain or cast shadow.</desc>
+  <defs
+     id="defs25">
+    <path
+       id="shield"
+       d="M 25,0 H 475 V 250 C 475,390 343.6,450 250,500 156.4,450 25,390 25,250 Z" />
+    <linearGradient
+       id="curvature"
+       x1="55.901699"
+       y1="53.66563"
+       x2="503.11529"
+       y2="160.9969"
+       gradientTransform="scale(0.89442719,1.118034)"
+       gradientUnits="userSpaceOnUse">
+      <stop
+         offset="0"
+         stop-color="#20170f"
+         stop-opacity=".29"
+         id="stop1" />
+      <stop
+         offset=".16"
+         stop-color="#20170f"
+         stop-opacity=".035"
+         id="stop2" />
+      <stop
+         offset=".36"
+         stop-color="#fff5de"
+         stop-opacity=".20"
+         id="stop3" />
+      <stop
+         offset=".61"
+         stop-color="#fff5de"
+         stop-opacity="0"
+         id="stop4" />
+      <stop
+         offset="1"
+         stop-color="#20170f"
+         stop-opacity=".37"
+         id="stop5" />
+    </linearGradient>
+    <linearGradient
+       id="falloff"
+       x1="55.901699"
+       y1="0"
+       x2="167.7051"
+       y2="447.2136"
+       gradientTransform="scale(0.89442719,1.118034)"
+       gradientUnits="userSpaceOnUse">
+      <stop
+         offset="0"
+         stop-color="#fff5de"
+         stop-opacity=".10"
+         id="stop6" />
+      <stop
+         offset=".38"
+         stop-color="#fff5de"
+         stop-opacity="0"
+         id="stop7" />
+      <stop
+         offset=".65"
+         stop-color="#20170f"
+         stop-opacity="0"
+         id="stop8" />
+      <stop
+         offset="1"
+         stop-color="#20170f"
+         stop-opacity=".22"
+         id="stop9" />
+    </linearGradient>
+    <radialGradient
+       id="raisedPaint"
+       cx="185.59364"
+       cy="107.33126"
+       r="308.57738"
+       gradientTransform="scale(0.89442719,1.118034)"
+       fx="185.59364"
+       fy="107.33126"
+       gradientUnits="userSpaceOnUse">
+      <stop
+         offset="0"
+         stop-color="#fff5de"
+         stop-opacity=".18"
+         id="stop10" />
+      <stop
+         offset=".49"
+         stop-color="#fff5de"
+         stop-opacity=".035"
+         id="stop11" />
+      <stop
+         offset="1"
+         stop-color="#fff5de"
+         stop-opacity="0"
+         id="stop12" />
+    </radialGradient>
+    <filter
+       id="softRelief"
+       x="-0.17197013"
+       y="-0.15189452"
+       width="1.3431792"
+       height="1.3104809">
+      <feGaussianBlur
+         stdDeviation="17"
+         id="feGaussianBlur12" />
+    </filter>
+    <radialGradient
+       id="gloss"
+       gradientTransform="scale(0.62514366,1.5996323)"
+       cx="249.54264"
+       cy="78.142958"
+       fx="249.54264"
+       fy="78.142958"
+       r="108.775"
+       gradientUnits="userSpaceOnUse">
+      <stop
+         offset="0"
+         stop-color="#fffaeb"
+         stop-opacity=".37"
+         id="stop13" />
+      <stop
+         offset=".42"
+         stop-color="#fffaeb"
+         stop-opacity=".20"
+         id="stop14" />
+      <stop
+         offset="1"
+         stop-color="#fffaeb"
+         stop-opacity="0"
+         id="stop15" />
+    </radialGradient>
+    <linearGradient
+       id="polishedCrest"
+       x1="182.71292"
+       y1="22.882892"
+       x2="236.39495"
+       y2="157.08796"
+       gradientTransform="scale(0.61845653,1.6169285)"
+       gradientUnits="userSpaceOnUse">
+      <stop
+         offset="0"
+         stop-color="#fffdf3"
+         stop-opacity=".36"
+         id="stop16" />
+      <stop
+         offset=".36"
+         stop-color="#fffdf3"
+         stop-opacity=".18"
+         id="stop17" />
+      <stop
+         offset="1"
+         stop-color="#fffdf3"
+         stop-opacity="0"
+         id="stop18" />
+    </linearGradient>
+    <linearGradient
+       id="agedBrass"
+       x1="0"
+       y1="0"
+       x2="0.85"
+       y2="1"
+       gradientUnits="objectBoundingBox">
+      <stop
+         offset="0"
+         stop-color="#efdbab"
+         id="stop19" />
+      <stop
+         offset="0.15"
+         stop-color="#c4a267"
+         id="stop20" />
+      <stop
+         offset="0.35"
+         stop-color="#96713e"
+         id="stop21" />
+      <stop
+         offset="0.58"
+         stop-color="#d0b078"
+         id="stop22" />
+      <stop
+         offset="0.77"
+         stop-color="#a48149"
+         id="stop23" />
+      <stop
+         offset="1"
+         stop-color="#634526"
+         id="stop24" />
+    </linearGradient>
+    <mask
+       id="rim"
+       maskUnits="userSpaceOnUse"
+       x="0"
+       y="0"
+       width="500"
+       height="500">
+      <rect
+         width="500"
+         height="500"
+         fill="black"
+         id="rect24" />
+      <use
+         href="#shield"
+         xlink:href="#shield"
+         fill="white"
+         id="use24" />
+      <use
+         href="#shield"
+         xlink:href="#shield"
+         transform="translate(16 16) scale(.936)"
+         fill="black"
+         id="use25" />
+    </mask>
+    <clipPath
+       clipPathUnits="userSpaceOnUse"
+       id="clipPath1">
+      <path
+         id="path1"
+         d="M 36.255006,0 H 456.33941 v 250 c 0,140 -122.66465,200 -210.04219,250 C 158.91965,450 36.255006,390 36.255006,250 Z"
+         style="display:inline;stroke-width:0.966187" />
+    </clipPath>
+  </defs>
+  <g
+     clip-path="url(#clipPath1)"
+     id="g38"
+     style="display:inline"
+     inkscape:label="overlay"
+     transform="matrix(1.0712133,0,0,1,-13.836845,0)">
+    <rect
+       x="50"
+       width="400"
+       height="500"
+       fill="url(#curvature)"
+       id="rect25"
+       y="0"
+       style="display:inline;fill:url(#curvature)" />
+    <rect
+       x="50"
+       width="400"
+       height="500"
+       fill="url(#falloff)"
+       id="rect26"
+       y="0"
+       style="display:inline;fill:url(#falloff)" />
+    <rect
+       x="50"
+       width="400"
+       height="500"
+       fill="url(#raisedPaint)"
+       id="rect27"
+       y="0"
+       style="display:inline;fill:url(#raisedPaint)" />
+    <g
+       filter="url(#softRelief)"
+       fill="none"
+       stroke-linecap="round"
+       id="g30"
+       style="display:inline">
+      <path
+         d="M 91,245 C 87,162 108,92 156,53 187,34 227,38 257,51"
+         stroke="#fff2d6"
+         stroke-opacity="0.12"
+         stroke-width="26"
+         id="path27" />
+      <path
+         d="m 391,98 c 27,63 2,135 -2,177 -4,60 -41,99 -57,116"
+         stroke="#291c12"
+         stroke-opacity="0.14"
+         stroke-width="25"
+         id="path28" />
+      <path
+         d="m 160,346 c 19,27 52,44 91,49"
+         stroke="#fff2d6"
+         stroke-opacity="0.065"
+         stroke-width="31"
+         id="path29" />
+      <path
+         d="m 162,169 c 39,-26 80,-10 101,25"
+         stroke="#291c12"
+         stroke-opacity="0.055"
+         stroke-width="20"
+         id="path30" />
+    </g>
+    <ellipse
+       cx="156"
+       cy="125"
+       rx="68"
+       ry="174"
+       transform="rotate(24,156,125)"
+       fill="url(#gloss)"
+       id="ellipse30"
+       style="display:inline;fill:url(#gloss)" />
+    <path
+       d="m 113,183 c 10,-67 43,-123 83,-146 -28,33 -50,92 -57,153 -3,30 1,51 4,64 -16,-23 -28,-47 -30,-71 z"
+       fill="url(#polishedCrest)"
+       id="path31"
+       style="display:inline;fill:url(#polishedCrest)" />
+    <!-- A few local incisions: a dark groove and its lower lit lip, not noise. -->
+    <g
+       fill="none"
+       stroke-linecap="round"
+       stroke-linejoin="round"
+       id="g37"
+       style="display:inline;opacity:0.513">
+      <path
+         d="m 107,203 13,-13 8,-3 m 205,118 17,-15 m -151,121 7,-8"
+         stroke="#39291d"
+         stroke-opacity="0.38"
+         stroke-width="1.7"
+         id="path32" />
+      <path
+         d="m 108,205 13,-13 8,-3 m 205,118 17,-15 m -151,121 7,-8"
+         stroke="#fff4d7"
+         stroke-opacity="0.5"
+         stroke-width="1.25"
+         id="path33" />
+      <path
+         d="m 365,137 q 8,-6 16,0 M 145,328 q 7,-4 13,1"
+         stroke="#302116"
+         stroke-opacity="0.25"
+         stroke-width="2.3"
+         id="path34" />
+      <path
+         d="m 365,139 q 8,-5 16,0 M 145,330 q 7,-3 13,1"
+         stroke="#fff5de"
+         stroke-opacity="0.37"
+         stroke-width="1.7"
+         id="path35" />
+      <path
+         d="m 313,359 c 9,-5 19,-3 22,3"
+         stroke="#302116"
+         stroke-opacity="0.22"
+         stroke-width="3"
+         id="path36" />
+      <path
+         d="m 313,362 c 9,-3 18,-2 21,3"
+         stroke="#fff7e2"
+         stroke-opacity="0.35"
+         stroke-width="2.3"
+         id="path37" />
+    </g>
+  </g>
+  <g
+     mask="url(#rim)"
+     id="g61"
+     style="display:inline"
+     inkscape:label="frame">
+    <rect
+       width="500"
+       height="500"
+       fill="url(#agedBrass)"
+       id="rect38"
+       x="0"
+       y="0"
+       style="display:inline" />
+    <path
+       id="use38"
+       d="M 25,0 H 475 V 250 C 475,390 343.6,450 250,500 156.4,450 25,390 25,250 Z"
+       style="fill:none;stroke:#352417;stroke-width:2.6" />
+    <path
+       id="use39"
+       d="m 26.35,1.5 h 447.3 V 250 C 473.65,389.16 343.0384,448.8 250,498.5 156.9616,448.8 26.35,389.16 26.35,250 Z"
+       style="fill:none;stroke:#e1cba1;stroke-width:1.1928;stroke-opacity:0.65" />
+    <path
+       id="use40"
+       d="M 28.6,4 H 471.4 V 250 C 471.4,387.76 342.1024,446.8 250,496 157.8976,446.8 28.6,387.76 28.6,250 Z"
+       style="fill:none;stroke:#594026;stroke-width:1.0824;stroke-opacity:0.7" />
+    <path
+       id="use41"
+       d="M 30.4,6 H 469.6 V 250 C 469.6,386.64 341.3536,445.2 250,494 158.6464,445.2 30.4,386.64 30.4,250 Z"
+       style="fill:none;stroke:#f2d8a4;stroke-width:1.7568;stroke-opacity:0.85" />
+    <path
+       id="use42"
+       d="M 32.2,8 H 467.8 V 250 C 467.8,385.52 340.6048,443.6 250,492 159.3952,443.6 32.2,385.52 32.2,250 Z"
+       style="fill:none;stroke:#e1bf80;stroke-width:2.5168" />
+    <path
+       id="use43"
+       d="M 34,10 H 466 V 250 C 466,384.4 339.856,442 250,490 160.144,442 34,384.4 34,250 Z"
+       style="fill:none;stroke:#85602f;stroke-width:1.248" />
+    <path
+       id="use44"
+       d="M 36.7,13 H 463.3 V 250 C 463.3,382.72 338.7328,439.6 250,487 161.2672,439.6 36.7,382.72 36.7,250 Z"
+       style="fill:none;stroke:#56391e;stroke-width:2.1804" />
+    <path
+       id="use45"
+       d="m 38.5,15 h 423 V 250 C 461.5,381.6 337.984,438 250,485 162.016,438 38.5,381.6 38.5,250 Z"
+       style="fill:none;stroke:#e3c18a;stroke-width:1.034;stroke-opacity:0.85" />
+    <!-- Engraved leaf tips and a modest centre clasp, contained in the rim. -->
+  </g>
+  <metadata
+     id="metadata61">
+    <rdf:RDF>
+      <cc:Work
+         rdf:about="">
+        <dc:title>Aged painted shield with brass rim</dc:title>
+      </cc:Work>
+    </rdf:RDF>
+  </metadata>
+</svg>

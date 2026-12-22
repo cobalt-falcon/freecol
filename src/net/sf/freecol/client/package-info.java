@@ -23,7 +23,7 @@
  * 
  *  <UL>
  *      <li>Canvas (ChatDisplayThread, TakeFocusThread)</li>
- *      <li>CanvasMouseMotionListener (ScrollThread)</li>
+ *      <li>MainMapPan (Ctrl + right drag)</li>
  *      <li>MetaServer</li>
  *      <li>ReceivingThread</li>
  *      <li>Server</li>

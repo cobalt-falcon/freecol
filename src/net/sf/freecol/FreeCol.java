@@ -113,7 +113,7 @@ public final class FreeCol {
     private static final Logger logger = Logger.getLogger(FreeCol.class.getName());
 
     /** The FreeCol release version number. */
-    private static final String FREECOL_VERSION = "1.1.0+git";
+    private static final String FREECOL_VERSION = "1.3.0alpha2";
 
     /** The FreeCol protocol version number. */
     private static final String FREECOL_PROTOCOL_VERSION = "0.1.6";
@@ -167,8 +167,8 @@ public final class FreeCol {
     private static final String META_SERVER_ADDRESS = "meta.freecol.org";
     private static final int    META_SERVER_PORT = 3540;
     private static final int    PORT_DEFAULT = 3541;
-    private static final String SPLASH_DEFAULT = "splash.jpg";
-    private static final String TC_DEFAULT = "default";
+    private static final String SPLASH_DEFAULT = "data/base/graphics/ui/splash/splash.png";
+    private static final String TC_DEFAULT = "base";
     private static final String RULES_DEFAULT = "freecol";
     public static final long    TIMEOUT_DEFAULT = 60L; // 1 minute
     public static final long    TIMEOUT_MIN = 10L; // 10s
@@ -183,7 +183,7 @@ public final class FreeCol {
                            debugStart = false,
                            fastStart = false,
                            headless = false,
-                           introVideo = true,
+                           introVideo = false,
                            javaCheck = true,
                            memoryCheck = true,
                            publicServer = true,
@@ -243,7 +243,7 @@ public final class FreeCol {
     /** A stream to get the splash image from. */
     private static InputStream splashStream;
 
-    /** The TotalConversion in play, defaults to "default". */
+    /** The TotalConversion in play, defaults to "base". */
     private static String tc = null;
     
     /** The ruleset in play, defaults to "freecol". */
@@ -395,7 +395,6 @@ public final class FreeCol {
         // stable, load the rules, the mods and their messages.
         FreeColRules.loadRules();
         FreeColModFile.loadMods();
-        Messages.loadModMessageBundle(getLocale());
 
         // Sort out the special graphics options before touching the GUI
         // (which is initialized by FreeColClient).  These options control
@@ -723,7 +722,7 @@ public final class FreeCol {
             if (line.hasOption("check-savegame")) {
                 String arg = line.getOptionValue("check-savegame");
                 if (!FreeColDirectories.setSavegameFile(arg)) {
-                    fatal(StringTemplate.template("cli.err.save")
+                    fatal(StringTemplate.template("cli.error.save")
                         .addName("%string%", arg));
                 }
                 checkIntegrity = true;

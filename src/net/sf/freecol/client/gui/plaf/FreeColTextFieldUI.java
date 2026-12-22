@@ -19,18 +19,13 @@
 
 package net.sf.freecol.client.gui.plaf;
 
-import java.awt.AlphaComposite;
-import java.awt.Color;
-import java.awt.Composite;
 import java.awt.Graphics;
-import java.awt.Graphics2D;
 
 import javax.swing.JComponent;
 import javax.swing.plaf.ComponentUI;
 import javax.swing.plaf.basic.BasicTextFieldUI;
 
 import net.sf.freecol.client.gui.ImageLibrary;
-import net.sf.freecol.common.util.ImageUtils;
 
 
 /**
@@ -54,24 +49,17 @@ public class FreeColTextFieldUI extends BasicTextFieldUI {
     public void paintSafely(Graphics g) {
         LAFUtilities.setProperties(g, c);
      
-        if (!c.isOpaque()) {
-            final Graphics2D g2d = (Graphics2D) g;
-            final Composite origComposite = g2d.getComposite();
-            g.setColor(Color.WHITE);
-            g2d.setComposite(AlphaComposite.getInstance(AlphaComposite.SRC_OVER,
-                    0.38f));
-            g.fillRect(0, 0, c.getWidth(), c.getHeight());
-            g2d.setComposite(origComposite);
-        }
-        
+        if (!c.isOpaque()) LAFUtilities.shade(g, c, 0.23f);
+
         super.paintSafely(g);
     }
     
     @Override
     public void paintBackground(java.awt.Graphics g) {
         final JComponent c = getComponent();
-        ImageUtils.drawTiledImage(ImageLibrary.getTextFieldBackground(),
+        LAFUtilities.drawTiledImage(ImageLibrary.getTextFieldBackground(),
                                   g, c, null);
+        LAFUtilities.shade(g, c, 0.23f);
     }
 
 }

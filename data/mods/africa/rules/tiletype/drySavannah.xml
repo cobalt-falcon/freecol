@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<tile-types>
+  <tile-type basic-move-cost="3" basic-work-turns="3" id="model.tile.drySavannah">
+    <gen humidity-minimum="12" humidity-maximum="33" temperature-minimum="26" temperature-maximum="40" altitude-minimum="1" altitude-maximum="1" />
+    <production unattended="true">
+      <output goods-type="model.goods.grain" value="1" />
+    </production>
+    <production>
+      <output goods-type="model.goods.grain" value="2" />
+    </production>
+    <production>
+      <output goods-type="model.goods.furs" value="3" />
+    </production>
+    <production>
+      <output goods-type="model.goods.cotton" value="2" />
+    </production>
+    <production>
+      <output goods-type="model.goods.salt" value="1" />
+    </production>
+    <resource type="model.resource.game" probability="45" />
+    <resource type="model.resource.salt" probability="25" />
+    <resource type="model.resource.furs" probability="20" />
+    <resource type="model.resource.cotton" probability="10" />
+  </tile-type>
+</tile-types>

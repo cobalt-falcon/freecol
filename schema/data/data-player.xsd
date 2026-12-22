@@ -67,6 +67,13 @@
 
         <xs:element ref="market" />
         <xs:element ref="monarch" />
+        <xs:element name="militaryReserve" type="ForceType" />
+        <xs:element name="colonyOrigin">
+          <xs:complexType>
+            <xs:attribute name="colony" type="xs:string" use="required"/>
+            <xs:attribute name="owner" type="PlayerId" use="required"/>
+          </xs:complexType>
+        </xs:element>
 
         <xs:element name="offeredFathers">
           <xs:complexType>
@@ -110,10 +117,14 @@
 
       <xs:attribute name="username" type="xs:string" use="required"/>
       <xs:attribute name="nationId" type="NationId" use="required"/>
+      <xs:attribute name="cultureId" type="NationId" use="optional"/>
       <xs:attribute name="nationType" type="NationTypeId" use="optional"/>
       <xs:attribute name="admin" type="xs:boolean" use="optional"
                     default="false"/>
       <xs:attribute name="gold" type="xs:int" use="required"/>
+      <!-- event screens seen, comma separated (2026-12-14) -->
+      <xs:attribute name="shownEvents" type="xs:string" use="optional"/>
+      <xs:attribute name="tradeAgreements" type="xs:string" use="optional"/>
       <xs:attribute name="immigration" type="xs:int" use="required"/>
       <xs:attribute name="liberty" type="xs:int" use="required"/>
       <xs:attribute name="interventionBells" type="xs:int" use="optional"/>
@@ -138,6 +149,17 @@
       <xs:attribute name="attackedByPrivateers" type="xs:boolean"
 		                use="optional" default="false"/>
       <xs:attribute name="entryLocation" type="xs:string" use="optional"/>
+      <xs:attribute name="motherCountry" type="PlayerId" use="optional"/>
+      <xs:attribute name="expeditionMobilized" type="xs:boolean" use="optional" default="false"/>
+      <xs:attribute name="libertyPenaltyUntil" type="xs:int" use="optional"/>
+      <xs:attribute name="expeditionWaves" type="xs:int" use="optional"/>
+      <xs:attribute name="interventionUnits" type="xs:string" use="optional"/>
+      <xs:attribute name="colonialIdentity" type="xs:boolean" use="optional" default="false"/>
+      <xs:attribute name="colonialCountryName" type="xs:string" use="optional"/>
+      <xs:attribute name="colonialNationName" type="xs:string" use="optional"/>
+      <xs:attribute name="colonialColor" type="xs:string" use="optional"/>
+      <xs:attribute name="colonialFlag" type="xs:string" use="optional"/>
+      <xs:attribute name="colonialArms" type="xs:string" use="optional"/>
       <xs:attribute name="currentFather" type="xs:string" use="optional"/>
 
       <!-- @compat 0.11.0 Briefly existed by mistake in this release only -->
@@ -155,7 +177,6 @@
       <xs:enumeration value="rebel" />
       <xs:enumeration value="independent" />
       <xs:enumeration value="royal" />
-      <xs:enumeration value="undead" />
     </xs:restriction>
   </xs:simpleType>
 

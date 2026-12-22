@@ -19,32 +19,36 @@
 
 package net.sf.freecol.client.gui.panel;
 
+import java.awt.BorderLayout;
+import java.awt.Color;
 import java.awt.Dimension;
+import java.awt.FlowLayout;
 import java.awt.Graphics;
-import java.awt.Image;
-import java.awt.Point;
+import java.awt.Graphics2D;
+import java.awt.Insets;
 import java.awt.event.MouseAdapter;
 import java.awt.event.MouseEvent;
 import java.awt.image.BufferedImage;
 import java.util.ArrayList;
 import java.util.List;
-import java.util.logging.Logger;
 import java.util.stream.Collectors;
 
+import javax.swing.BorderFactory;
 import javax.swing.JComponent;
 import javax.swing.JInternalFrame;
 import javax.swing.JLabel;
 import javax.swing.JPanel;
+import javax.swing.JScrollPane;
 import javax.swing.SwingUtilities;
 
-import net.miginfocom.swing.MigLayout;
 import net.sf.freecol.client.ClientOptions;
 import net.sf.freecol.client.FreeColClient;
+import net.sf.freecol.client.gui.GUI;
 import net.sf.freecol.client.gui.ImageLibrary;
 import net.sf.freecol.common.model.Direction;
+import net.sf.freecol.common.model.Tile;
 import net.sf.freecol.common.model.Unit;
-import net.sf.freecol.common.resources.PropertyList;
-import net.sf.freecol.common.resources.ResourceManager;
+import net.sf.freecol.common.util.ImageUtils;
 
 
 /**
@@ -55,40 +59,22 @@ import net.sf.freecol.common.resources.ResourceManager;
  */
 public final class CornerMapControls extends MapControls {
 
-    private static final Logger logger = Logger.getLogger(CornerMapControls.class.getName());
-    
-    private class MiniMapPanelSkin extends JPanel {
-        
-        MiniMapPanelSkin() {
-            setOpaque(false);
-        }
-        
-        @Override
-        public void paintComponent(Graphics graphics) {
-            super.paintComponent(graphics);
-            if (miniMapSkin != null) {
-                graphics.drawImage(miniMapSkin, 0, 0, null);
-            }
-        }
-    }
-
     /** The image library. */
     private final ImageLibrary lib;
     
     /** The compass rose graphic. */
     private final JLabel compassRose;
 
-    /** The mini map has its own panel. */
-    private final JPanel miniMapPanel;
+    private final JPanel hud;
+    private final JPanel miniMapPanel = new JPanel(new BorderLayout());
+    private final JPanel miniMapFrame = new JPanel(new BorderLayout());
+    private final JPanel miniMapButtons = new JPanel(new FlowLayout(FlowLayout.CENTER));
+    private final JScrollPane infoScroll;
+    private final MiniMapFreeColPanel editorMiniMap;
+    private boolean editor;
+    private Dimension miniMapSize;
 
-    /** A skin for the mini map. */
-    private Image miniMapSkin;
-
-    private MiniMapPanelSkin miniMapPanelSkin;
-    
-    private boolean oldUseSkin = false;
-    
-    private boolean forceUpdate = false;
+    private Dimension canvasSize = new Dimension();
     
     
     /**
@@ -121,179 +107,175 @@ public final class CornerMapControls extends MapControls {
                 }
             });
     
-        this.miniMapPanel = new MiniMapFreeColPanel(freeColClient);
-        this.miniMapPanelSkin = new MiniMapPanelSkin();
-        
-        // Add buttons:
-        this.miniMapPanel.add(this.miniMapToggleBorders);
-        this.miniMapPanel.add(this.miniMapToggleFogOfWarButton);
-        this.miniMapPanel.add(this.miniMapZoomInButton);
-        this.miniMapPanel.add(this.miniMapZoomOutButton);
-        this.miniMapPanel.add(this.miniMapPanelSkin);
-        this.miniMapPanel.add(this.miniMap);
-        
+        this.hud = new JPanel(new BorderLayout()) {
+            @Override
+            protected void paintComponent(Graphics graphics) {
+                paintWood(graphics, getWidth(), getHeight());
+            }
+
+            @Override
+            protected void paintChildren(Graphics graphics) {
+                super.paintChildren(graphics);
+                BufferedImage nail = lib.getScaledImage("image.ui.minimap.nail");
+                int inset = lib.scaleInt(7);
+                int[] rows = { inset, miniMapPanel.getY(), getHeight() - inset - 1 };
+                for (int y : rows) {
+                    graphics.drawImage(nail, inset - nail.getWidth() / 2,
+                        y - nail.getHeight() / 2, null);
+                    graphics.drawImage(nail, getWidth() - inset - 1 - nail.getWidth() / 2,
+                        y - nail.getHeight() / 2, null);
+                }
+            }
+        };
+        hud.setName("mapHud");
+        hud.setOpaque(false);
+        this.infoScroll = new JScrollPane(infoPanel, JScrollPane.VERTICAL_SCROLLBAR_AS_NEEDED,
+            JScrollPane.HORIZONTAL_SCROLLBAR_NEVER);
+        infoScroll.setOpaque(false);
+        infoScroll.getViewport().setOpaque(false);
+        infoScroll.setBorder(BorderFactory.createEmptyBorder());
+        hud.add(infoScroll, BorderLayout.CENTER);
+
+        miniMapFrame.setOpaque(false);
+        miniMapPanel.setOpaque(false);
+        miniMapButtons.setOpaque(false);
+        miniMapButtons.add(miniMapToggleBorders);
+        miniMapButtons.add(miniMapToggleFogOfWarButton);
+        miniMapButtons.add(miniMapZoomOutButton);
+        miniMapButtons.add(miniMapZoomInButton);
+        miniMapPanel.add(miniMapFrame, BorderLayout.CENTER);
+        miniMapPanel.add(miniMapButtons, BorderLayout.SOUTH);
+        hud.add(miniMapPanel, BorderLayout.SOUTH);
+
+        this.editorMiniMap = new MiniMapFreeColPanel(freeColClient);
+        editorMiniMap.setLayout(new BorderLayout());
+        infoPanel.addPropertyChangeListener("preferredSize", event -> layoutHud());
         updateLayoutIfNeeded();
     }
 
-            
-    // Implement MapControls
-    
-    /**
-     * {@inheritDoc}
-     */
+    private void paintWood(Graphics graphics, int width, int height) {
+        Graphics2D g = (Graphics2D)graphics.create();
+        BufferedImage walnut = ImageLibrary.getUnscaledImage("image.background.WoodDark");
+        BufferedImage frame = ImageLibrary.getUnscaledImage("image.background.WoodDarker");
+        ImageUtils.fillTexture(g, walnut, 0, 0, width, height);
+        int rail = lib.scaleInt(11);
+        ImageUtils.fillTexture(g, frame, 0, 0, rail, height);
+        ImageUtils.fillTexture(g, frame, width - rail, 0, rail, height);
+        ImageUtils.fillTexture(g, frame, rail, 0, width - 2 * rail, rail);
+        ImageUtils.fillTexture(g, frame, rail, height - rail, width - 2 * rail, rail);
+        int seam = miniMapPanel.getY();
+        ImageUtils.fillTexture(g, frame, rail, seam - rail / 2, width - 2 * rail, rail);
+        g.setColor(new Color(0x885d3c));
+        g.drawLine(rail, seam - rail / 2, width - rail, seam - rail / 2);
+        g.setColor(new Color(0x382117));
+        g.drawLine(rail, seam + rail / 2, width - rail, seam + rail / 2);
+        g.dispose();
+    }
+
     @Override
     public void updateLayoutIfNeeded() {
         super.updateLayoutIfNeeded();
-        
-        BufferedImage newMinimapSkin = this.lib.getMiniMapSkin();
-        if (!forceUpdate && oldUseSkin == isUseSkin() && (!oldUseSkin || this.miniMapSkin == newMinimapSkin)) {
-            // No update necessary.
-            return;
-        } else if (!isUseSkin()) {
-            newMinimapSkin = null;
-            final MigLayout layout = new MigLayout("ins 0 0 0 0, gap 0 0");
-            this.miniMapPanel.setLayout(layout);
-            layout.addLayoutComponent(this.miniMap, "newline, grow, shrink, span, w 100%, h 100%");
-        } else {
-            this.miniMapPanel.setLayout(null);
+        editor = getFreeColClient().isMapEditor();
+        if (editor) {
+            if (miniMap.getParent() != editorMiniMap) {
+                infoScroll.getViewport().setView(null);
+                editorMiniMap.add(miniMap, BorderLayout.CENTER);
+                editorMiniMap.add(miniMapButtons, BorderLayout.SOUTH);
+            }
+            Dimension preferred = lib.scale(new Dimension(MINI_MAP_WIDTH, MINI_MAP_HEIGHT));
+            preferred.height += miniMapButtons.getPreferredSize().height;
+            editorMiniMap.setPreferredSize(preferred);
+        } else if (miniMap.getParent() != miniMapFrame) {
+            infoScroll.setViewportView(infoPanel);
+            miniMapFrame.add(miniMap, BorderLayout.CENTER);
+            miniMapPanel.add(miniMapButtons, BorderLayout.SOUTH);
         }
-
-        this.oldUseSkin = isUseSkin();
-        this.miniMapSkin = newMinimapSkin;
-        this.forceUpdate = false;
-        
-        
-        int width = this.lib.scaleInt(MINI_MAP_WIDTH);
-        int height = this.lib.scaleInt(MINI_MAP_HEIGHT);
-        this.miniMap.setSize(new Dimension(width, height));
-        if (this.miniMapSkin != null) {
-            width = this.miniMapSkin.getWidth(null);
-            height = this.miniMapSkin.getHeight(null);
-            //this.miniMapPanel.setBorder(null);
-            this.miniMapPanel.setSize(width, height);
-            this.miniMapPanelSkin.setLocation(0, 0);
-            this.miniMapPanelSkin.setSize(width, height);
-            this.miniMapPanel.setOpaque(false);
-        } else {
-            this.miniMapPanel.setOpaque(true);
-            //this.miniMap.setBorder(new BevelBorder(BevelBorder.RAISED));
-        }
-
-        if (isUseSkin()) {
-            final PropertyList pl = ResourceManager.getPropertyList("image.skin.MiniMap.properties");
-            this.miniMap.setLocation(
-                    this.lib.scaleInt(pl.getInt("minimap.x")),
-                    this.lib.scaleInt(pl.getInt("minimap.y")));
-            this.miniMap.setSize(
-                    this.lib.scaleInt(pl.getInt("minimap.width")),
-                    this.lib.scaleInt(pl.getInt("minimap.height")));
-            
-            centerComponentOnCoordinate(miniMapToggleBorders, pl, "politicalButton");
-            centerComponentOnCoordinate(miniMapToggleFogOfWarButton, pl, "fogOfWarButton");
-            centerComponentOnCoordinate(miniMapZoomInButton, pl, "zoomInButton");
-            centerComponentOnCoordinate(miniMapZoomOutButton, pl, "zoomOutButton");
-        } else {
-            this.miniMapPanel.setPreferredSize(new Dimension(width, height));
-            getGUI().restoreSavedSize(this.miniMapPanel, new Dimension(width, height));
-        }
-
-        miniMapPanel.revalidate();
-        miniMapPanel.repaint();
-    }
-    
-    private void centerComponentOnCoordinate(JComponent component, PropertyList pl, String key) {
-        final int x = this.lib.scaleInt(pl.getInt(key + ".x"));
-        final int y = this.lib.scaleInt(pl.getInt(key + ".y"));
-        component.setLocation(x - component.getWidth() / 2, y - component.getHeight() / 2);
+        Dimension size = lib.scale(new Dimension(234, 128));
+        if (size.equals(miniMapSize)) return;
+        miniMapSize = size;
+        int padding = lib.scaleInt(8);
+        hud.setBorder(BorderFactory.createCompoundBorder(FreeColImageBorder.woodenPanelBorder,
+            BorderFactory.createEmptyBorder(padding, padding, padding, padding)));
+        miniMapFrame.setBorder(BorderFactory.createCompoundBorder(
+            BorderFactory.createEmptyBorder(padding, 0, 0, 0), FreeColImageBorder.woodenPanelBorder));
+        miniMapFrame.setPreferredSize(new Dimension(size.width, size.height + 2 * padding));
+        ((FlowLayout)miniMapButtons.getLayout()).setHgap(lib.scaleInt(12));
+        ((FlowLayout)miniMapButtons.getLayout()).setVgap(lib.scaleInt(3));
     }
 
-    /**
-     * {@inheritDoc}
-     */
     @Override
     public List<JComponent> getComponentsToAdd(Dimension newSize) {
         List<JComponent> ret = new ArrayList<>();
         if (getGame() == null) return ret;
-        
-        final int cw = newSize.width;
-        final int ch = newSize.height;
-        
-        if (!this.infoPanel.isShowing() && !this.miniMapPanel.isShowing()) {
-            forceUpdate = true;
-            updateLayoutIfNeeded();
-            
-            if (!this.getFreeColClient().isMapEditor()) {
-                this.infoPanel.setLocation(cw - this.infoPanel.getWidth(), ch - this.infoPanel.getHeight());
-                this.miniMapPanel.setLocation(0, ch - this.miniMapPanel.getHeight());
+        this.canvasSize = new Dimension(newSize);
+        updateLayoutIfNeeded();
+        if (editor) {
+            if (infoPanel.getParent() == null) ret.add(infoPanel);
+            if (editorMiniMap.getParent() == null) ret.add(editorMiniMap);
+        } else {
+            if (hud.getParent() == null) ret.add(hud);
+            if (getClientOptions().getBoolean(ClientOptions.DISPLAY_COMPASS_ROSE)
+                    && compassRose.getParent() == null) {
+                compassRose.setLocation(newSize.width - compassRose.getWidth() - 20, 20);
+                ret.add(compassRose);
             }
-            this.infoPanel.refresh();
-            ret.add(this.infoPanel);
-            ret.add(this.miniMapPanel);
-        }
-        
-        if (!this.getFreeColClient().isMapEditor()) {
-            final boolean rose = getClientOptions()
-                .getBoolean(ClientOptions.DISPLAY_COMPASS_ROSE);
-            if (rose && !this.compassRose.isShowing()) {
-                this.compassRose.setLocation(cw - this.compassRose.getWidth() - 20, 20);
-                ret.add(this.compassRose);
-            }
-            
-            ret.addAll(this.unitButtons.stream().filter(b -> !b.isShowing()).collect(Collectors.toList()));
-    
-            if (!this.unitButtons.isEmpty()) {
-                final int UNSCALED_SPACE_BETWEEN_BUTTONS = 5;
-                final int spaceBetweenButtons = lib.scaleInt(UNSCALED_SPACE_BETWEEN_BUTTONS);
-                final Dimension buttonsDimension = calculateTotalDimension(unitButtons, spaceBetweenButtons);
-                
-                final int totalWidth = buttonsDimension.width + this.miniMapPanel.getWidth() + this.infoPanel.getWidth();
-                if (totalWidth < newSize.width) {
-                    final Point firstButtonPoint = calculateFirstPosition(newSize, unitButtons, spaceBetweenButtons, buttonsDimension);
-                    layoutUnitButtons(unitButtons, buttonsDimension, firstButtonPoint, spaceBetweenButtons);
-                } else {
-                    final int numberInTopRow = this.unitButtons.size() / 2;
-                    
-                    final List<UnitButton> bottomRowButtons = unitButtons.subList(numberInTopRow, unitButtons.size());
-                    final Dimension buttonsBottomRowDimension = calculateTotalDimension(bottomRowButtons, spaceBetweenButtons);
-                    final Point firstButtonBottomRowPoint = calculateFirstPosition(newSize, bottomRowButtons, spaceBetweenButtons, buttonsBottomRowDimension);
-                    layoutUnitButtons(bottomRowButtons,buttonsDimension, firstButtonBottomRowPoint, spaceBetweenButtons);
-    
-                    final List<UnitButton> topRowButtons = unitButtons.subList(0, numberInTopRow);
-                    final Dimension buttonsTopRowDimension = calculateTotalDimension(topRowButtons, spaceBetweenButtons);
-                    final Point firstButtonTopRowPoint = calculateFirstPosition(newSize, bottomRowButtons, spaceBetweenButtons, buttonsTopRowDimension);
-                    layoutUnitButtons(topRowButtons, buttonsDimension, new Point(firstButtonTopRowPoint.x, firstButtonBottomRowPoint.y - buttonsTopRowDimension.height - spaceBetweenButtons), spaceBetweenButtons);
-                }
-            }
+            this.unitButtons.stream().filter(b -> b.getParent() == null).forEach(ret::add);
+            layoutHud();
+            layoutUnitButtons();
         }
         return ret;
     }
-    
-    private static Dimension calculateTotalDimension(List<UnitButton> unitButtons, int spaceBetweenButtons) {
-        int width = -spaceBetweenButtons, height = 0;
-        for (UnitButton ub : unitButtons) {
-            if (ub.isShowing()) continue;
-            height = Math.max(height, ub.getHeight());
-            width += spaceBetweenButtons + ub.getWidth();
-        }
-        return new Dimension(width, height);
-    }
-    
-    private Point calculateFirstPosition(Dimension newSize, List<UnitButton> unitButtons, int spaceBetweenButtons, Dimension buttonsDimension) {
-        final int x = this.miniMapPanel.getWidth() + 1
-                + (this.infoPanel.getX() - this.miniMapPanel.getWidth() - buttonsDimension.width) / 2;
-        final int y = newSize.height - buttonsDimension.height - spaceBetweenButtons;
-        return new Point(x, y);
+
+    @Override
+    public void update(GUI.ViewMode viewMode, Unit active, Tile tile) {
+        super.update(viewMode, active, tile);
+        layoutHud();
+        layoutUnitButtons();
     }
 
-    private void layoutUnitButtons(List<UnitButton> unitButtons, final Dimension buttonsDimension, Point firstButtonPoint, final int spaceBetweenButtons) {
-        int x = firstButtonPoint.x;
-        final int y = firstButtonPoint.y;
-        
-        for (UnitButton ub : unitButtons) {
-            if (ub.isShowing()) continue;
+    private void layoutHud() {
+        if (editor || canvasSize.width == 0) return;
+        Insets insets = hud.getInsets();
+        Dimension navigation = miniMapPanel.getPreferredSize();
+        int width = Math.max(navigation.width, lib.scaleInt(250)) + insets.left + insets.right;
+        int margin = lib.scaleInt(12);
+        int fixedHeight = navigation.height + insets.top + insets.bottom;
+        int infoHeight = Math.min(infoPanel.getPreferredSize().height,
+            Math.max(0, canvasSize.height - fixedHeight - lib.scaleInt(56)));
+        int height = fixedHeight + infoHeight;
+        hud.setBounds(canvasSize.width - width - margin, canvasSize.height - height - margin, width, height);
+        hud.revalidate();
+        hud.repaint();
+    }
+
+    private void layoutUnitButtons() {
+        if (editor || canvasSize.width == 0) return;
+        List<UnitButton> visible = unitButtons.stream().filter(UnitButton::isVisible).collect(Collectors.toList());
+        if (visible.isEmpty()) return;
+        int gap = lib.scaleInt(5);
+        int available = Math.max(1, hud.getX() - 2 * gap);
+        int widest = visible.stream().mapToInt(UnitButton::getWidth).max().orElse(1);
+        int capacity = Math.max(1, (available + gap) / (widest + gap));
+        int rowCount = (visible.size() + capacity - 1) / capacity;
+        int perRow = (visible.size() + rowCount - 1) / rowCount;
+        int rowHeight = visible.stream().mapToInt(UnitButton::getHeight).max().orElse(0);
+        int y = canvasSize.height - rowCount * (rowHeight + gap) - gap;
+        for (int first = 0; first < visible.size(); first += perRow) {
+            layoutButtonRow(visible.subList(first, Math.min(first + perRow, visible.size())), y, gap);
+            y += rowHeight + gap;
+        }
+    }
+
+    private int rowWidth(List<UnitButton> buttons, int gap) {
+        return buttons.stream().mapToInt(UnitButton::getWidth).sum() + (buttons.size() - 1) * gap;
+    }
+
+    private void layoutButtonRow(List<UnitButton> buttons, int y, int gap) {
+        int width = rowWidth(buttons, gap);
+        int x = Math.max(gap, Math.min((canvasSize.width - width) / 2, hud.getX() - width - gap));
+        for (UnitButton ub : buttons) {
             ub.setLocation(x, y);
-            x += spaceBetweenButtons + ub.getWidth();
-            ub.refreshAction();
+            x += ub.getWidth() + gap;
         }
     }
 
@@ -304,17 +286,16 @@ public final class CornerMapControls extends MapControls {
     public List<JComponent> getComponentsPresent() {
         List<JComponent> ret = new ArrayList<>();
         
-        if (isShowingOrIconified(this.infoPanel)) {
-            ret.add(this.infoPanel);
-        }
-        if (isShowingOrIconified(this.miniMapPanel)) {
-            ret.add(this.miniMapPanel);
+        if (hud.getParent() != null) ret.add(hud);
+        if (editor) {
+            if (isShowingOrIconified(infoPanel)) ret.add(infoPanel);
+            if (isShowingOrIconified(editorMiniMap)) ret.add(editorMiniMap);
         }
         final boolean rose = getClientOptions()
             .getBoolean(ClientOptions.DISPLAY_COMPASS_ROSE);
-        if (rose && this.compassRose.isShowing()) ret.add(this.compassRose);
+        if (rose && this.compassRose.getParent() != null) ret.add(this.compassRose);
         for (UnitButton ub : this.unitButtons) {
-            if (ub.isShowing()) ret.add(ub);
+            if (ub.getParent() != null) ret.add(ub);
         }
         return ret;
     }

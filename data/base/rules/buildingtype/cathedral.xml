@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- One rules type per file; see data/base/how-to.md, "Rules folders". -->
+<building-types>
+  <building-type id="model.building.cathedral"
+                 extends="model.building.church"
+                 upgrades-from="model.building.church"
+                 competence-factor="2" rebel-factor="2"
+                 required-population="8" upkeep="15">
+    <production unattended="true">
+      <output goods-type="model.goods.crosses" value="3"/>
+    </production>
+    <production>
+      <output goods-type="model.goods.crosses" value="6"/>
+    </production>
+    <required-goods id="model.goods.hammers"
+                    value="176"/>
+    <required-goods id="model.goods.tools"
+                    value="100"/>
+  </building-type>
+</building-types>

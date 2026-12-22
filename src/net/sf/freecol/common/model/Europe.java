@@ -32,7 +32,6 @@ import java.util.stream.Stream;
 import javax.swing.JLabel;
 import javax.xml.stream.XMLStreamException;
 
-import net.sf.freecol.client.gui.ImageLibrary;
 import net.sf.freecol.client.gui.panel.Utility;
 import net.sf.freecol.common.FreeColException;
 import net.sf.freecol.common.io.FreeColXMLReader;
@@ -309,6 +308,7 @@ public class Europe extends UnitLocation
      * @return The current price of the recruit in this {@code Europe}.
      */
     public int getCurrentRecruitPrice() {
+        if (getOwner().hasWorldMarket()) return Math.max(baseRecruitPrice, recruitLowerCap);
         if (!owner.isColonial()) return -1;
         int required = owner.getImmigrationRequired();
         int immigration = owner.getImmigration();
@@ -420,7 +420,8 @@ public class Europe extends UnitLocation
      */
     @Override
     public String getLocationImageKey() {
-        return ImageLibrary.getNationKey(this.getOwner().getNation());
+        return "heraldry-shield:" + getOwner().getHeraldryAttribution(true).canonicalKey() + "@"
+            + String.format("%08x", getOwner().getNationColor().getRGB());
     }
 
 

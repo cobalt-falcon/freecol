@@ -74,12 +74,15 @@ import net.sf.freecol.common.model.AbstractUnit;
 import net.sf.freecol.common.model.Building;
 import net.sf.freecol.common.model.BuildingType;
 import net.sf.freecol.common.model.Colony;
+import net.sf.freecol.common.model.Fort;
+import net.sf.freecol.common.model.NativeHire;
 import net.sf.freecol.common.model.CombatModel;
 import net.sf.freecol.common.model.CombatModel.CombatEffectType;
 import net.sf.freecol.common.model.CombatModel.CombatResult;
 import net.sf.freecol.common.model.Constants.IndianDemandAction;
 import net.sf.freecol.common.model.DiplomaticTrade;
 import net.sf.freecol.common.model.DiplomaticTrade.TradeStatus;
+import net.sf.freecol.common.model.InciteTradeItem;
 import net.sf.freecol.common.model.Disaster;
 import net.sf.freecol.common.model.Effect;
 import net.sf.freecol.common.model.Europe;
@@ -144,6 +147,11 @@ public class ServerPlayer extends Player implements TurnTaker {
     // FIXME: move to options or spec?
     public static final int ALARM_RADIUS = 2;
     public static final int ALARM_TILE_IN_USE = 2;
+    /**
+     * A fort near a native settlement provokes it, each turn: this much
+     * per fort level, twice as much next to the settlement's own land.
+     */
+    public static final int ALARM_FORT = 6;
 
     // checkForDeath result type
     public static enum DeadCheck {
@@ -240,6 +248,8 @@ public class ServerPlayer extends Player implements TurnTaker {
         this.name = nation.getRulerName();
         this.admin = admin;
         this.nationId = nation.getId();
+        this.cultureId = nation.getCulture().getId();
+        addFeatures(nation);
         this.immigration = 0;
         if (nation.isUnknownEnemy()) { // virtual "enemy privateer" player
             this.nationType = null;
@@ -250,7 +260,8 @@ public class ServerPlayer extends Player implements TurnTaker {
             this.setAI(true);
             this.setReady(true);
         } else if (nation.getType() != null) {
-            this.nationType = nation.getType();
+            this.nationType = game.getNationOptions() == null ? nation.getType()
+                : game.getNationOptions().getNationType(nation);
             addFeatures(nationType);
             if (nationType.isEuropean()) {
                 /*
@@ -274,10 +285,10 @@ public class ServerPlayer extends Player implements TurnTaker {
                     final Specification spec = game.getSpecification();
                     this.immigration = spec.getInteger(GameOptions.PLAYER_IMMIGRATION_BONUS);
                 }
-                this.gold = 0;
+                this.gold = nationType.isREF() ? nation.getStartingGold() : 0;
             } else { // indians
                 this.playerType = PlayerType.NATIVE;
-                this.gold = Player.GOLD_NOT_ACCOUNTED;
+                this.gold = nation.getStartingGold() > 0 ? nation.getStartingGold() : Player.GOLD_NOT_ACCOUNTED;
             }
         } else {
             throw new RuntimeException("Bogus nation: " + nation);
@@ -285,6 +296,42 @@ public class ServerPlayer extends Player implements TurnTaker {
         this.market = new Market(getGame(), this);
         this.liberty = 0;
         this.currentFather = null;
+        initializeStartingGovernment();
+    }
+
+    /** Apply the nation's starting government, also when changing nation in the lobby. */
+    public void initializeStartingGovernment() {
+        if (!isEuropean() || isREF() || isUnknownEnemy()) return;
+        if (isIndependentAtStart()) {
+            changePlayerType(PlayerType.INDEPENDENT);
+            setMotherCountry(null);
+            if (monarch != null) { monarch.dispose(); monarch = null; }
+            if (europe == null) europe = new ServerEurope(getGame(), this);
+            if (highSeas == null) initializeHighSeas();
+            highSeas.addDestination(europe);
+            immigration = 0;
+            tax = 0;
+        } else if (getPlayerType() == PlayerType.INDEPENDENT && getGame().getMap() == null) {
+            // A player can switch back to a normal colonial nation before launch.
+            changePlayerType(PlayerType.COLONIAL);
+            removeAbilities(Ability.INDEPENDENCE_DECLARED);
+            removeAbilities(Ability.INDEPENDENT_NATION);
+            if (europe == null) europe = new ServerEurope(getGame(), this);
+            initializeHighSeas();
+            if (monarch == null) monarch = new Monarch(getGame(), this);
+            immigration = getSpecification().getInteger(GameOptions.PLAYER_IMMIGRATION_BONUS);
+        }
+    }
+
+    /** A world-market harbour survives an empty fleet and is restored in old independent saves. */
+    public void ensureWorldMarket(Random random) {
+        if (!hasWorldMarket()) return;
+        if (europe == null) europe = new ServerEurope(getGame(), this);
+        if (highSeas == null) initializeHighSeas();
+        highSeas.addDestination(europe);
+        if (getGame().getMap() != null) highSeas.addDestination(getGame().getMap());
+        if (europe.getExpandedRecruitables(false).isEmpty())
+            ((ServerEurope)europe).initializeMigration(random);
     }
 
 
@@ -386,10 +433,10 @@ public class ServerPlayer extends Player implements TurnTaker {
             Modifier.RELIGIOUS_UNREST_BONUS);
 
         // Add initial gold
-        modifyGold(spec.getInteger(GameOptions.STARTING_MONEY));
+        modifyGold(Math.addExact(getNation().getStartingGold(), spec.getInteger(GameOptions.STARTING_MONEY)));
 
         // Choose starting immigrants
-        ((ServerEurope)getEurope()).initializeMigration(random);
+        if (getEurope() != null) ((ServerEurope)getEurope()).initializeMigration(random);
 
         // Randomize the initial market prices
         Market market = getMarket();
@@ -436,6 +483,10 @@ public class ServerPlayer extends Player implements TurnTaker {
         // Quickly ensure the unknown enemy is immortal.
         if (isUnknownEnemy()) return DeadCheck.IS_ALIVE;
 
+        // An expedition can surrender while its sovereign continues to exist.
+        if (isREF() && checkForREFDefeat()) return DeadCheck.IS_DEFEATED;
+        if (survivesWithoutMapUnits()) return DeadCheck.IS_ALIVE;
+
         final Specification spec = getGame().getSpecification();
         /*
          * Die if: (isNative && (no colonies or units))
@@ -445,22 +496,24 @@ public class ServerPlayer extends Player implements TurnTaker {
          *         && ((year > 1600) || (cannot get a unit from Europe)))
          */
         switch (getPlayerType()) {
-        case NATIVE: case UNDEAD: // All native and undead units are viable
+        case NATIVE: // Native players survive while they have units
             return (getUnitCount() == 0) ? DeadCheck.IS_DEAD
                 : DeadCheck.IS_ALIVE;
 
         case COLONIAL: // Handle the hard case below
             break;
 
-        case REBEL: case INDEPENDENT:
+        case INDEPENDENT:
+            if (hasWorldMarket() && getEurope() != null) break;
+            // Fall through
+        case REBEL:
             // Post-declaration European player needs a coastal colony
             // and can not hope for resupply from Europe.
             return (getNumberOfPorts() > 0) ? DeadCheck.IS_ALIVE
                 : DeadCheck.IS_DEAD;
 
         case ROYAL:
-            return (checkForREFDefeat()) ? DeadCheck.IS_DEFEATED
-                : DeadCheck.IS_ALIVE;
+            return DeadCheck.IS_ALIVE;
 
         default:
             throw new RuntimeException("Bogus player type: "
@@ -563,7 +616,7 @@ public class ServerPlayer extends Player implements TurnTaker {
         // Col1 auto-recruits a unit in Europe if you run out before
         // the cutover year.
         logger.info(getName() + " survives by autorecruit.");
-        return DeadCheck.IS_AUTORECRUIT;
+        return hasWorldMarket() ? DeadCheck.IS_DEAD : DeadCheck.IS_AUTORECRUIT;
     }
 
     /**
@@ -643,6 +696,10 @@ public class ServerPlayer extends Player implements TurnTaker {
                     sis.removeAlarm(this);//-til
                 }
                 other.removeTension(this);
+            }
+            if (other.setTradeAgreement(this, false)) {
+                cs.addPartial(See.only(other), other,
+                    "tradeAgreements", other.getTradeAgreements());
             }
             other.setStance(this, null);
         }
@@ -1352,6 +1409,32 @@ public class ServerPlayer extends Player implements TurnTaker {
      */
     public boolean csChangeStance(Stance stance, Player otherPlayer,
                                   boolean symmetric, ChangeSet cs) {
+        return csChangeStance(stance, otherPlayer, symmetric, true, cs);
+    }
+
+    /**
+     * Modifies stance.
+     *
+     * @param stance The new {@code Stance}.
+     * @param otherPlayer The {@code Player} wrt which the stance changes.
+     * @param symmetric If true, change the otherPlayer stance as well.
+     * @param ownChoice If true this player chose the change itself, so
+     *     going from alliance to war breaks the alliance; false when a
+     *     crown decides for its colonies.
+     * @param cs A {@code ChangeSet} to update.
+     * @return True if there was a change in stance at all.
+     */
+    public boolean csChangeStance(Stance stance, Player otherPlayer,
+                                  boolean symmetric, boolean ownChoice,
+                                  ChangeSet cs) {
+        // Sister states are always allied, loyal colonies fight the
+        // crown's rebels: such stances are not open to change.
+        final Stance bound = Player.boundStance(this, otherPlayer);
+        if (bound != null && stance != bound) {
+            logger.info("Stance " + stance + " refused between " + getName()
+                + " and " + otherPlayer.getName() + ", bound to " + bound);
+            return false;
+        }
         boolean change = false;
         Stance old = getStance(otherPlayer);
 
@@ -1376,6 +1459,10 @@ public class ServerPlayer extends Player implements TurnTaker {
             cs.addStance(See.only(this), this, stance, otherPlayer);
             cs.addStance(See.only(otherPlayer), this, stance, otherPlayer);
             change = true;
+            if (ownChoice && old == Stance.ALLIANCE && stance == Stance.WAR
+                && Player.boundStance(this, otherPlayer) == null) {
+                csBreakAlliance(otherPlayer, cs);
+            }
         }
         if (symmetric && (old = otherPlayer.getStance(this)) != stance) {
             int modifier = old.getTensionModifier(stance);
@@ -1401,8 +1488,112 @@ public class ServerPlayer extends Player implements TurnTaker {
             cs.addStance(See.only(otherPlayer), otherPlayer, stance, this);
             change = true;
         }
+        // War ends a trade agreement, whoever or whatever started it.
+        // A later peace does not bring it back.
+        if (stance == Stance.WAR && (hasTradeAgreement(otherPlayer)
+                || otherPlayer.hasTradeAgreement(this))) {
+            csSetTradeAgreement((ServerPlayer)otherPlayer, false,
+                "model.diplomacy.tradeAgreement.war", cs);
+        }
 
         return change;
+    }
+
+    /**
+     * Make or end a trade agreement with another player, on both sides.
+     *
+     * @param other The other {@code ServerPlayer}.
+     * @param agreed True to make it, false to end it.
+     * @param key An optional message key to tell both of it, with the
+     *     other nation as %nation%.
+     * @param cs A {@code ChangeSet} to update.
+     * @return True if something changed.
+     */
+    public boolean csSetTradeAgreement(ServerPlayer other, boolean agreed,
+                                       String key, ChangeSet cs) {
+        final boolean a = setTradeAgreement(other, agreed);
+        final boolean b = other.setTradeAgreement(this, agreed);
+        if (!a && !b) return false;
+        cs.addPartial(See.only(this), this,
+            "tradeAgreements", getTradeAgreements());
+        cs.addPartial(See.only(other), other,
+            "tradeAgreements", other.getTradeAgreements());
+        if (key != null) {
+            cs.addMessage(this, new ModelMessage(MessageType.FOREIGN_DIPLOMACY,
+                    key, other).addStringTemplate("%nation%", other.getNationLabel()));
+            cs.addMessage(other, new ModelMessage(MessageType.FOREIGN_DIPLOMACY,
+                    key, this).addStringTemplate("%nation%", getNationLabel()));
+        }
+        logger.info("Trade agreement " + getName() + " - " + other.getName()
+            + ((agreed) ? " made" : " ended"));
+        return true;
+    }
+
+    /**
+     * Learn what another player knows of the map, as by a map handed
+     * over: only of tiles this player never explored, and as the other
+     * last saw them.  No sight, contact or discovery comes with it.
+     *
+     * @param from The {@code Player} whose map it is.
+     * @param tiles The {@code Tile}s to learn of, chosen beforehand.
+     * @param key The message key telling of it, with the giver as
+     *     %nation% and the number of tiles as %amount%; or null.
+     * @param cs A {@code ChangeSet} to update.
+     * @return The number of tiles learnt of.
+     */
+    public int csLearnMap(Player from, java.util.Collection<Tile> tiles,
+                          String key, ChangeSet cs) {
+        final List<Tile> learnt = transform(tiles, t -> t.shareKnowledge(from, this));
+        if (!learnt.isEmpty()) cs.add(See.only(this), learnt);
+        if (key != null && !learnt.isEmpty()) {
+            cs.addMessage(this, new ModelMessage(MessageType.FOREIGN_DIPLOMACY,
+                    key, from)
+                .addStringTemplate("%nation%", from.getNationLabel())
+                .addAmount("%amount%", learnt.size()));
+        }
+        logger.info(getName() + " learns " + learnt.size() + " tiles from "
+            + from.getName());
+        return learnt.size();
+    }
+
+    /**
+     * This player broke its alliance with another by declaring war on
+     * it.  The betrayed ally takes it badly, every other nation with a
+     * treaty with this player trusts it a little less, and the betrayed
+     * ally records it (an AI will not ally with the traitor again, nor
+     * do it favours).
+     *
+     * @param ally The betrayed former ally.
+     * @param cs A {@code ChangeSet} to update.
+     */
+    private void csBreakAlliance(Player ally, ChangeSet cs) {
+        final Turn turn = getGame().getTurn();
+        ((ServerPlayer)ally).csModifyTension(this,
+            Tension.BREAK_ALLIANCE_BETRAYED, cs);//+til
+        for (Player q : getGame().getLiveEuropeanPlayerList()) {
+            if (q == this || q == ally || q.isMetropole()
+                || Player.areSiblingStates(q, this)) continue;
+            switch (q.getStance(this)) {
+            case ALLIANCE: case PEACE: case CEASE_FIRE:
+                ((ServerPlayer)q).csModifyTension(this,
+                    Tension.BREAK_ALLIANCE_WITNESS, cs);//+til
+                break;
+            default:
+                break;
+            }
+        }
+        cs.addHistory(this, new HistoryEvent(turn,
+                HistoryEvent.HistoryEventType.BREAK_ALLIANCE, ally)
+            .addStringTemplate("%nation%", ally.getNationLabel()));
+        cs.addHistory(ally, new HistoryEvent(turn,
+                HistoryEvent.HistoryEventType.ALLIANCE_BROKEN, this)
+            .addStringTemplate("%nation%", getNationLabel()));
+        cs.addGlobalMessage(getGame(), null,
+            new ModelMessage(MessageType.FOREIGN_DIPLOMACY,
+                             "model.player.allianceBroken", this)
+                .addStringTemplate("%nation%", getNationLabel())
+                .addStringTemplate("%ally%", ally.getNationLabel()));
+        logger.info("Alliance broken by " + getName() + " with " + ally.getName());
     }
 
     /**
@@ -1809,6 +2000,7 @@ outer:  for (Effect effect : effects) {
      */
     public void csStartTurn(Random random, ChangeSet cs) {
         Game game = getGame();
+        csEnforceBoundStances(cs);
         if (isEuropean()) {
             csBombardEnemyShips(random, cs);
 
@@ -1871,6 +2063,17 @@ outer:  for (Effect effect : effects) {
                 int alarmRadius = is.getRadius() + ALARM_RADIUS;
                 for (Tile tile : is.getTile().getSurroundingTiles(alarmRadius)) {
                     Colony colony = tile.getColony();
+                    if (tile.getSettlement() instanceof Fort) { // Provocation
+                        Fort fort = (Fort)tile.getSettlement();
+                        Player enemy = fort.getOwner();
+                        Integer alarm = extra.get(enemy);
+                        if (alarm != null) {
+                            int near = (is.getTile().getDistanceTo(tile)
+                                <= is.getRadius() + 1) ? 2 : 1;
+                            extra.put(enemy, alarm
+                                + ALARM_FORT * fort.getLevel() * near);
+                        }
+                    }
                     if (tile.getFirstUnit() != null) { // Military units
                         Player enemy =  tile.getFirstUnit().getOwner();
                         if (enemy.isEuropean()) {
@@ -1932,10 +2135,22 @@ outer:  for (Effect effect : effects) {
                         .csCheckTension(e.getKey(), e.getValue(), cs));
             }
 
+            // Angry and hateful settlements take back loose European
+            // land within their territory, a tile a turn (2026-12-13).
+            for (IndianSettlement is : allSettlements) {
+                csSeizeLooseLand(is, cs);
+            }
+
             // All updated, start the turn for the settlements.
             for (IndianSettlement is : allSettlements) {
                 ((ServerIndianSettlement)is).csStartTurn(random, cs);
             }
+
+            // Natives as living neighbours: growth and shrinking, new
+            // camps, nomads on the move (2026-12-13).
+            NativeLife.csTurn(this, random, cs);
+            // Now and then, ask a friendly player for help in a war.
+            NativeHelp.csMaybeAsk(this, random, cs);
         }
     }
 
@@ -2198,7 +2413,7 @@ outer:  for (Effect effect : effects) {
         AbstractUnit recruit = europe.extractRecruitable(slot, random);
         final Game game = getGame();
         final Specification spec = game.getSpecification();
-        Role role = (spec.getBoolean(GameOptions.EQUIP_EUROPEAN_RECRUITS))
+        Role role = (hasWorldMarket() || spec.getBoolean(GameOptions.EQUIP_EUROPEAN_RECRUITS))
             ? recruit.getRole(spec)
             : spec.getDefaultRole();
         Unit unit = new ServerUnit(game, europe, this, recruit.getType(spec),
@@ -2288,6 +2503,27 @@ outer:  for (Effect effect : effects) {
                                      "combat.raid.ours", colony)
                         .addName("%colony%", colony.getName())
                         .addStringTemplate("%nation%", attackerNation));
+            }
+            // The first fights between natives and Europeans: event
+            // screens (2026-12-14), a unit attacked or a settlement raided.
+            final Player attackerOwner = attackerUnit.getOwner();
+            final Settlement target = defenderTile.getSettlement();
+            if (attackerOwner.isIndian() && defenderPlayer.isEuropean()) {
+                if (target != null) {
+                    ((ServerPlayer)defenderPlayer).csShowEvent("raidIndian",
+                        target.getName(), cs);
+                } else {
+                    ((ServerPlayer)defenderPlayer).csShowEvent("attackIndian",
+                        null, cs);
+                }
+            } else if (attackerOwner.isEuropean() && defenderPlayer.isIndian()) {
+                if (target != null) {
+                    ((ServerPlayer)attackerOwner).csShowEvent("raidColonists",
+                        target.getName(), cs);
+                } else {
+                    ((ServerPlayer)attackerOwner).csShowEvent("attackColonists",
+                        null, cs);
+                }
             }
         } else if (isBombard) {
             attackerSettlement = (Settlement)attacker;
@@ -2406,7 +2642,7 @@ outer:  for (Effect effect : effects) {
             case CAPTURE_COLONY:
                 ok = isAttack && result == CombatEffectType.WIN
                     && colony != null
-                    && (isEuropean() || isUndead()) && (defenderPlayer.isEuropean() || defenderPlayer.isUndead());
+                    && isEuropean() && defenderPlayer.isEuropean();
                 if (ok) {
                     csCaptureColony(attackerUnit, (ServerColony)colony,
                                     random, cs);
@@ -2717,16 +2953,7 @@ outer:  for (Effect effect : effects) {
             // The worst that can happen is a duplicate update.
             cs.add(See.only(defenderPlayer), defenderTile);
         } else if (isAttack) {
-            // The Revenger unit can attack multiple times, so spend
-            // at least the eventual cost of moving to the tile.
-            // Other units consume the entire move.
-            if (attacker.hasAbility(Ability.MULTIPLE_ATTACKS)) {
-                int movecost = attackerUnit.getMoveCost(defenderTile);
-                attackerUnit.setMovesLeft(attackerUnit.getMovesLeft()
-                                          - movecost);
-            } else {
-                attackerUnit.setMovesLeft(0);
-            }
+            attackerUnit.setMovesLeft(0);
             if (!attackerTileDirty) {
                 cs.addPartial(See.only(this), attacker,
                     "movesLeft", String.valueOf(attackerUnit.getMovesLeft()));
@@ -2847,6 +3074,8 @@ outer:  for (Effect effect : effects) {
         final StringTemplate colonyNation = colonyPlayer.getNationLabel();
         final Tile tile = colony.getTile();
         final int plunder = colony.getPlunder(attacker, random);
+        // The crown remembers whose colony it took, to hand it back later.
+        if (attackerPlayer.isMetropole()) attackerPlayer.recordColonyOrigin(colony, colonyPlayer);
 
         // Handle history and messages before colony handover
         cs.addHistory(attackerPlayer,
@@ -3067,7 +3296,8 @@ outer:  for (Effect effect : effects) {
         boolean captureRepairing = getSpecification()
             .getBoolean(GameOptions.CAPTURE_UNITS_UNDER_REPAIR);
         List<Unit> units = transform(colony.getTile().getUnits(),
-            u -> u.isNaval() && !(captureRepairing && u.isDamaged()));
+            u -> u.isNaval() && u.getOwner() == colony.getOwner()
+                && !(captureRepairing && u.isDamaged()));
         if (!units.isEmpty()) {
             final Player shipPlayer = colony.getOwner();
             final Unit ship = units.get(0);
@@ -3188,6 +3418,10 @@ outer:  for (Effect effect : effects) {
             : repair;
         ship.damageShip(shipLoc);//-vis(player)
         cs.add(See.only(owner), (FreeColGameObject)shipLoc);
+        if (repair instanceof Colony && ((Colony)repair).getOwner() != owner) {
+            // Repaired in an ally's drydock: the ally sees the ship arrive.
+            cs.add(See.only(((Colony)repair).getOwner()), (FreeColGameObject)shipLoc);
+        }
         owner.invalidateCanSeeTiles();//+vis(player)
     }
 
@@ -3371,6 +3605,278 @@ outer:  for (Effect effect : effects) {
     }
 
     /**
+     * A native settlement that is angry or hateful towards a European
+     * seizes one tile of that European's loose land (land without a
+     * settlement) within its territory.  Land held by the European's
+     * soldiers is not taken.
+     *
+     * +til: Resolves the tile change.
+     *
+     * @param is The {@code IndianSettlement}.
+     * @param cs A {@code ChangeSet} to update.
+     */
+    void csSeizeLooseLand(IndianSettlement is, ChangeSet cs) {
+        for (Tile t : is.getTile().getSurroundingTiles(1, is.getRadius())) {
+            final Player other = t.getOwner();
+            if (other == null || !other.isEuropean() || !t.isLand()
+                || t.getOwningSettlement() != null || !canOwnTile(t)) continue;
+            Tension alarm = is.getAlarm(other);
+            if (alarm == null || alarm.getLevel().ordinal()
+                < Tension.Level.ANGRY.ordinal()) continue;
+            t.cacheUnseen();//+til
+            t.changeOwnership(this, is);//-til
+            cs.add(See.perhaps(), t);
+            cs.addMessage(other,
+                new ModelMessage(ModelMessage.MessageType.FOREIGN_DIPLOMACY,
+                                 "model.player.nativesSeizeLand", this)
+                    .addName("%settlement%", is.getName()));
+            return;
+        }
+    }
+
+    /**
+     * Hire a native at a settlement (2026-12-13): one of its people
+     * leaves it and joins this player as a scout, warrior or mounted
+     * warrior, next to the hiring unit.  The natives get the gold and
+     * think a little better of the player.
+     *
+     * @param unit The hiring {@code Unit}, next to the settlement.
+     * @param is The {@code IndianSettlement}.
+     * @param kind What is hired.
+     * @param price The price, already checked.
+     * @return A {@code ChangeSet} encapsulating this action.
+     */
+    public ChangeSet csHireNative(Unit unit, IndianSettlement is,
+                                  NativeHire.Kind kind, int price) {
+        final Game game = getGame();
+        final Specification spec = getSpecification();
+        final ServerPlayer natives = (ServerPlayer)is.getOwner();
+        final Tile tile = unit.getTile();
+        ChangeSet cs = new ChangeSet();
+        List<Unit> inside = is.getUnitList();
+        Unit brave = inside.get(inside.size() - 1);
+        ((ServerUnit)brave).csRemove(See.only(natives), is, cs);//-vis(natives)
+        ServerUnit hired = new ServerUnit(game, tile, this,
+            spec.getUnitType(NativeHire.AUXILIARY),
+            spec.getRole(kind.getRoleId()));//-vis(this)
+        hired.setMovesLeft(0);
+        modifyGold(-price);
+        natives.modifyGold(price);
+        cs.addPartial(See.only(this), this,
+            "gold", String.valueOf(getGold()));
+        ((ServerIndianSettlement)is).csModifyAlarm(this,
+            -Tension.TENSION_ADD_MINOR / 2, true, cs);//+til
+        cs.add(See.perhaps(), tile);
+        cs.add(See.perhaps(), is.getTile());
+        cs.addMessage(this,
+            new ModelMessage(ModelMessage.MessageType.UNIT_ADDED,
+                             "nativeHire.hired", hired)
+                .addStringTemplate("%unit%", hired.getLabel())
+                .addName("%settlement%", is.getName())
+                .addAmount("%amount%", price));
+        invalidateCanSeeTiles();//+vis(this)
+        natives.invalidateCanSeeTiles();//+vis(natives)
+        return cs;
+    }
+
+    /**
+     * Show an event screen to this player, the first time the event
+     * happens to it in this game (2026-12-14).  AI players only have it
+     * marked.
+     *
+     * @param event The event name (picture image.flavor.event.NAME,
+     *     header event.NAME).
+     * @param name An optional name for the header, or null.
+     * @param cs A {@code ChangeSet} to update.
+     * @return True if this was the first time.
+     */
+    public boolean csShowEvent(String event, String name, ChangeSet cs) {
+        if (!isEuropean() || !addShownEvent(event)) return false;
+        if (!isAI()) {
+            cs.add(See.only(this),
+                   new net.sf.freecol.common.networking.ShowEventMessage(event, name));
+        }
+        return true;
+    }
+
+    // Forts (2026-12-13): a settlement without people that holds land.
+
+    /**
+     * A pioneer has finished a fort: put it on the map.  It holds its
+     * own tile (bought or taken first when it was native land).
+     *
+     * +vis,til: Resolves the visibility and tile changes.
+     *
+     * @param tile The {@code Tile} to build on.
+     * @param random A pseudo-random number source.
+     * @param cs A {@code ChangeSet} to update.
+     * @return The new {@code Fort}.
+     */
+    public Fort csBuildFort(Tile tile, Random random, ChangeSet cs) {
+        return csPlaceFort(tile, NameCache.getFortName(this, random),
+                           Fort.SMALL, "model.fort.built", cs);
+    }
+
+    /**
+     * Put a fort on the map: a new one, or the wall left of an abandoned
+     * settlement.  It holds its own tile, and a large fort also the free
+     * land around it.
+     *
+     * +vis,til: Resolves the visibility and tile changes.
+     *
+     * @param tile The {@code Tile} to place it on.
+     * @param name The fort name.
+     * @param level {@link Fort#SMALL} or {@link Fort#LARGE}.
+     * @param messageKey The message to the owner (with %fort%).
+     * @param cs A {@code ChangeSet} to update.
+     * @return The new {@code Fort}.
+     */
+    public Fort csPlaceFort(Tile tile, String name, int level,
+                            String messageKey, ChangeSet cs) {
+        final Game game = getGame();
+        Fort fort = new Fort(game, this, name, tile);
+        fort.setLevel(level);
+        for (Tile t : tile.getSurroundingTiles(0, fort.getLineOfSight())) {
+            t.cacheUnseen();//+til
+        }
+        cs.add(See.only(this), collectNewTiles(fort.getVisibleTileSet()));
+        addSettlement(fort);
+        fort.placeSettlement(true);//-vis,-til
+        if (tile.getOwningSettlement() != fort) {
+            tile.changeOwnership(this, fort);//-til
+        }
+        if (fort.isLarge()) claimFortRing(fort);
+        if (game.addUsedSettlementName(name)) {
+            cs.addPartial(See.all(), game, "usedSettlementNames",
+                          game.getUsedSettlementNames());
+        }
+        cs.add(See.perhaps(), fort.getOwnedTiles());
+        cs.add(See.perhaps(), tile);
+        cs.addMessage(this,
+            new ModelMessage(ModelMessage.MessageType.BUILDING_COMPLETED,
+                             messageKey, fort)
+                .addName("%fort%", fort.getName()));
+        invalidateCanSeeTiles();//+vis(this)
+        return fort;
+    }
+
+    /**
+     * A large fort holds the land around it: free land, our own loose
+     * land, and land a European holds without a settlement; never land
+     * of a settlement.
+     *
+     * -til: Changes tile ownership.
+     *
+     * @param fort The large {@code Fort}.
+     */
+    private void claimFortRing(Fort fort) {
+        for (Tile t : fort.getTile().getSurroundingTiles(1, fort.getRadius())) {
+            if (canClaimForSettlement(t)
+                && (t.getOwningSettlement() == null
+                    || t.getOwningSettlement() == fort)) {
+                t.changeOwnership(this, fort);//-til
+            }
+        }
+    }
+
+    /**
+     * A pioneer has finished upgrading a small fort to a large one,
+     * which also holds the free land around it.
+     *
+     * +vis,til: Resolves the visibility and tile changes.
+     *
+     * @param fort The {@code Fort} to upgrade.
+     * @param cs A {@code ChangeSet} to update.
+     */
+    public void csUpgradeFort(Fort fort, ChangeSet cs) {
+        final Tile centre = fort.getTile();
+        for (Tile t : centre.getSurroundingTiles(0, fort.getLineOfSight() + 1)) {
+            t.cacheUnseen();//+til
+        }
+        fort.upgrade();
+        cs.add(See.only(this), collectNewTiles(fort.getVisibleTileSet()));
+        claimFortRing(fort);
+        cs.add(See.perhaps(), fort.getOwnedTiles());
+        cs.add(See.perhaps(), centre);
+        cs.addMessage(this,
+            new ModelMessage(ModelMessage.MessageType.BUILDING_COMPLETED,
+                             "model.fort.upgraded", fort)
+                .addName("%fort%", fort.getName()));
+        invalidateCanSeeTiles();//+vis(this)
+    }
+
+    /**
+     * A military unit at war moves into an empty fort: a European
+     * takes it over, a native destroys it.  Ships of the old owner
+     * docked there are damaged, or sunk if they can not be repaired.
+     *
+     * +vis,til: Resolves the visibility and tile changes.
+     *
+     * @param unit The {@code Unit} that moved in.
+     * @param fort The {@code Fort}.
+     * @param cs A {@code ChangeSet} to update.
+     */
+    public void csTakeFort(Unit unit, Fort fort, ChangeSet cs) {
+        final ServerPlayer loser = (ServerPlayer)fort.getOwner();
+        final Tile tile = fort.getTile();
+        for (Unit ship : transform(tile.getUnits(),
+                u -> u.isNaval() && u.getOwner() == loser)) {
+            Location repair = ship.getRepairLocation();
+            if (repair != null) {
+                loser.csDamageShip(ship, repair, cs);
+            } else {
+                loser.csSinkShip(ship, this, cs);
+            }
+        }
+        final String name = fort.getName();
+        if (isIndian()) {
+            cs.addMessage(loser,
+                new ModelMessage(ModelMessage.MessageType.COMBAT_RESULT,
+                                 "model.fort.burned", loser)
+                    .addName("%fort%", name)
+                    .addStringTemplate("%nation%", getNationLabel()));
+            loser.csDisposeSettlement(fort, cs);
+            return;
+        }
+        Set<Tile> owned = fort.getOwnedTiles();
+        for (Tile t : owned) t.cacheUnseen();//+til
+        fort.changeOwner(this);//-vis(both),-til
+        cs.add(See.only(this), collectNewTiles(fort.getVisibleTileSet()));
+        cs.add(See.perhaps().always(loser), owned);
+        cs.add(See.perhaps().always(loser), tile);
+        cs.addMessage(this,
+            new ModelMessage(ModelMessage.MessageType.COMBAT_RESULT,
+                             "model.fort.captured", fort)
+                .addName("%fort%", name));
+        cs.addMessage(loser,
+            new ModelMessage(ModelMessage.MessageType.COMBAT_RESULT,
+                             "model.fort.lost", loser)
+                .addName("%fort%", name)
+                .addStringTemplate("%nation%", getNationLabel()));
+        invalidateCanSeeTiles();//+vis(this)
+        loser.invalidateCanSeeTiles();//+vis(loser)
+    }
+
+    /**
+     * A military unit of the owner destroys its fort.  The land it held
+     * goes to a neighbouring settlement if one claims it, else it is
+     * free again.
+     *
+     * +vis,til: Resolves the visibility and tile changes.
+     *
+     * @param fort The {@code Fort} to destroy.
+     * @param cs A {@code ChangeSet} to update.
+     */
+    public void csDestroyFort(Fort fort, ChangeSet cs) {
+        final String name = fort.getName();
+        cs.addMessage(this,
+            new ModelMessage(ModelMessage.MessageType.DEFAULT,
+                             "model.fort.destroyed", this)
+                .addName("%fort%", name));
+        csDisposeSettlement(fort, cs);
+    }
+
+    /**
      * Disposes of a settlement and reassign its tiles.
      *
      * +vis,til: Resolves the whole mess.
@@ -3380,6 +3886,8 @@ outer:  for (Effect effect : effects) {
      */
     public void csDisposeSettlement(Settlement settlement, ChangeSet cs) {
         final Player owner = settlement.getOwner();
+        final boolean wasCapital = settlement instanceof Colony
+            && ((Colony) settlement).isColonialCapital();
         final Set<Tile> owned = settlement.getOwnedTiles();
 
         logger.finest("Disposing of " + settlement.getName());
@@ -3404,6 +3912,11 @@ outer:  for (Effect effect : effects) {
         if (owner.hasSettlement(settlement)) {
             throw new IllegalStateException("Still has settlement: "
                 + settlement);
+        }
+
+        if (wasCapital) {
+            final Colony successor = owner.getCapitalColony();
+            if (successor != null) cs.add(See.perhaps().always(owner), successor.getTile());
         }
 
         // Reassign the tiles owned by the settlement, if possible
@@ -3825,7 +4338,8 @@ outer:  for (Effect effect : effects) {
         boolean captureRepairing = getSpecification()
             .getBoolean(GameOptions.CAPTURE_UNITS_UNDER_REPAIR);
         List<Unit> units = transform(colony.getTile().getUnits(),
-            u -> u.isNaval() && !(captureRepairing && u.isDamaged()));
+            u -> u.isNaval() && u.getOwner() == colony.getOwner()
+                && !(captureRepairing && u.isDamaged()));
         if (!units.isEmpty()) {
             final Player shipPlayer = colony.getOwner();
             final Player attackerPlayer = attacker.getOwner();
@@ -4234,11 +4748,48 @@ outer:  for (Effect effect : effects) {
             cs.addHistory(this, new HistoryEvent(turn,
                     HistoryEvent.HistoryEventType.MEET_NATION, other)
                 .addStringTemplate("%nation%", other.getNationLabel()));
+            // The first fellow Europeans met: an event screen for both.
+            if (other.isEuropean() && !other.isREF() && !isREF()) {
+                csShowEvent("firstEuropeanContact", null, cs);
+                ((ServerPlayer)other).csShowEvent("firstEuropeanContact", null, cs);
+            }
         }
 
         logger.finest("First contact between " + this.getId()
             + " and " + other.getId());
         return true;
+    }
+
+    /**
+     * A first contact between players bound to war, as Europeans are with
+     * an outlaw nation, needs no welcome or treaty: they are at war at
+     * once.
+     *
+     * @param other The other {@code Player}.
+     * @param cs A {@code ChangeSet} to update.
+     * @return True if the contact was settled so.
+     */
+    private boolean csBoundFirstContact(Player other, ChangeSet cs) {
+        if (Player.boundStance(this, other) != Stance.WAR) return false;
+        csChangeStance(Stance.WAR, other, true, cs);
+        return true;
+    }
+
+    /**
+     * Keep the stances of an outlaw nation to those it is bound to, also
+     * in a game saved before the nation was an outlaw.
+     *
+     * @param cs A {@code ChangeSet} to update.
+     */
+    public void csEnforceBoundStances(ChangeSet cs) {
+        if (!isAlwaysAtWar()) return;
+        for (Player other : getGame().getLivePlayerList(this)) {
+            final Stance bound = Player.boundStance(this, other);
+            if (bound != null && hasContacted(other)
+                && getStance(other) != bound) {
+                csChangeStance(bound, other, true, cs);
+            }
+        }
     }
 
     /**
@@ -4291,7 +4842,8 @@ outer:  for (Effect effect : effects) {
                 + ") or other unit (null) required");
         }
         if (ds != null) return; // Ongoing contact, no action required
-        
+        if (csBoundFirstContact(other, cs)) return;
+
         // Initial agreement goes first to this player
         DiplomaticTrade agreement = DiplomaticTrade
             .makePeaceTreaty(DiplomaticTrade.TradeContext.CONTACT, this, other);
@@ -4329,8 +4881,6 @@ outer:  for (Effect effect : effects) {
         if (newOwner == this) return true; // No transfer needed
 
         final Tile oldTile = unit.getTile();
-        // Undead can not avoid a change override!
-        if (newOwner.isUndead()) change = UnitChangeType.UNDEAD;
         if (change != null) {
             UnitType mainType = unit.getType();
             UnitTypeChange uc;
@@ -4443,6 +4993,7 @@ outer:  for (Effect effect : effects) {
                             DiplomaticTrade agreement, ChangeSet cs) {
         agreement.incrementVersion();
         TradeStatus status = agreement.getStatus();
+        csInciteRefusals(session, agreement, status, cs);
         switch (status) {
         case PROPOSE_TRADE:
             session.setAgreement(agreement);
@@ -4455,6 +5006,41 @@ outer:  for (Effect effect : effects) {
         case REJECT_TRADE: default:
             session.complete(false, cs);
             break;
+        }
+    }
+
+    /**
+     * Refusing a proposed war declaration, for money or as a favour,
+     * costs goodwill: whoever proposed it takes it badly, and the one
+     * refusing cools a little too.  A refusal is a rejected proposal
+     * or a counter proposal without the war declaration.
+     *
+     * @param session The {@code DiplomacySession} underway.
+     * @param agreement This player's answer.
+     * @param status The status of the answer.
+     * @param cs A {@code ChangeSet} to update.
+     */
+    private void csInciteRefusals(DiplomacySession session,
+                                  DiplomaticTrade agreement,
+                                  TradeStatus status, ChangeSet cs) {
+        if (status == TradeStatus.ACCEPT_TRADE) return; // Goodwill on success
+        final ServerPlayer proposer = session.getOtherPlayer(this);
+        if (proposer == null || proposer == this) return;
+        for (InciteTradeItem ti : session.getProposedIncites()) {
+            final Player victim = ti.getVictim();
+            final boolean kept = status == TradeStatus.PROPOSE_TRADE
+                && any(agreement.getItems(), i -> i instanceof InciteTradeItem
+                    && i.getVictim() == victim && i.getSource() == ti.getSource());
+            if (kept) continue;
+            proposer.csModifyTension(this, Tension.INCITE_REFUSED_BADWILL, cs);//+til
+            csModifyTension(proposer, Tension.INCITE_REFUSED_BADWILL_OTHER, cs);//+til
+            cs.addMessage(proposer,
+                new ModelMessage(MessageType.FOREIGN_DIPLOMACY,
+                                 "model.diplomacy.inciteRefused", this)
+                    .addStringTemplate("%nation%", getNationLabel())
+                    .addStringTemplate("%victim%", victim.getNationLabel()));
+            logger.info("Incite against " + victim.getName() + " refused by "
+                + getName() + ", proposed by " + proposer.getName());
         }
     }
 
@@ -4597,6 +5183,9 @@ outer:  for (Effect effect : effects) {
                     unit.setLocationNoUpdate(null);//-vis: safe, off map
                     unit.dispose();//-vis: safe, never sighted
                 }
+                // Remembered so the force can withdraw if the rebellion fails.
+                for (Unit u : land) if (!u.isDisposed()) addInterventionUnit(u);
+                for (Unit u : naval) if (!u.isDisposed()) addInterventionUnit(u);
                 Set<Tile> tiles = exploreForUnit(naval.get(0));
                 tiles.add(entry);
                 invalidateCanSeeTiles();//+vis(this)

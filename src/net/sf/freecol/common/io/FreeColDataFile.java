@@ -23,9 +23,13 @@ import static net.sf.freecol.common.util.StringUtils.join;
 
 import java.io.BufferedInputStream;
 import java.io.File;
-import java.io.FileNotFoundException;
 import java.io.IOException;
 import java.io.InputStream;
+import java.io.InputStreamReader;
+import java.nio.charset.StandardCharsets;
+import java.util.Locale;
+import java.util.LinkedHashSet;
+import java.util.TreeSet;
 import java.net.URI;
 import java.net.URISyntaxException;
 import java.net.URLConnection;
@@ -35,6 +39,9 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Enumeration;
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.Set;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -43,7 +50,6 @@ import java.util.jar.JarEntry;
 import java.util.jar.JarFile;
 import java.util.logging.Level;
 import java.util.logging.Logger;
-import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
 
@@ -74,6 +80,8 @@ public class FreeColDataFile {
 
     /** The file this object represents. */
     private final File file;
+    private final boolean directory;
+    private final URI containerURI;
 
     /**
      * A prefix string for the jar-entries (only if {@link #file} is
@@ -93,7 +101,9 @@ public class FreeColDataFile {
             throw new IOException("File " + file.getName() + " does not exist");
         }
         this.file = file;
-        this.jarDirectory = (file.isDirectory()) ? null
+        this.directory = file.isDirectory();
+        this.containerURI = file.toURI();
+        this.jarDirectory = directory ? null
             : findJarDirectory(file);
     }
 
@@ -138,11 +148,14 @@ public class FreeColDataFile {
                         + name, e);
                     return null;
                 }
-            } else if (file.isDirectory()) {
-                return new File(file, name).toURI();
+            } else if (directory) {
+                // Resource paths are files. File.toURI() would ask Windows
+                // whether each individual PNG is a directory, thousands of
+                // redundant filesystem queries while registering resources.
+                return containerURI.resolve(new URI(null, null, name.replace('\\', '/'), null));
             } else {
-                return new URI("jar:file", file + "!/" + jarDirectory + name,
-                               null);
+                String entry = new URI(null, null, jarDirectory + name, null).getRawPath();
+                return URI.create("jar:" + containerURI.toASCIIString() + "!/" + entry);
             }
         } catch (URISyntaxException e) {
             logger.log(Level.WARNING, "Failed to lookup: " + file + "/" + name,
@@ -176,6 +189,12 @@ public class FreeColDataFile {
      *     there is no resource mapping file.
      */
     public ResourceMapping getResourceMapping() {
+        return getResourceMapping(key -> true);
+    }
+
+    /** Load a resource subset through the normal resolver, including its local aliases.
+     * Dedicated services need not scan terrain pyramids or unrelated audio/images. */
+    public ResourceMapping getResourceMapping(java.util.function.Predicate<String> include) {
         final LogBuilder lb = new LogBuilder(64);
         lb.add("Resource mappings:");
         lb.mark();
@@ -183,6 +202,21 @@ public class FreeColDataFile {
         if (properties == null) {
             return null;
         }
+        Set<String> selected = new HashSet<>();
+        for (String key : properties.stringPropertyNames()) if (include.test(key)) selected.add(key);
+        boolean expanded;
+        do {
+            expanded = false;
+            for (String key : new ArrayList<>(selected)) {
+                String value = properties.getProperty(key);
+                if (value != null && value.startsWith(resourceScheme)) {
+                    String dependency = value.substring(resourceScheme.length());
+                    if (!properties.containsKey(dependency) && properties.containsKey(dependency + ".r0")) dependency += ".r0";
+                    if (properties.containsKey(dependency) && selected.add(dependency)) expanded = true;
+                }
+            }
+        } while (expanded);
+        properties.keySet().removeIf(key -> !selected.contains(key.toString()));
 
         final ResourceMapping rc = new ResourceMapping();
         final List<String> virtualResources = handleResources(properties, rc);
@@ -207,6 +241,8 @@ public class FreeColDataFile {
     private List<String> handleResources(final Properties properties, ResourceMapping rc) {
         final ResourceFactory resourceFactory = new ResourceFactory();
         final List<String> virtualResources = new ArrayList<>();
+        final Map<Path, List<Path>> directoryEntries = new HashMap<>();
+        final Set<URI> extendedImages = new HashSet<>();
         final Enumeration<?> pn = properties.propertyNames();
         while (pn.hasMoreElements()) {
             final String key = (String) pn.nextElement();
@@ -217,18 +253,30 @@ public class FreeColDataFile {
              * resources.properties.
              */
             final String updatedKey = stripEnding(key, ".r0");
-            final String value = properties.getProperty(key);
+            String value = properties.getProperty(key);
+            if ((key.startsWith("image.heraldry.division.") || key.startsWith("image.heraldry.ordinary.") || key.startsWith("image.heraldry.split.") || (key.startsWith("image.heraldry.charge.") && value.contains("|")))) {
+                String[] parts = value.split("\\|", -1);
+                if (parts.length != 2 || !parts[1].trim().matches(key.startsWith("image.heraldry.charge.") ? "[0-5]" : "[1-5]"))
+                    throw new IllegalArgumentException("Heraldic SVG resource requires SVG|colour-count (charges 0-5, other fields 1-5): " + key + "=" + value);
+                String category = key.startsWith("image.heraldry.division.") ? "division"
+                    : key.startsWith("image.heraldry.ordinary.") ? "ordinary"
+                    : key.startsWith("image.heraldry.charge.") ? "charge" : "split";
+                String metadata = "heraldry." + category + ".colors." + key.substring(("image.heraldry." + category + ".").length());
+                handleNormalResource(resourceFactory, rc, metadata, "\"" + parts[1].trim() + "\"", directoryEntries, extendedImages);
+                value = parts[0].trim();
+            }
             
             if (value.startsWith(resourceScheme)) {
                 virtualResources.add(updatedKey);
             } else {
-                handleNormalResource(resourceFactory, rc, key, value);
+                handleNormalResource(resourceFactory, rc, key, value, directoryEntries, extendedImages);
             }
         }
         return virtualResources;
     }
 
-    private void handleNormalResource(ResourceFactory resourceFactory, ResourceMapping rc, final String key, final String value) {
+    private void handleNormalResource(ResourceFactory resourceFactory, ResourceMapping rc, final String key, final String value,
+            Map<Path, List<Path>> directoryEntries, Set<URI> extendedImages) {
         final URI uri = getURI(value);
         if (uri == null) {
             return;
@@ -249,9 +297,9 @@ public class FreeColDataFile {
          */
         final boolean supportsVariations = !key.contains(".improvement.river.");
         
-        if (resource instanceof ImageResource && supportsVariations) {
+        if (resource instanceof ImageResource && supportsVariations && extendedImages.add(uri)) {
             final ImageResource imageResource = (ImageResource) resource;
-            extendWithAdditionalSizesAndVariations(resourceFactory, imageResource, value);
+            extendWithAdditionalSizesAndVariations(resourceFactory, imageResource, value, directoryEntries);
         }
         
         if (resource != null) {
@@ -291,39 +339,182 @@ public class FreeColDataFile {
     }
 
     /**
-     * Reads "resources.properties". We support localized versions of this
-     * file, so that localized images can be provided.
-     * 
-     * @param lb Just used for logging.
-     * @return The read properties, or {@code null} if an error occured while
-     *      reading the file(s).
+     * Read all general resource declarations, followed by the applicable locale overlays.
+     * This reads declarations only, without loading images, fonts or other resource data.
      */
-    private Properties readResourcesProperties(final LogBuilder lb) {
-        final Properties properties = new Properties();
-        for (String fileName : FreeColDirectories.getResourceFileNames()) {
-            try (
-                final InputStream is = getInputStream(fileName);
-            ) {
-                properties.load(is);
-                lb.add(' ', file, '/', fileName, ":ok");
-            } catch (FileNotFoundException e) { // Expected failure
-                lb.add(' ', file, '/', fileName, ":not-found");
-            } catch (IOException e) {
-                logger.log(Level.WARNING, "ResourceMapping read exception: "
-                    + file + "/" + fileName, e);
-                return null;
+    public Properties getResourceProperties() throws IOException {
+        return getResourceProperties(Locale.getDefault());
+    }
+
+    public Properties getResourceProperties(Locale locale) throws IOException {
+        return readResourceProperties(locale, new LogBuilder(64));
+    }
+
+    /**
+     * List the regular files directly inside a folder of this data file,
+     * for directories and packaged (zip/jar) data files alike.
+     *
+     * @param folder The folder, relative to the data root, e.g. "nations".
+     * @return The file names (without folder), sorted; empty if absent.
+     */
+    public List<String> listFiles(String folder) {
+        List<String> names = new ArrayList<>();
+        try {
+            if (directory) {
+                Path parent = file.toPath().resolve(folder);
+                if (!Files.isDirectory(parent)) return names;
+                try (Stream<Path> entries = Files.list(parent)) {
+                    entries.filter(Files::isRegularFile)
+                        .forEach(path -> names.add(path.getFileName().toString()));
+                }
+            } else {
+                String prefix = jarDirectory + folder + "/";
+                try (JarFile archive = new JarFile(file)) {
+                    archive.stream().filter(entry -> !entry.isDirectory()).forEach(entry -> {
+                        String name = entry.getName();
+                        if (name.startsWith(prefix) && name.indexOf('/', prefix.length()) < 0)
+                            names.add(name.substring(prefix.length()));
+                    });
+                }
+            }
+        } catch (IOException ex) {
+            logger.log(Level.WARNING, "Could not list " + folder + " in " + file, ex);
+        }
+        java.util.Collections.sort(names);
+        return names;
+    }
+
+    /** Discover only immediate root and localization files, also inside packaged mods. */
+    private Set<String> resourcePropertyFiles() throws IOException {
+        Set<String> names = new TreeSet<>();
+        if (directory) {
+            for (String folder : new String[] { "", "localization" }) {
+                Path parent = file.toPath().resolve(folder);
+                if (!Files.isDirectory(parent)) continue;
+                try (Stream<Path> entries = Files.list(parent)) {
+                    entries.filter(Files::isRegularFile)
+                        .filter(path -> path.getFileName().toString().endsWith(".properties"))
+                        .forEach(path -> names.add((folder.isEmpty() ? "" : folder + "/")
+                            + path.getFileName()));
+                }
+            }
+        } else {
+            try (JarFile archive = new JarFile(file)) {
+                archive.stream().filter(entry -> !entry.isDirectory()).forEach(entry -> {
+                    String name = entry.getName();
+                    if (!name.startsWith(jarDirectory)) return;
+                    name = name.substring(jarDirectory.length());
+                    if (name.endsWith(".properties") && (name.indexOf('/') < 0
+                        || name.startsWith("localization/")
+                        && name.indexOf('/', "localization/".length()) < 0)) names.add(name);
+                });
             }
         }
-        return properties;
+        // Save metadata shares the root of a saved game, but does not
+        // register resources (and must not become bogus images).  Texts
+        // are in the strings folder, which is not read here.
+        names.removeIf(name -> name.equals("savegame.properties"));
+        return names;
     }
-    
+
+    private static final Set<String> resourceLanguages = resourceLanguageCodes();
+
+    private static Set<String> resourceLanguageCodes() {
+        Set<String> codes = new HashSet<>(java.util.Arrays.asList(Locale.getISOLanguages()));
+        for (Locale locale : Locale.getAvailableLocales()) codes.add(locale.getLanguage());
+        // Existing FreeCol bundles not included in every JRE's locale catalog.
+        codes.add("arz");
+        codes.add("grc");
+        return codes;
+    }
+
+    /** Legacy resources_LANGUAGE files stay conditional; names such as resources_ui do not. */
+    private static boolean legacyLocalizedResource(String name) {
+        java.util.regex.Matcher match = java.util.regex.Pattern.compile(
+            "resources_([a-z]{2,3})(?:[-_][A-Za-z0-9]+)*\\.properties").matcher(name);
+        return match.matches() && resourceLanguages.contains(match.group(1));
+    }
+
+    private static void addLocaleId(Set<String> ids, String id) {
+        if (!id.isEmpty()) {
+            ids.add(id);
+            ids.add(id.replace('_', '-').toLowerCase(Locale.ROOT));
+        }
+    }
+
+    private static Set<String> resourceLocaleIds(Locale locale) {
+        Set<String> ids = new LinkedHashSet<>();
+        String language = locale.getLanguage();
+        addLocaleId(ids, language);
+        if (language.isEmpty()) return ids;
+        String region = locale.getCountry(), script = locale.getScript(), variant = locale.getVariant();
+        if (!region.isEmpty()) addLocaleId(ids, language + "_" + region);
+        if (!script.isEmpty()) {
+            addLocaleId(ids, language + "_" + script);
+            if (!region.isEmpty()) addLocaleId(ids, language + "_" + script + "_" + region);
+        }
+        if (!variant.isEmpty()) {
+            addLocaleId(ids, language + "_" + variant);
+            String specific = language + (script.isEmpty() ? "" : "_" + script)
+                + (region.isEmpty() ? "" : "_" + region);
+            addLocaleId(ids, specific + "_" + variant);
+        }
+        return ids;
+    }
+
+    private Properties readResourceProperties(Locale locale, LogBuilder lb) throws IOException {
+        Set<String> files = resourcePropertyFiles();
+        Set<String> ordered = new LinkedHashSet<>();
+        if (files.contains("resources.properties")) ordered.add("resources.properties");
+        // Stable alphabetical order; locale files never leak into a different language.
+        for (String name : files) {
+            if (name.indexOf('/') < 0 && !legacyLocalizedResource(name)) ordered.add(name);
+        }
+        for (String id : resourceLocaleIds(locale)) {
+            String legacy = "resources_" + id + ".properties";
+            String localized = "localization/" + id + ".properties";
+            if (files.contains(legacy)) ordered.add(legacy);
+            if (files.contains(localized)) ordered.add(localized);
+        }
+        Properties result = new Properties();
+        boolean nations = false;
+        for (String name : ordered) {
+            // Nation media (anthem, intro, monarch) follow the root declarations
+            // and precede the locale overlays.
+            if (!nations && name.startsWith("localization/") || !nations && name.startsWith("resources_")
+                    && legacyLocalizedResource(name)) {
+                result.putAll(NationSettings.resources(this));
+                nations = true;
+            }
+            try (InputStreamReader reader = new InputStreamReader(getInputStream(name), StandardCharsets.UTF_8)) {
+                result.load(reader);
+                lb.add(' ', file, '/', name, ":ok");
+            }
+        }
+        if (!nations) result.putAll(NationSettings.resources(this));
+        return result;
+    }
+
+    private Properties readResourcesProperties(final LogBuilder lb) {
+        try {
+            return readResourceProperties(Locale.getDefault(), lb);
+        } catch (IOException | IllegalArgumentException e) {
+            logger.log(Level.WARNING, "ResourceMapping read exception: " + file, e);
+            return null;
+        }
+    }
+
     private String stripEnding(String key, String ending) {
         return (key.endsWith(ending)) ? key.substring(0, key.length() - 3) : key;
     }
     
-    private void extendWithAdditionalSizesAndVariations(ResourceFactory resourceFactory, ImageResource imageResource, String value) {
-        Map<URI, List<URI>> variationsWithAlternateSizes = findVariationsWithAlternateSizes(value);
-        imageResource.addAlternativeResourceLocators(variationsWithAlternateSizes.get(null));
+    private void extendWithAdditionalSizesAndVariations(ResourceFactory resourceFactory, ImageResource imageResource, String value, Map<Path, List<Path>> directoryEntries) {
+        Map<URI, List<URI>> variationsWithAlternateSizes = findVariationsWithAlternateSizes(value, directoryEntries);
+        // An unavailable directory or a non-file resource yields an empty map.
+        // Map.of() rejects get(null), so do not query its null sentinel then.
+        if (!variationsWithAlternateSizes.isEmpty()) {
+            imageResource.addAlternativeResourceLocators(variationsWithAlternateSizes.get(null));
+        }
         
         variationsWithAlternateSizes.entrySet()
             .stream()
@@ -337,7 +528,7 @@ public class FreeColDataFile {
             });
     }
 
-    private Map<URI, List<URI>> findVariationsWithAlternateSizes(String name) {
+    private Map<URI, List<URI>> findVariationsWithAlternateSizes(String name, Map<Path, List<Path>> directoryEntries) {
         if (name.indexOf(".") <= 0) {
             return Map.of();
         }
@@ -345,14 +536,15 @@ public class FreeColDataFile {
         FileSystem fileSystem = null;
         try {
             final Path filePath;
-            if (file.isDirectory()) {
+            if (directory) {
                 filePath = new File(file, name).toPath();
             } else {
                 /*
                  * We can use JarEntry instead, if this solution causes problems. 
                  */
-                fileSystem = FileSystems.newFileSystem(new URI("jar:file", file.getAbsolutePath(), null), Map.of());
-                filePath = fileSystem.getPath(jarDirectory + name);
+                fileSystem = FileSystems.newFileSystem(file.toPath(), (ClassLoader) null);
+                filePath = fileSystem.getPath("/" + jarDirectory + name);
+                directoryEntries = new HashMap<>(); // Zip paths belong to this short-lived filesystem.
             }
             
             /*
@@ -360,22 +552,22 @@ public class FreeColDataFile {
              */
             final Map<URI, List<URI>> result = new LinkedHashMap<>();
             if (MemoryManager.isHighQualityGraphicsEnabled()) {
-                result.put(null, findFilesWithVariationOrAlternativeSizeAsUri(filePath, false));
+                result.put(null, findFilesWithVariationOrAlternativeSizeAsUri(filePath, false, directoryEntries));
             } else {
                 result.put(null, List.of());
             }
             
-            final List<Path> variations = findFilesWithVariationOrAlternativeSize(filePath, true);
+            final List<Path> variations = findFilesWithVariationOrAlternativeSize(filePath, true, directoryEntries);
             for (Path variationPath : variations) {
                 if (MemoryManager.isHighQualityGraphicsEnabled()) {
-                    result.put(variationPath.toUri(), findFilesWithVariationOrAlternativeSizeAsUri(variationPath, false));
+                    result.put(variationPath.toUri(), findFilesWithVariationOrAlternativeSizeAsUri(variationPath, false, directoryEntries));
                 } else {
                     result.put(variationPath.toUri(), List.of());
                 }
             } 
             
             return result;
-        } catch (IOException | URISyntaxException e) {
+        } catch (IOException e) {
             logger.log(Level.WARNING, "Failed to read directory from jar/zip file: " + file + " jarDirectory" + jarDirectory, e);
             return Map.of();
         } finally {
@@ -387,8 +579,8 @@ public class FreeColDataFile {
         }
     }
 
-    private List<URI> findFilesWithVariationOrAlternativeSizeAsUri(final Path filePath, boolean findVariation) throws IOException {
-        return toUris(findFilesWithVariationOrAlternativeSize(filePath, findVariation));
+    private List<URI> findFilesWithVariationOrAlternativeSizeAsUri(final Path filePath, boolean findVariation, Map<Path, List<Path>> directoryEntries) throws IOException {
+        return toUris(findFilesWithVariationOrAlternativeSize(filePath, findVariation, directoryEntries));
     }
     
     private List<URI> toUris(List<Path> paths) {
@@ -397,25 +589,39 @@ public class FreeColDataFile {
                 .collect(Collectors.toList());
     }
     
-    private List<Path> findFilesWithVariationOrAlternativeSize(final Path filePath, boolean findVariation) throws IOException {
-        final String variationFileRegex = "[0-9][0-9]?";
-        final String sizeFileRegex = "\\.size[0-9][0-9]*";
-        
-        final String regex = (findVariation) ? variationFileRegex : sizeFileRegex;       
+    private List<Path> findFilesWithVariationOrAlternativeSize(final Path filePath, boolean findVariation, Map<Path, List<Path>> directoryEntries) throws IOException {
         final String resourceFilename = filePath.getFileName().toString();
         String prefix = resourceFilename.substring(0, resourceFilename.lastIndexOf("."));
         if (findVariation) {
             prefix = prefix.replaceAll("[0-9]*$", "");
         }
         final String suffix = resourceFilename.substring(resourceFilename.lastIndexOf("."));
-        final String completeRegex = Pattern.quote(prefix) + regex + Pattern.quote(suffix);
+        final String candidatePrefix = prefix + (findVariation ? "" : ".size");
         
-        try (Stream<Path> pathStream = Files.list(filePath.getParent())) {
-            return pathStream
-                    .sorted()
-                    .filter(p -> p.getFileName().toString().matches(completeRegex) && (!findVariation || !p.equals(filePath)))
-                    .collect(Collectors.toList());
+        // One directory listing per mapping load. Filename checks need no regex allocation.
+        List<Path> entries = directoryEntries.get(filePath.getParent());
+        if (entries == null) {
+            try (Stream<Path> paths = Files.list(filePath.getParent())) {
+                entries = paths.sorted().collect(Collectors.toList());
+            }
+            directoryEntries.put(filePath.getParent(), entries);
         }
+        return entries.stream()
+            .filter(p -> matchesImageVariant(p.getFileName().toString(), candidatePrefix, suffix, findVariation)
+                && (!findVariation || !p.equals(filePath)))
+            .collect(Collectors.toList());
+    }
+
+    private static boolean matchesImageVariant(String name, String prefix, String suffix, boolean variation) {
+        if (!name.startsWith(prefix) || !name.endsWith(suffix)) return false;
+        int end = name.length() - suffix.length();
+        int digits = end - prefix.length();
+        if (digits < 1 || (variation && digits > 2)) return false;
+        for (int i = prefix.length(); i < end; i++) {
+            char ch = name.charAt(i);
+            if (ch < '0' || ch > '9') return false;
+        }
+        return true;
     }
 
     /**

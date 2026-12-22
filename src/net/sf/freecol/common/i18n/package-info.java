@@ -34,7 +34,7 @@
  * <p>At the console, type:
  * <p style="font-family: monospace; margin-left: 40px;">
  *     ant compile-test<br>
- *     java&nbsp;-cp&nbsp;src/classes&nbsp;net.sf.freecol.common.i18n.MessageMerge&nbsp;<span style="color: red; ">data/strings/FreeColMessages.properties</span>&nbsp;data/strings/FreeColMessages_hu.properties
+ *     java&nbsp;-cp&nbsp;src/classes&nbsp;net.sf.freecol.common.i18n.MessageMerge&nbsp;<span style="color: red; ">data/base/strings/FreeColMessages.properties</span>&nbsp;data/base/strings/FreeColMessages_hu.properties
  * </p>
  * ..where the red message file is the one to merge from (typically the one shown
  * above) and the black message file is the one to merge to.

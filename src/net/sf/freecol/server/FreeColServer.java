@@ -61,6 +61,8 @@ import net.sf.freecol.common.metaserver.MetaServerUtils;
 import net.sf.freecol.common.metaserver.ServerInfo;
 import net.sf.freecol.common.model.Constants.IntegrityType;
 import net.sf.freecol.common.model.Game;
+import net.sf.freecol.common.model.Force;
+import net.sf.freecol.common.model.Monarch;
 import net.sf.freecol.common.model.Game.LogoutReason;
 import net.sf.freecol.common.model.IndianSettlement;
 import net.sf.freecol.common.model.Map;
@@ -69,6 +71,7 @@ import net.sf.freecol.common.model.NationOptions.NationState;
 import net.sf.freecol.common.model.Player;
 import net.sf.freecol.common.model.Specification;
 import net.sf.freecol.common.model.Stance;
+import net.sf.freecol.common.model.StringTemplate;
 import net.sf.freecol.common.model.Tension;
 import net.sf.freecol.common.model.Unit;
 import net.sf.freecol.common.networking.ChangeSet;
@@ -94,6 +97,7 @@ import net.sf.freecol.server.control.UserConnectionHandler;
 import net.sf.freecol.server.generator.MapGenerator;
 import net.sf.freecol.server.generator.SimpleMapGenerator;
 import net.sf.freecol.server.model.ServerGame;
+import net.sf.freecol.server.model.ServerEurope;
 import net.sf.freecol.server.model.ServerPlayer;
 import net.sf.freecol.server.model.Session;
 import net.sf.freecol.server.networking.DummyConnection;
@@ -118,7 +122,7 @@ public final class FreeColServer {
      *
      * This is used so we can tell when a user tries to start a map
      * (which may be lacking vital pieces) as a game.  Make sure all
-     * the maps in data/maps have this owner.
+     * the maps in data/base/maps have this owner.
      *
      * TODO: Make loading a map as a game work.
      */
@@ -131,6 +135,7 @@ public final class FreeColServer {
     public static final String DEBUG_TAG = "debug";
     public static final String RANDOM_STATE_TAG = "randomState";
     public static final String OWNER_TAG = "owner";
+    public static final String OWNER_ID_TAG = "ownerId";
     public static final String PUBLIC_SERVER_TAG = "publicServer";
     public static final String SAVED_GAME_TAG = "savedGame";
     public static final String SINGLE_PLAYER_TAG = "singleplayer";
@@ -304,6 +309,60 @@ public final class FreeColServer {
         throw ex;
     }
 
+    private File rosterMap;
+    private boolean rosterImportsSettlements;
+
+    /**
+     * Apply map defaults before login, and when the lobby changes maps or
+     * switches between importing and generating native settlements.
+     */
+    public boolean updateMapNationOptions(OptionGroup options)
+        throws IOException, XMLStreamException {
+        File file = options.getFile(MapGeneratorOptions.IMPORT_FILE);
+        if (file != null) file = file.getCanonicalFile();
+        boolean importSettlements = file != null
+            && options.getBoolean(MapGeneratorOptions.IMPORT_SETTLEMENTS);
+        boolean mapChanged = !java.util.Objects.equals(file, rosterMap);
+        if (!mapChanged && importSettlements == rosterImportsSettlements) return false;
+
+        FreeColSavegameFile.MapSetup map = null;
+        Specification spec = serverGame.getSpecification();
+        if (file != null) {
+            var archive = new FreeColSavegameFile(file);
+            archive.requireActiveMods(spec);
+            map = archive.readMapSetup();
+            if (map.rules != null && !map.rules.equals(spec.getId())) {
+                throw new IOException("Map requires ruleset " + map.rules + ": " + file.getName());
+            }
+        }
+
+        var roster = serverGame.getNationOptions();
+        var defaults = new net.sf.freecol.common.model.NationOptions(spec);
+        final var mapSetup = map;
+        boolean useStartingRoster = mapSetup != null && spec.getEuropeanNations().stream()
+            .anyMatch(n -> n.isSelectable() && mapSetup.europeanStarts.contains(n.getId()));
+        for (var entry : defaults.getNations().entrySet()) {
+            Nation nation = entry.getKey();
+            if (nation.getType().isIndian()) {
+                if (importSettlements && !map.nativeNations.contains(nation.getId())) {
+                    roster.getNations().remove(nation);
+                } else if (mapChanged || roster.getNationState(nation) == null) {
+                    roster.setNationState(nation, entry.getValue());
+                }
+            } else if (mapChanged) {
+                NationState state = useStartingRoster && nation.isSelectable()
+                    ? (mapSetup.europeanStarts.contains(nation.getId()) ? NationState.AVAILABLE : NationState.NOT_AVAILABLE)
+                    : entry.getValue();
+                // A host can change maps in a network lobby with occupied seats.
+                if (serverGame.getPlayerByNation(nation) != null) state = NationState.NOT_AVAILABLE;
+                roster.setNationState(nation, state);
+            }
+        }
+        rosterMap = file;
+        rosterImportsSettlements = importSettlements;
+        return true;
+    }
+
     /**
      * Starts a new server, with a new game.
      *
@@ -326,6 +385,12 @@ public final class FreeColServer {
         this.serverGame = new ServerGame(specification, random);
         this.inGameController.setRandom(this.random);
         this.mapGenerator = new SimpleMapGenerator(this.random);
+        try {
+            updateMapNationOptions(this.serverGame.getMapGeneratorOptions());
+        } catch (IOException | XMLStreamException | IllegalArgumentException e) {
+            shutdown();
+            throw new IOException(e.getMessage(), e);
+        }
     }
 
     /**
@@ -724,6 +789,62 @@ public final class FreeColServer {
     }
         
     /**
+     * Transfer the existing local human connection and return the target's filtered view.
+     * This is a debug possession change, not a turn transition: no production, movement
+     * refresh, monarch action or AI work is run.
+     */
+    public synchronized Game debugPossessPlayer(String previousId, String nextId) {
+        ServerGame game = getGame();
+        ServerPlayer previous = game.getFreeColGameObject(previousId, ServerPlayer.class);
+        ServerPlayer next = game.getFreeColGameObject(nextId, ServerPlayer.class);
+        if (!getSinglePlayer() || getServerState() != ServerState.IN_GAME
+            || previous == null || next == null || previous == next
+            || !(net.sf.freecol.common.debug.FreeColDebugger.isInDebugMode(
+                    net.sf.freecol.common.debug.FreeColDebugger.DebugMode.MENUS)
+                || Player.areSiblingStates(previous, next))
+            || game.getCurrentPlayer() != previous || previous.isAI()
+            || !previous.isConnected() || !next.isAI()
+            || next.isDead() || !next.isEuropean() || next.isREF()) {
+            throw new IllegalStateException("Invalid local debug player handover");
+        }
+        // Build an independent, player-filtered client model before changing anything.
+        // Never attach the authoritative ServerGame directly to the GUI.
+        final Game view;
+        try (FreeColXMLReader xr = new FreeColXMLReader(
+                new java.io.StringReader(game.serialize(next)))) {
+            xr.nextTag();
+            view = new Game(null, xr);
+        } catch (XMLStreamException ex) {
+            throw new IllegalStateException("Could not prepare debug player view", ex);
+        }
+        Connection human = previous.getConnection();
+        Connection ai = next.getConnection();
+        if (ai != null) {
+            getServer().removeConnection(ai);
+            ai.close();
+        }
+        previous.setConnection(null);
+        next.setConnection(human);
+        human.setWriteScope(FreeColXMLWriter.WriteScope.toClient(next));
+        next.setAI(false);
+        previous.setAI(true);
+        addAIConnection(previous);
+        getAIMain().findNewObjects(true);
+        // The fresh view already contains both flags; broadcasting partial updates
+        // here would race its installation on the same live client connection.
+        // Do not broadcast SetCurrentPlayer: its AI/client handlers run turn-start work.
+        // The local client updates its matching filtered snapshot after this returns.
+        game.setCurrentPlayer(next);
+        Player selected = view.getFreeColGameObject(nextId, Player.class);
+        selected.setAI(false);
+        view.getFreeColGameObject(previousId, Player.class).setAI(true);
+        view.setCurrentPlayer(selected);
+        logger.info("Debug possession: " + previousId + " -> " + nextId
+            + ", turn=" + game.getTurn().getNumber() + " (no turn processing)");
+        return view;
+    }
+
+    /**
      * Wait until the game has been created.
      *
      * 2017: This should not be needed, but just occasionally the
@@ -821,11 +942,9 @@ public final class FreeColServer {
     public void saveMapEditorGame(File file, BufferedImage image) 
         throws IOException {
         this.setAIMain(null);
-        // Mask out spec while saving map.
-        Specification spec = getSpecification();
-        getGame().setSpecification(null);
+        // The writer omits the rules, while player identities and map metadata
+        // can still look them up throughout serialization.
         saveGame(file, MAP_EDITOR_NAME, null, null, image);
-        getGame().setSpecification(spec);
     }
 
     /**
@@ -842,6 +961,12 @@ public final class FreeColServer {
         saveGame(file, null, options, active, null);
     }
 
+    /** Save for an explicitly selected political actor, including duplicate user names. */
+    public void saveGame(File file, OptionGroup options, Unit active, String ownerId)
+        throws IOException {
+        saveGame(file, null, options, active, null, ownerId);
+    }
+
     /**
      * Saves a game.
      *
@@ -855,6 +980,25 @@ public final class FreeColServer {
      */
     private void saveGame(File file, String owner, OptionGroup options,
                           Unit active, BufferedImage image) throws IOException {
+        saveGame(file, owner, options, active, image, null);
+    }
+
+    private void saveGame(File file, String owner, OptionGroup options,
+                          Unit active, BufferedImage image, String ownerId) throws IOException {
+        // Resolve before opening/truncating the save. An invalid explicit state
+        // must never silently select another actor by its display name.
+        Player ownerState = null;
+        String ownerName = owner != null ? owner : FreeCol.getName();
+        if (ownerId != null) {
+            ownerState = serverGame.getPlayer(p -> ownerId.equals(p.getId()));
+            if (ownerState == null) throw new IOException("Unknown save owner: " + ownerId);
+            ownerName = ownerState.getName();
+        } else {
+            final String lookupName = ownerName;
+            List<Player> owners = serverGame.getPlayers(p -> !p.isAI()
+                && lookupName.equals(p.getName())).collect(java.util.stream.Collectors.toList());
+            ownerState = owners.size() == 1 ? owners.get(0) : serverGame.getPlayerByName(ownerName);
+        }
         // Try to GC now before launching into the save, as a failure
         // here can lead to a corrupt saved game file (BR#3146).
         // Alas, gc is only advisory, but it is all we have got.
@@ -888,6 +1032,7 @@ public final class FreeColServer {
                 // throws IOException                 
                 FreeColXMLWriter xw = new FreeColXMLWriter(fos,
                     FreeColXMLWriter.WriteScope.toSave(), false)) {
+                xw.setWriteSpecification(!MAP_EDITOR_NAME.equals(owner));
                 xw.writeStartDocument("UTF-8", "1.0");
 
                 xw.writeComment(FreeCol.getConfiguration().toString());
@@ -896,8 +1041,14 @@ public final class FreeColServer {
                 xw.writeStartElement(SAVED_GAME_TAG);
 
                 // Add the attributes:
-                xw.writeAttribute(OWNER_TAG,
-                                  (owner != null) ? owner : FreeCol.getName());
+                xw.writeAttribute(OWNER_TAG, ownerName);
+                if (MAP_EDITOR_NAME.equals(owner)) {
+                    xw.writeAttribute(FreeColSavegameFile.MAP_RULESET_TAG,
+                        this.serverGame.getSpecification().getId());
+                }
+                xw.writeAttribute(net.sf.freecol.common.io.ModManifest.ATTRIBUTE,
+                    java.util.Objects.toString(this.serverGame.getSpecification().getModManifest(), ""));
+                if (ownerState != null) xw.writeAttribute(OWNER_ID_TAG, ownerState.getId());
 
                 xw.writeAttribute(PUBLIC_SERVER_TAG, this.getPublicServer());
 
@@ -1012,6 +1163,11 @@ public final class FreeColServer {
                                       FreeColServer freeColServer)
         throws FreeColException, IOException, XMLStreamException {
         final int savegameVersion = fis.getSavegameVersion();
+        try {
+            fis.getRequiredMods();
+            if (specification != null) fis.requireActiveMods(specification);
+        }
+        catch (IllegalArgumentException ex) { throw new IOException(ex.getMessage(), ex); }
         logger.info("Found savegame version " + savegameVersion);
         if (savegameVersion < MINIMUM_SAVEGAME_VERSION) {
             throw new FreeColException("server.incompatibleVersions: "
@@ -1079,6 +1235,18 @@ public final class FreeColServer {
                 }
             }
 
+            // Native settlements of an older save or map: three sizes
+            // and their territory.
+            if (serverGame != null) {
+                net.sf.freecol.server.generator.NativeSettlementSizes.migrate(serverGame,
+                    new java.util.Random((serverGame.getUUID() == null) ? 0
+                        : serverGame.getUUID().hashCode()));
+                // Native settlements without a real name, from a
+                // server that lacked the names of a mod's nations.
+                serverGame.repairSettlementNames(new java.util.Random(
+                    (serverGame.getUUID() == null) ? 0
+                        : serverGame.getUUID().hashCode()));
+            }
             // @compat 0.11.6
             if (serverGame != null && active != null) {
                 serverGame.setInitialActiveUnitId(active);
@@ -1150,6 +1318,8 @@ public final class FreeColServer {
         }
         serverGame.setFreeColGameObjectListener(aiMain);
 
+        ensureEuropeanStates();
+
         serverGame.sortPlayers(Player.playerComparator);
 
         for (Player player : serverGame.getLivePlayerList()) {
@@ -1190,13 +1360,16 @@ public final class FreeColServer {
         // Fill in missing available players, and the unknown enemy
         final Predicate<Entry<Nation, NationState>> availablePred = e ->
             e.getValue() != NationState.NOT_AVAILABLE
-            && serverGame.getPlayerByNationId(e.getKey().getId()) == null;
+            && serverGame.getPlayersByNationId(e.getKey().getId()).isEmpty();
         List<ServerPlayer> toUpdate
             = transform(serverGame.getNationOptions().getNations().entrySet(),
                         availablePred, e -> makeAIPlayer(e.getKey()),
             Player.playerComparator);
         toUpdate.add((ServerPlayer)serverGame.getUnknownEnemy());
         serverGame.updatePlayers(toUpdate);
+
+        for (Player player : serverGame.getLiveEuropeanPlayerList())
+            ((ServerPlayer)player).initializeStartingGovernment();
 
         // Create the map.
         if (serverGame.getMap() == null) {
@@ -1221,6 +1394,8 @@ public final class FreeColServer {
                 }
             }
         }
+
+        ensureEuropeanStates();
 
         // Ensure that option groups can not be edited any more.
         spec.getMapGeneratorOptions().setEditable(false);
@@ -1254,7 +1429,17 @@ public final class FreeColServer {
      * @return The {@code Map} that was created.
      */
     public Map generateMap(boolean generateEuropeanPlayerUnits) {
-        ServerGame serverGame = getGame();
+        return generateMap(getGame(), generateEuropeanPlayerUnits);
+    }
+
+    /**
+     * Generate a map for a prepared game before making it the active game.
+     *
+     * @param serverGame The game to populate.
+     * @param generateEuropeanPlayerUnits Whether to generate European units.
+     * @return The new map.
+     */
+    public Map generateMap(ServerGame serverGame, boolean generateEuropeanPlayerUnits) {
         LogBuilder lb = new LogBuilder(256);
         File importFile = serverGame.getMapGeneratorOptions()
             .getFile(MapGeneratorOptions.IMPORT_FILE);
@@ -1264,8 +1449,10 @@ public final class FreeColServer {
                 importMap = FreeColServer.readMap(importFile,
                     serverGame.getSpecification());
             } catch (FreeColException|IOException|XMLStreamException ex) {
-                logger.log(Level.WARNING, "Failed to import map: "
-                    + importFile.getName(), ex);
+                throw new net.sf.freecol.common.FreeColUserMessageException(
+                    StringTemplate.template("mapGeneratorOptionsDialog.importFailed")
+                        .addName("%map%", importFile.getName())
+                        .addName("%reason%", ex.getMessage()), ex);
             }
         }
         Map ret = getMapGenerator().generateMap(serverGame, importMap, generateEuropeanPlayerUnits, lb);
@@ -1293,6 +1480,73 @@ public final class FreeColServer {
         // player type was unknown.
         getAIMain().setFreeColGameObject(aiPlayer.getId(), aiPlayer);
         return aiPlayer;
+    }
+
+    /** Establish permanent homelands and migrate legacy colony-owned reserves once. */
+    public void ensureEuropeanStates() {
+        final ServerGame game = getGame();
+        for (Player player : game.getLiveEuropeanPlayerList())
+            ((ServerPlayer)player).ensureWorldMarket(getServerRandom());
+        for (Player subject : new ArrayList<>(game.getLiveEuropeanPlayerList())) {
+            if (subject.isMetropole() || subject.isUnknownEnemy() || subject.isIndependentAtStart()) continue;
+            // An explicit sovereign always wins; the cultural homeland is
+            // only the default for states that have none yet.
+            Player mother = subject.getMotherCountry();
+            if (mother == null) {
+                Nation homeland = subject.getNation().getREFNation();
+                if (homeland == null) continue;
+                mother = makeAIPlayer(homeland);
+            }
+            if (mother.isMetropole()) {
+                boolean wasDead = mother.isDead();
+                mother.setDead(false);
+                if (wasDead) {
+                    mother.changeNationType(mother.getNationType());
+                    mother.reinitialiseMarket();
+                }
+                // Legacy saves may have completely withdrawn a defeated REF.
+                if (mother.getEurope() == null) mother.setEurope(new ServerEurope(game, mother));
+                if (wasDead || mother.getHighSeas() == null) mother.initializeHighSeas();
+            }
+            subject.setMotherCountry(mother);
+            Monarch monarch = subject.getMonarch();
+            Force legacy = monarch == null ? null : monarch.takeLegacyExpeditionaryForce();
+            if (!mother.hasMilitaryReserve()) {
+                // A rebel's old abstract list has already become actual units.
+                if (!subject.isColonial() || mother.getUnitCount() > 0) {
+                    mother.setMilitaryReserve(new Force(game.getSpecification()));
+                } else if (legacy != null) {
+                    mother.setMilitaryReserve(legacy);
+                } else {
+                    mother.getMilitaryReserve();
+                }
+            }
+            if (subject.isRebel() && mother.getUnitCount() > 0)
+                mother.setExpeditionMobilized(true);
+            if (!mother.hasContacted(subject)) Player.makeContact(mother, subject);
+            if (subject.isRebel()) {
+                mother.setStance(subject, Stance.WAR);
+                subject.setStance(mother, Stance.WAR);
+            }
+        }
+        List<Player> mothers = new ArrayList<>();
+        for (Player p : game.getLiveEuropeanPlayerList()) if (p.isMetropole()) mothers.add(p);
+        for (int i = 0; i < mothers.size(); i++) for (int j = i + 1; j < mothers.size(); j++) {
+            if (!mothers.get(i).hasContacted(mothers.get(j)))
+                Player.makeContact(mothers.get(i), mothers.get(j));
+        }
+        // Sister states are always allied (older games kept them merely
+        // at peace).
+        List<Player> europeans = game.getLiveEuropeanPlayerList();
+        for (int i = 0; i < europeans.size(); i++) for (int j = i + 1; j < europeans.size(); j++) {
+            Player a = europeans.get(i), b = europeans.get(j);
+            if (!Player.areSiblingStates(a, b)) continue;
+            if (!a.hasContacted(b)) Player.makeContact(a, b);
+            a.setStance(b, Stance.ALLIANCE);
+            b.setStance(a, Stance.ALLIANCE);
+            a.setTension(b, new Tension(0));
+            b.setTension(a, new Tension(0));
+        }
     }
 
     /**

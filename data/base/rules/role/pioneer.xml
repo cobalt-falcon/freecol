@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- One rules type per file; see data/base/how-to.md, "Rules folders". -->
+<roles>
+  <role id="model.role.pioneer"
+        expert-unit="model.unit.hardyPioneer" maximum-count="5">
+    <required-ability id="model.ability.canBeEquipped"
+                      value="true"/>
+    <required-ability id="model.ability.native"
+                      value="false"/>
+    <required-ability id="model.ability.refUnit"
+                      value="false"/>
+    <required-goods id="model.goods.tools"
+                    value="20"/>
+
+    <ability id="model.ability.disposeOnCombatLoss"
+             value="true"/>
+    <ability id="model.ability.improveTerrain"
+             value="true"/>
+  </role>
+</roles>

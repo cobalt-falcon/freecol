@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- One rules type per file; see data/base/how-to.md, "Rules folders". -->
+<tile-improvement-types>
+  <tile-improvement-type id="model.improvement.plow"
+                         add-work-turns="2" magnitude="1"
+                         required-role="model.role.pioneer"
+                         expended-amount="1"
+                         zIndex="120">
+    <scope method-name="isWater" method-value="false" />
+    <scope method-name="isForested" method-value="false" />
+    <scope type="model.tile.arctic" match-negated="true" />
+    <scope type="model.tile.hills" match-negated="true" />
+    <scope type="model.tile.mountains" match-negated="true" />
+    <modifier id="model.goods.grain" index="50"
+              type="additive" value="1"/>
+    <modifier id="model.goods.sugar" index="50"
+              type="additive" value="1"/>
+    <modifier id="model.goods.tobacco" index="50"
+              type="additive" value="1"/>
+    <modifier id="model.goods.cotton" index="50"
+              type="additive" value="1"/>
+  </tile-improvement-type>
+</tile-improvement-types>

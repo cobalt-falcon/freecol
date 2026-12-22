@@ -63,9 +63,12 @@ import javax.xml.stream.XMLStreamException;
 import net.sf.freecol.common.FreeColException;
 import net.sf.freecol.common.i18n.Messages;
 import net.sf.freecol.common.io.FreeColXMLReader;
+import net.sf.freecol.common.io.FreeColXMLWriter;
+import net.sf.freecol.common.model.AIProfile;
 import net.sf.freecol.common.model.Ability;
 import net.sf.freecol.common.model.AbstractUnit;
 import net.sf.freecol.common.model.Building;
+import net.sf.freecol.common.model.BuildingType;
 import net.sf.freecol.common.model.Colony;
 import net.sf.freecol.common.model.ColonyTradeItem;
 import net.sf.freecol.common.model.Constants.IndianDemandAction;
@@ -73,19 +76,26 @@ import net.sf.freecol.common.model.DiplomaticTrade;
 import net.sf.freecol.common.model.DiplomaticTrade.TradeContext;
 import net.sf.freecol.common.model.DiplomaticTrade.TradeStatus;
 import net.sf.freecol.common.model.Europe;
+import net.sf.freecol.common.model.Event;
 import net.sf.freecol.common.model.FoundingFather;
 import net.sf.freecol.common.model.Game;
 import net.sf.freecol.common.model.GoldTradeItem;
+import net.sf.freecol.common.model.GoodsTradeItem;
+import net.sf.freecol.common.model.InciteTradeItem;
 import net.sf.freecol.common.model.Goods;
+import net.sf.freecol.common.model.GoodsContainer;
 import net.sf.freecol.common.model.GoodsType;
 import net.sf.freecol.common.model.HistoryEvent;
+import net.sf.freecol.common.model.Limit;
 import net.sf.freecol.common.model.Location;
 import net.sf.freecol.common.model.Map;
+import net.sf.freecol.common.model.MapTradeItem;
 import net.sf.freecol.common.model.Market;
 import net.sf.freecol.common.model.Modifier;
 import net.sf.freecol.common.model.NationSummary;
 import net.sf.freecol.common.model.NativeTrade;
 import net.sf.freecol.common.model.NativeTrade.NativeTradeAction;
+import net.sf.freecol.common.model.NativeTradeItem;
 import net.sf.freecol.common.model.PathNode;
 import net.sf.freecol.common.model.Player;
 import net.sf.freecol.common.model.Player.PlayerType;
@@ -96,6 +106,7 @@ import net.sf.freecol.common.model.Stance;
 import net.sf.freecol.common.model.StanceTradeItem;
 import net.sf.freecol.common.model.Tension;
 import net.sf.freecol.common.model.Tile;
+import net.sf.freecol.common.model.TradeAgreementTradeItem;
 import net.sf.freecol.common.model.TradeItem;
 import net.sf.freecol.common.model.Turn;
 import net.sf.freecol.common.model.Unit;
@@ -108,15 +119,19 @@ import net.sf.freecol.common.util.CachingFunction;
 import net.sf.freecol.common.util.LogBuilder;
 import net.sf.freecol.common.util.RandomChoice;
 import net.sf.freecol.server.ai.military.MilitaryCoordinator;
+import net.sf.freecol.server.ai.military.NavalCoordinator;
 import net.sf.freecol.server.ai.mission.BuildColonyMission;
 import net.sf.freecol.server.ai.mission.CashInTreasureTrainMission;
 import net.sf.freecol.server.ai.mission.DefendSettlementMission;
 import net.sf.freecol.server.ai.mission.IdleAtSettlementMission;
+import net.sf.freecol.server.ai.mission.InvasionMission;
 import net.sf.freecol.server.ai.mission.Mission;
 import net.sf.freecol.server.ai.mission.MissionaryMission;
+import net.sf.freecol.server.ai.mission.NativeTradeMission;
 import net.sf.freecol.server.ai.mission.PioneeringMission;
 import net.sf.freecol.server.ai.mission.PrivateerMission;
 import net.sf.freecol.server.ai.mission.ScoutingMission;
+import net.sf.freecol.server.ai.mission.SmugglingMission;
 import net.sf.freecol.server.ai.mission.TransportMission;
 import net.sf.freecol.server.ai.mission.UnitSeekAndDestroyMission;
 import net.sf.freecol.server.ai.mission.UnitWanderHostileMission;
@@ -211,6 +226,69 @@ public class EuropeanAIPlayer extends MissionAIPlayer {
     /** The scouting role. */
     private static Role scoutRole = null;
 
+    /** Turns between two reviews of the normal strategy. */
+    private static final int STRATEGY_INTERVAL = 5;
+
+    /** A new economic strategy must be this much better than the old. */
+    private static final double STRATEGY_INERTIA = 1.15;
+
+    /** Extra weight for what the current strategy is about. */
+    private static final double STRATEGY_ACCENT = 1.15;
+
+    /** Below this ratio of strengths, an enemy is clearly stronger. */
+    private static final double WEAK_RATIO = 0.33;
+
+    /** Ratio of strengths that invites an offensive, if neutral. */
+    private static final double STRONG_RATIO = 0.6;
+
+    /** Share of the required rebel support that counts as nearly there. */
+    private static final double NEAR_INDEPENDENCE = 0.8;
+
+    /** Below this weight optional attacks on settlements are left alone. */
+    private static final double ATTACK_WEIGHT = 0.75;
+
+    /** How far from a colony a native settlement is worth a campaign. */
+    private static final int RAID_RANGE = 8;
+
+    /** How far from a colony a colony of a rival is worth a war. */
+    private static final int WAR_RANGE = 12;
+
+    /** The most warships to maintain. */
+    private static final int MAXIMUM_WARSHIPS = 8;
+
+    /** A ship with this much space is suitable to carry an army. */
+    private static final int TROOP_SHIP_SPACE = 4;
+
+    /** A founding father that brings more liberty weighs this much more. */
+    private static final double LIBERTY_FATHER = 2.0;
+
+    /** An expert is worth this many ordinary colonists at most. */
+    private static final int EXPERT_VALUE = 3;
+
+    /**
+     * After so many turns with more people on the docks than ships to
+     * fetch them, a player with a personality buys a ship, as everyone
+     * who waits costs immigration.
+     */
+    private static final int NO_ROOM_TURNS = 5;
+
+    /** Turns that people could not be brought over for lack of a ship. */
+    private int turnsWithoutRoom = 0;
+
+
+    /** Turns that a peace lasts before an aggressive player breaks it. */
+    private static final int TRUCE_TURNS = 20;
+
+    /** Turns before a war starts to weigh on a player. */
+    private static final int WAR_PATIENCE = 10;
+
+    /**
+     * The current strategic priority.  Null for players without a
+     * profile, and until the first turn of the AI.  Do not initialize
+     * here: it may have been read by the super constructor.
+     */
+    private AIStrategy strategy;
+
     // Caches/internals.  Do not serialize.
 
     /**
@@ -273,6 +351,9 @@ public class EuropeanAIPlayer extends MissionAIPlayer {
      */
     private int nScouts = 0;
 
+    /** Ships with cargo that are needed for the war: see {@link #callUp}. */
+    private final Set<Unit> calledUp = new HashSet<>();
+
     /** Count of the number of transports needing a naval unit. */
     private int nNavalCarrier = 0;
 
@@ -308,12 +389,15 @@ public class EuropeanAIPlayer extends MissionAIPlayer {
      *      preferred above defending its own colonies.
      */
     public boolean isAggressive() {
-        /*
-         * TODO: We need to decide where to put AI behavior parameters so that mod
-         *       authors can customize the AI feel. Perhaps just in the specification?
-         */
-        return getPlayer().getNation().getType().getId().equals("model.nationType.conquest")
-                || getPlayer().getNation().getType().getId().equals("model.nationType.immigration");
+        final AIProfile profile = getAIProfile();
+        if (profile != null) {
+            return strategy == AIStrategy.CONQUER
+                || (profile.getAggression() >= 4
+                    && strategy != AIStrategy.DEFEND
+                    && strategy != AIStrategy.INDEPENDENCE);
+        }
+        // AI behaviour lives in the nation type rules (ai-preference).
+        return getAIWeight("aggressive", 0.0) > 0.0;
     }
     
     /**
@@ -322,7 +406,711 @@ public class EuropeanAIPlayer extends MissionAIPlayer {
      * @return {@code true} if native settlements should be targeted by this player.
      */
     public boolean isLikesAttackingNatives() {
-        return getPlayer().getNation().getType().getId().equals("model.nationType.conquest");
+        final AIProfile profile = getAIProfile();
+        if (profile != null) {
+            return profile.getAggression() >= 4 && profile.getCooperation() <= 2;
+        }
+        return getAIWeight("attackNatives", 0.0) > 0.0;
+    }
+
+
+    // Personality and strategy
+
+    /**
+     * Get the personality of this player.
+     *
+     * @return The {@code AIProfile} of the nation, or null if it has none:
+     *     then the nation type determines the AI behaviour, as ever.
+     */
+    public AIProfile getAIProfile() {
+        final Player player = getPlayer();
+        return (player == null || player.getNation() == null) ? null
+            : player.getNation().getAIProfile();
+    }
+
+    /**
+     * Get the current strategic priority.
+     *
+     * @return The {@code AIStrategy}, or null if this player has no profile
+     *     or did not have a turn yet.
+     */
+    public AIStrategy getStrategy() {
+        return strategy;
+    }
+
+    /**
+     * {@inheritDoc}
+     *
+     * For a player with a profile, the personality and strategy set the
+     * weights, and the advantage of the nation type colours them: its
+     * weights multiply those of the personality.  The yes/no preferences
+     * come from the personality alone, and amounts from the nation type
+     * alone.
+     */
+    @Override
+    public double getAIWeight(String id, double otherwise) {
+        final AIProfile profile = getAIProfile();
+        if (profile == null) return super.getAIWeight(id, otherwise);
+        switch (id) {
+        case "acceptNativeDemands": case "acceptMercenaries":
+        case "aggressive": case "attackNatives":
+            return getPersonalWeight(id, otherwise);
+        case "stronghold": case "colonySize": case "garrison":
+        case "colonies":
+            // Not a factor but an amount, none by default.
+            return super.getAIWeight(id, otherwise);
+        default:
+            return getPersonalWeight(id, otherwise) * super.getAIWeight(id, 1.0);
+        }
+    }
+
+    /**
+     * The weight that the personality and strategy give.
+     *
+     * @param id The preference.
+     * @param otherwise The neutral value.
+     * @return The weight.
+     */
+    private double getPersonalWeight(String id, double otherwise) {
+        final AIProfile profile = getAIProfile();
+        switch (id) {
+        case "construct": case "build": case "teach":
+            return otherwise * accent(profile.getDevelopment(), AIStrategy.DEVELOP);
+        case "production": case "export": case "storage": case "transport":
+            return otherwise * accent(profile.getCommerce(), AIStrategy.TRADE);
+        case "repair":
+            return otherwise * AIProfile.getPreferenceMultiplier(profile.getNaval());
+        case "fortify":
+            return (strategy == null) ? otherwise : otherwise * strategy.getDefence();
+        case "military":
+            return otherwise * getArmyWeight();
+        case "liberty":
+            return (strategy == AIStrategy.INDEPENDENCE)
+                ? otherwise * STRATEGY_ACCENT : otherwise;
+        case "immigration":
+            return otherwise * accent(profile.getExpansion(), AIStrategy.EXPAND);
+        case "acceptNativeDemands":
+            return (profile.getCooperation() >= 4) ? 1.0 : 0.0;
+        case "acceptMercenaries":
+            return (profile.getAggression() >= 4) ? 1.0 : 0.0;
+        case "aggressive": case "attackNatives":
+            return super.getAIWeight(id, otherwise);
+        default:
+            return otherwise;
+        }
+    }
+
+    /**
+     * Weigh a preference, with some extra if it is the current strategy.
+     *
+     * @param preference The preference from the profile.
+     * @param related The {@code AIStrategy} that goes with it.
+     * @return The weight.
+     */
+    private double accent(int preference, AIStrategy related) {
+        return AIProfile.getPreferenceMultiplier(preference)
+            * ((strategy == related) ? STRATEGY_ACCENT : 1.0);
+    }
+
+    /**
+     * The weight of optional offensive activities.
+     *
+     * @return The weight, one if this player has no profile or strategy.
+     */
+    private double getOffensiveWeight() {
+        final AIProfile profile = getAIProfile();
+        return (profile == null || strategy == null) ? 1.0
+            : strategy.getOffence()
+                * AIProfile.getPreferenceMultiplier(profile.getAggression());
+    }
+
+    /**
+     * The weight of an army beyond the normal needs.  An unaggressive
+     * player still wants one to defend itself with.
+     *
+     * @return The weight, one if this player has no profile or strategy.
+     */
+    private double getArmyWeight() {
+        return (getAIProfile() == null || strategy == null) ? 1.0
+            : Math.max(getOffensiveWeight(), strategy.getDefence());
+    }
+
+    /**
+     * Should the army seek out enemy settlements?
+     *
+     * @return False if the player has other priorities.
+     */
+    public boolean isAttackingSettlements() {
+        return getOffensiveWeight() >= ATTACK_WEIGHT && !hasEnoughColonies();
+    }
+
+    /**
+     * Does the attack come before the garrisons of quiet colonies?
+     *
+     * @return True if the strategy is to conquer.
+     */
+    public boolean isOnCampaign() {
+        return strategy == AIStrategy.CONQUER;
+    }
+
+    /**
+     * Review the strategy: every few turns, or at once if a colony or
+     * the player is in danger or a war of conquest is over.
+     */
+    void updateStrategy() {
+        final AIProfile profile = getAIProfile();
+        if (profile == null) {
+            strategy = null;
+            return;
+        }
+        final String name = getPlayer().getNation().getSuffix();
+        final int turn = getGame().getTurn().getNumber();
+        if (strategy == null) logger.info("AI " + name + " profile: " + profile);
+
+        final StringBuilder reason = new StringBuilder();
+        final AIStrategy old = strategy;
+        if (old == null || turn % STRATEGY_INTERVAL == 0
+            || (old == AIStrategy.CONQUER && !getPlayer().isAtWar())) {
+            strategy = determineStrategy(reason);
+        } else if (old != AIStrategy.DEFEND
+            && isInDanger(getEuropeanEnemyRatios(), reason)) {
+            strategy = AIStrategy.DEFEND;
+        }
+        if (strategy != old) {
+            logger.info("AI " + name + ", turn " + turn + ": " + old + " -> "
+                + strategy + " (" + reason + ")");
+        }
+    }
+
+    /**
+     * Determine the strategic priority that suits the present situation.
+     * Needs an up to date list of badly defended colonies.
+     *
+     * @param reason Filled in with the reason of the choice.
+     * @return The {@code AIStrategy} to follow.
+     */
+    AIStrategy determineStrategy(StringBuilder reason) {
+        final Player player = getPlayer();
+        final AIProfile profile = getAIProfile();
+        final java.util.Map<Player, Double> enemies = getEuropeanEnemyRatios();
+
+        if (isInDanger(enemies, reason)) return AIStrategy.DEFEND;
+
+        final List<AIColony> colonies = getAIColonies();
+        if (player.canBuildColonies()
+            && !any(colonies, aic -> aic.getColony().isConnectedPort())) {
+            reason.append("no port yet");
+            return AIStrategy.EXPAND;
+        }
+
+        if (isIndependenceNear()) {
+            reason.append("rebel support");
+            return AIStrategy.INDEPENDENCE;
+        }
+
+        // Do not give up a campaign for a small setback.
+        final double enough = getConquestRatio()
+            * ((strategy == AIStrategy.CONQUER) ? 0.8 : 1.0);
+        // The strongholds of an outlaw nation are no prize to march for.
+        if (!hasEnoughColonies() && any(enemies.entrySet(), e -> e.getValue() >= enough
+                && (player.isAlwaysAtWar()
+                    || !Player.isStandingWar(player, e.getKey()))
+                && (hasReachableSettlement(e.getKey(), INFINITY)
+                    || canInvade(e.getKey())))) {
+            reason.append("favourable war");
+            return AIStrategy.CONQUER;
+        }
+        // The strength of the natives is unknown, so count on our army.
+        // See a campaign through once it has started.
+        if (isLikesAttackingNatives()
+            && (strategy == AIStrategy.CONQUER || hasFieldArmy())
+            && any(getGame().getLiveNativePlayerList(), p -> player.atWarWith(p)
+                && hasReachableSettlement(p, RAID_RANGE))) {
+            reason.append("native war");
+            return AIStrategy.CONQUER;
+        }
+
+        // Compare what there is to gain, each from 0.85 to 1.15.  A few
+        // colonies say little, so count one for and one against.
+        final int n = colonies.size();
+        final double room = Math.max(0, Math.min(6, 9 - n)) / 6.0;
+        final double building = (count(colonies, aic ->
+            aic.getColony().getCurrentlyBuilding() instanceof BuildingType)
+            + 1) / (n + 2.0);
+        final double exporting = (count(colonies, aic ->
+            !aic.getExportGoods().isEmpty()) + 1) / (n + 2.0);
+        double expand = AIProfile.getPreferenceMultiplier(profile.getExpansion())
+            * (0.85 + 0.3 * room);
+        double develop = AIProfile.getPreferenceMultiplier(profile.getDevelopment())
+            * (0.85 + 0.3 * building);
+        double trade = AIProfile.getPreferenceMultiplier(profile.getCommerce())
+            * (0.85 + 0.3 * exporting);
+        if (!player.canBuildColonies() || !hasSpareColonist()
+            || hasEnoughColonies()) expand *= 0.7;
+        if (!any(player.getUnits(), u -> u.isNaval() && u.canCarryGoods())) trade *= 0.7;
+        if (strategy == AIStrategy.EXPAND) expand *= STRATEGY_INERTIA;
+        if (strategy == AIStrategy.DEVELOP) develop *= STRATEGY_INERTIA;
+        if (strategy == AIStrategy.TRADE) trade *= STRATEGY_INERTIA;
+
+        if (expand >= develop && expand >= trade) {
+            reason.append("room to expand");
+            return AIStrategy.EXPAND;
+        } else if (develop >= trade) {
+            reason.append("colonies to develop");
+            return AIStrategy.DEVELOP;
+        }
+        reason.append("commercial preference");
+        return AIStrategy.TRADE;
+    }
+
+    /**
+     * Get our strength with respect to the European enemies in the New
+     * World.  The strength of the natives is not known, and a distant
+     * homeland only counts when it fights our rebellion.
+     *
+     * @return A map of enemy to strength ratio (see {@link #getStrengthRatio}).
+     */
+    private java.util.Map<Player, Double> getEuropeanEnemyRatios() {
+        final Player player = getPlayer();
+        final java.util.Map<Player, Double> ret = new HashMap<>();
+        int strength = -1;
+        for (Player p : getGame().getLiveEuropeanPlayerList(player)) {
+            if (!player.atWarWith(p) || (p.isMetropole()
+                    && !(player.isRebel() && p == player.getMotherCountry())))
+                continue;
+            final NationSummary ns = getNationSummary(p);
+            if (ns == null || ns.getMilitaryStrength() < 0) continue;
+            if (strength < 0) strength = player.calculateStrength(false);
+            ret.put(p, Player.strengthRatio(strength, ns.getMilitaryStrength()));
+        }
+        return ret;
+    }
+
+    /**
+     * Is a badly defended colony about to be attacked, or are we at war
+     * with a clearly stronger player?
+     *
+     * @param enemies The European enemies with our relative strength.
+     * @param reason Filled in with the reason if in danger.
+     * @return True if defence needs priority.
+     */
+    private boolean isInDanger(java.util.Map<Player, Double> enemies,
+                               StringBuilder reason) {
+        final Player player = getPlayer();
+        if (!player.hasSettlements()) return false;
+        // Braves near a colony are part of a campaign against the
+        // natives, and no reason to call back the army.
+        final boolean campaign = isOnCampaign();
+        for (AIColony aic : badlyDefended) {
+            final Colony colony = aic.getColony();
+            if (any(colony.getTile().getSurroundingTiles(1, 3), t ->
+                    player.canSee(t) && any(t.getUnits(), u ->
+                        u.isOffensiveUnit() && player.atWarWith(u.getOwner())
+                        && !(campaign && u.getOwner().isIndian())))) {
+                reason.append("threatened colony ").append(colony.getName());
+                return true;
+            }
+        }
+        // An outlaw always has stronger enemies, and lives with it.
+        if (any(enemies.entrySet(), e -> e.getValue() < WEAK_RATIO
+                && !Player.isStandingWar(player, e.getKey()))) {
+            reason.append("stronger enemy");
+            return true;
+        }
+        return false;
+    }
+
+    /**
+     * Is there a known settlement of another player that our army can
+     * reach over land from one of our colonies?
+     *
+     * @param other The other {@code Player}.
+     * @param range The most tiles from a colony.
+     * @return True if there is a target for our army.
+     */
+    private boolean hasReachableSettlement(Player other, int range) {
+        final Player player = getPlayer();
+        final List<Colony> ours = player.getColonyList();
+        return any(other.getSettlements(), s -> s.getTile().isExploredBy(player)
+            && any(ours, c -> c.getTile().getContiguity() == s.getTile().getContiguity()
+                && c.getTile().getDistanceTo(s.getTile()) <= range));
+    }
+
+    // War at sea
+
+    /**
+     * Get the other colonial players that we are at war with.
+     *
+     * @return A list of enemy {@code Player}s.
+     */
+    public List<Player> getColonialEnemies() {
+        final Player player = getPlayer();
+        return transform(getGame().getLiveEuropeanPlayerList(player), p ->
+            player.atWarWith(p) && !p.isMetropole() && !p.isREF());
+    }
+
+    /**
+     * Get our strength at sea with respect to another player.
+     *
+     * @param other The other {@code Player}.
+     * @return The strength ratio, one if the other has no warships.
+     */
+    public double getNavalRatio(Player other) {
+        final NationSummary ns = getNationSummary(other);
+        return (ns == null || ns.getNavalStrength() <= 0) ? 1.0
+            : Player.strengthRatio(getPlayer().calculateStrength(true),
+                                   ns.getNavalStrength());
+    }
+
+    /**
+     * How many privateers does this player want to send out?  It is
+     * the business of seafarers and merchants, and of the aggressive
+     * to a lesser extent.  The "piracy" weight multiplies it.
+     *
+     * @return The number, from none to three for an ordinary nation.
+     */
+    public int getWantedPrivateers() {
+        final AIProfile profile = getAIProfile();
+        return (profile == null) ? 0
+            : (int)Math.max(0, Math.round(getAIWeight("piracy", 1.0)
+                    * ((2 * profile.getNaval()
+                        + 2 * profile.getCommerce()
+                        + profile.getAggression()) / 5.0 - 2.4)));
+    }
+
+    /**
+     * How many privateers can our ports support?
+     *
+     * @param perPort The number for a port, before the "piracy" weight.
+     * @return The number, at most what is wanted.
+     */
+    public int getSupportedPrivateers(double perPort) {
+        return Math.min(getWantedPrivateers(),
+            (int)(getPlayer().getNumberOfPorts() * perPort
+                * getAIWeight("piracy", 1.0)));
+    }
+
+    /**
+     * Get the probability of winning that a captain wants before he
+     * attacks another ship.
+     *
+     * @return The probability: the more aggressive, the smaller.
+     */
+    public double getBattleOdds() {
+        final AIProfile profile = getAIProfile();
+        return (profile == null) ? 0.5
+            : 0.55 - 0.05 * (profile.getAggression() - AIProfile.NEUTRAL);
+    }
+
+    /** The odds that a pirate wants against an armed ship without loot. */
+    private static final double PIRATE_ODDS = 0.65;
+
+    /**
+     * Get the probability of winning that a captain wants before he
+     * attacks a particular ship.  Pirates are after cargo, and leave
+     * warships alone unless they are easy prey.
+     *
+     * @param enemy The {@code Unit} to attack.
+     * @return The probability.
+     */
+    public double getBattleOdds(Unit enemy) {
+        return (isPirate() && enemy.isOffensiveUnit()
+            && enemy.getVisibleGoodsCount() + enemy.getUnitCount() <= 0)
+            ? Math.max(getBattleOdds(), PIRATE_ODDS) : getBattleOdds();
+    }
+
+    /**
+     * Get the known coastal colonies of another player that are out of
+     * reach for our army, unless a ship takes it there.
+     *
+     * @param other The other {@code Player}.
+     * @return A list of {@code Colony}s.
+     */
+    public List<Colony> getInvasionTargets(Player other) {
+        final Player player = getPlayer();
+        final List<Colony> ours = player.getColonyList();
+        return transform(other.getConnectedPortList(), c ->
+            c.getTile().isExploredBy(player)
+                && !any(ours, o -> o.getTile().getContiguity()
+                        == c.getTile().getContiguity()
+                    && o.getTile().getDistanceTo(c.getTile()) <= WAR_RANGE));
+    }
+
+    /**
+     * Can we take the war to the shores of another player?  Takes a
+     * ship, more troops than the colonies need, and some ambition.
+     *
+     * @param other The other {@code Player}.
+     * @return True if a landing is possible.
+     */
+    private boolean canInvade(Player other) {
+        final Player player = getPlayer();
+        return getAIProfile().getAggression() >= AIProfile.NEUTRAL
+            && player.getNumberOfPorts() > 0
+            && any(player.getUnits(), u -> u.isNaval() && u.canCarryUnits())
+            && count(player.getUnits(), u -> !u.isNaval() && u.isOffensiveUnit())
+                >= player.getSettlementCount() + InvasionMission.MINIMUM_FORCE
+            && !getInvasionTargets(other).isEmpty();
+    }
+
+    /**
+     * Free a ship with cargo for the war: it delivers what is aboard,
+     * and then takes nothing new.
+     *
+     * @param aiUnit The {@code AIUnit} that is needed.
+     */
+    public void callUp(AIUnit aiUnit) {
+        calledUp.add(aiUnit.getUnit());
+        final TransportMission tm = aiUnit.getMission(TransportMission.class);
+        if (tm != null) tm.dropCollections();
+    }
+
+    /**
+     * Is a ship needed for the war?
+     *
+     * @param unit The {@code Unit} to check.
+     * @return True if it should not take new cargo.
+     */
+    public boolean isCalledUp(Unit unit) {
+        return calledUp.contains(unit);
+    }
+
+    /**
+     * Is there a field army that can take a settlement?
+     *
+     * @return True if there is artillery and an escort in the New World.
+     */
+    private boolean hasFieldArmy() {
+        final Player player = getPlayer();
+        return any(player.getUnits(), u -> u.hasTile() && u.hasAbility(Ability.BOMBARD))
+            && count(player.getUnits(), u -> u.hasTile() && u.isMounted()
+                && u.isArmed()) >= 2;
+    }
+
+    /**
+     * Does this player take the land of a native nation by force?  Takes
+     * more than an aggressive character: an army, a target nearby, and
+     * no other war or danger to deal with.
+     *
+     * @param other The other {@code Player}.
+     * @return True if it is time for a campaign.
+     */
+    private boolean isReadyToRaid(Player other) {
+        final Player player = getPlayer();
+        final Stance stance = player.getStance(other);
+        return getAIProfile() != null && other.isIndian()
+            && (stance == Stance.PEACE || stance == Stance.CEASE_FIRE)
+            && getGame().getTurn().getNumber() % STRATEGY_INTERVAL == 0
+            && strategy != AIStrategy.DEFEND && strategy != AIStrategy.INDEPENDENCE
+            && isLikesAttackingNatives()
+            && !any(getGame().getLivePlayers(player), p -> player.atWarWith(p)
+                && !Player.isStandingWar(player, p))
+            && hasFieldArmy() && hasReachableSettlement(other, RAID_RANGE);
+    }
+
+    /**
+     * Get the ratio of strengths that invites this player to conquer.
+     *
+     * @return The ratio: the more aggressive, the smaller the advantage
+     *     has to be.
+     */
+    private double getConquestRatio() {
+        return STRONG_RATIO - 0.05
+            * (getAIProfile().getAggression() - AIProfile.NEUTRAL);
+    }
+
+    /**
+     * Does this player start wars of conquest with other colonies?
+     *
+     * @return True if its character and position allow it.
+     */
+    private boolean isWarlike() {
+        final AIProfile profile = getAIProfile();
+        return profile != null && profile.getAggression() >= 4
+            && profile.getCooperation() <= 3 && !getPlayer().isRebel();
+    }
+
+    /**
+     * Is there something to conquer from another colonial player?
+     *
+     * @param other The other {@code Player}.
+     * @return True if it has a colony nearby, and is no ally.
+     */
+    private boolean isRival(Player other) {
+        final Stance stance = getPlayer().getStance(other);
+        return !other.isMetropole() && !other.isREF()
+            && stance != Stance.ALLIANCE && stance != Stance.UNCONTACTED
+            && Player.boundStance(getPlayer(), other) == null
+            && hasReachableSettlement(other, WAR_RANGE);
+    }
+
+    /**
+     * Does this player want its whole army?  In war and danger, but a
+     * warlike player also prepares for the war with a rival.
+     *
+     * @return True if it does.
+     */
+    private boolean isArming() {
+        return strategy.isMilitary()
+            || (isWarlike() && (any(getGame()
+                        .getLiveEuropeanPlayerList(getPlayer()), this::isRival)
+                    || any(getColonialEnemies(), p ->
+                        (getPlayer().isAlwaysAtWar()
+                            || !Player.isStandingWar(getPlayer(), p))
+                        && !getInvasionTargets(p).isEmpty())));
+    }
+
+    /**
+     * Choose a European rival to start a war of conquest with.  Takes
+     * more than an aggressive character: an army, a colony nearby, the
+     * advantage of strength, and no other war or danger to deal with.
+     * Allies are safe, and so is a rival we made peace with recently.
+     *
+     * @return The weakest suitable {@code Player}, or null if none.
+     */
+    private Player findRival() {
+        final Player player = getPlayer();
+        if (getGame().getTurn().getNumber() % STRATEGY_INTERVAL != 0
+            || strategy == null || strategy.isMilitary()
+            || !isWarlike() || !hasFieldArmy()) return null;
+        final List<Player> rivals = transform(getGame()
+            .getLiveEuropeanPlayerList(player), this::isRival);
+        if (any(rivals, p -> player.atWarWith(p))) return null;
+
+        final int strength = player.calculateStrength(false);
+        Player best = null;
+        double bestRatio = getConquestRatio();
+        for (Player p : rivals) {
+            if (turnsSince(p, HistoryEvent.HistoryEventType.MAKE_PEACE)
+                < TRUCE_TURNS) continue;
+            final NationSummary ns = getNationSummary(p);
+            if (ns == null || ns.getMilitaryStrength() < 0) continue;
+            final double ratio = Player.strengthRatio(strength, ns.getMilitaryStrength());
+            if (ratio >= bestRatio) {
+                best = p;
+                bestRatio = ratio;
+            }
+        }
+        return best;
+    }
+
+    /**
+     * How long ago did something last happen between us and another player?
+     *
+     * @param other The other {@code Player}.
+     * @param type The type of event.
+     * @return The number of turns, or a very large number if never.
+     */
+    private int turnsSince(Player other, HistoryEvent.HistoryEventType type) {
+        int last = -1;
+        for (HistoryEvent h : getPlayer().getHistory()) {
+            if (h.getEventType() == type && other.getId().equals(h.getPlayerId())) {
+                last = Math.max(last, h.getTurn().getNumber());
+            }
+        }
+        return (last < 0) ? INFINITY : getGame().getTurn().getNumber() - last;
+    }
+
+    /**
+     * Is there a war with another colonial player to end by a treaty?
+     *
+     * @param other The other {@code Player}.
+     * @return True if we are at war, or have a cease-fire.
+     */
+    private boolean canMakePeace(Player other) {
+        final Stance stance = getPlayer().getStance(other);
+        return getAIProfile() != null && other.isEuropean()
+            && !other.isMetropole() && !other.isREF()
+            && (stance == Stance.WAR || stance == Stance.CEASE_FIRE)
+            && Player.boundStance(getPlayer(), other) == null;
+    }
+
+    /**
+     * What is the end of a war worth to this player?  Depends on who is
+     * winning, whether there is something to win, how long it takes, the
+     * other enemies, and the character.
+     *
+     * @param other The enemy {@code Player}.
+     * @return The value in gold, negative if we would rather fight on.
+     */
+    int evaluatePeace(Player other) {
+        final Player player = getPlayer();
+        final AIProfile profile = getAIProfile();
+        final NationSummary ns = getNationSummary(other);
+        final double ratio = (ns == null || ns.getMilitaryStrength() < 0) ? 0.5
+            : Player.strengthRatio(player.calculateStrength(false),
+                                   ns.getMilitaryStrength());
+        final int turns = turnsSince(other, HistoryEvent.HistoryEventType.DECLARE_WAR)
+            - WAR_PATIENCE;
+
+        int value = (int)Math.round(2000 * (0.5 - ratio));
+        value += 100 * (profile.getCooperation() - profile.getAggression());
+        value += (turns < 0) ? 50 * turns : 20 * Math.min(turns, 30);
+        value += 200 * count(getGame().getLiveEuropeanPlayerList(player),
+            p -> p != other && !p.isMetropole() && player.atWarWith(p)
+                && !Player.isStandingWar(player, p));
+        if (!hasReachableSettlement(other, WAR_RANGE) && !canInvade(other)) {
+            value += 300; // Nothing to win
+        } else if (strategy == AIStrategy.CONQUER
+            && ratio >= getConquestRatio()) {
+            value -= 400; // Finish the job
+        }
+        if (strategy == AIStrategy.INDEPENDENCE) value += 300;
+        return value;
+    }
+
+    /**
+     * Demand gold for the peace that another player asks for.
+     *
+     * @param agreement The {@code DiplomaticTrade} to add the demand to.
+     * @param other The other {@code Player}.
+     * @param price The gold to demand, on top of what is offered.
+     * @return True if the agreement is now acceptable to us.
+     */
+    private boolean demandTribute(DiplomaticTrade agreement, Player other,
+                                  int price) {
+        for (TradeItem item : agreement.getItems()) {
+            if (!(item instanceof GoldTradeItem)) continue;
+            if (item.getSource() != other) return false;
+            price += item.getGold();
+        }
+        if (!other.checkGold(price)) return false;
+        agreement.add(new GoldTradeItem(getGame(), other, getPlayer(), price));
+        return true;
+    }
+
+    /**
+     * Are the conditions for independence met, or lacking only a little
+     * rebel support?  A few settlers can be full of it, so there have to
+     * be some real colonies as well.
+     *
+     * @return True if independence is near.
+     */
+    private boolean isIndependenceNear() {
+        final Player player = getPlayer();
+        if (!player.isColonial() || count(player.getColonies(),
+                c -> c.getUnitCount() >= 3) < 3) return false;
+        final Event event = getSpecification().getEvent("model.event.declareIndependence");
+        if (event == null) return false;
+        for (Limit limit : event.getLimitValues()) {
+            if (limit.evaluate(player)) continue;
+            final Integer needed = limit.getRightHandSide().getValue(getGame());
+            if (!"model.limit.independence.rebels".equals(limit.getId())
+                || needed == null
+                || player.getSoL() < NEAR_INDEPENDENCE * needed) return false;
+        }
+        return true;
+    }
+
+    /**
+     * Is there a colonist without work in a colony, to found a new one?
+     *
+     * @return True if a colonist is available.
+     */
+    private boolean hasSpareColonist() {
+        return any(getPlayer().getUnits(), u -> u.isColonist() && !u.isArmed()
+            && u.getType().canBuildColony()
+            && !(u.getLocation() instanceof net.sf.freecol.common.model.WorkLocation));
     }
 
     /**
@@ -596,30 +1384,43 @@ public class EuropeanAIPlayer extends MissionAIPlayer {
                                                      e -> first(e.getValue()),
                                                      Collectors.toSet()),
                 ValuedAIObject.ascendingValueComparator);
-            int cost = (bestWish != null)
-                ? europe.getUnitPrice(bestWish.getUnitType())
-                : (player.getImmigration() < player.getImmigrationRequired() / 2)
-                ? player.getEuropeanRecruitPrice()
-                : INFINITY;
-            if (cost != INFINITY) {
-                cheatGold(cost, lb);
+            // Rather a few ordinary colonists than one expensive expert.
+            if (bestWish != null && isTooExpensive(bestWish.getUnitType())) {
+                int budget = europe.getUnitPrice(bestWish.getUnitType());
                 AIUnit aiu;
-                if (bestWish == null) {
-                    if ((aiu = recruitAIUnitInEurope(-1)) != null) {
-                        // let giveNormalMissions look after the mission
-                        lb.add(" to recruit ", aiu.getUnit(), ", ");
-                    }
-                } else {
-                    if ((aiu = trainAIUnitInEurope(bestWish.getUnitType())) != null) {
-                        Mission m = getWishRealizationMission(aiu, bestWish);
-                        if (m != null) {
-                            lb.add(" to train for ", m, ", ");
-                        } else {
-                            lb.add(" to train ", aiu.getUnit(), ", ");
+                for (int price; (price = player.getEuropeanRecruitPrice())
+                         <= budget; budget -= price) {
+                    cheatGold(price, lb);
+                    if ((aiu = recruitAIUnitInEurope(-1)) == null) break;
+                    lb.add(" to recruit ", aiu.getUnit(), ", ");
+                    player.logCheat("Make " + aiu.getUnit());
+                }
+            } else {
+                int cost = (bestWish != null)
+                    ? europe.getUnitPrice(bestWish.getUnitType())
+                    : (player.getImmigration() < player.getImmigrationRequired() / 2)
+                    ? player.getEuropeanRecruitPrice()
+                    : INFINITY;
+                if (cost != INFINITY) {
+                    cheatGold(cost, lb);
+                    AIUnit aiu;
+                    if (bestWish == null) {
+                        if ((aiu = recruitAIUnitInEurope(-1)) != null) {
+                            // let giveNormalMissions look after the mission
+                            lb.add(" to recruit ", aiu.getUnit(), ", ");
+                        }
+                    } else {
+                        if ((aiu = trainAIUnitInEurope(bestWish.getUnitType())) != null) {
+                            Mission m = getWishRealizationMission(aiu, bestWish);
+                            if (m != null) {
+                                lb.add(" to train for ", m, ", ");
+                            } else {
+                                lb.add(" to train ", aiu.getUnit(), ", ");
+                            }
                         }
                     }
+                    if (aiu != null) player.logCheat("Make " + aiu.getUnit());
                 }
-                if (aiu != null) player.logCheat("Make " + aiu.getUnit());
             }
         }
 
@@ -1015,11 +1816,14 @@ public class EuropeanAIPlayer extends MissionAIPlayer {
      * @param t The {@code TransportableAIObject} to check.
      * @return True if all is well.
      */
-    private boolean checkTransport(TransportableAIObject t) {
+    boolean checkTransport(TransportableAIObject t) {
         AIUnit aiCarrier = t.getTransport();
         if (aiCarrier == null) return false;
         TransportMission tm = aiCarrier.getMission(TransportMission.class);
         if (tm != null && tm.isTransporting(t)) return true;
+        // The troops of a landing stay aboard until the ship is there.
+        if (t.getLocation() == aiCarrier.getUnit()
+            && NavalCoordinator.isInvading(aiCarrier)) return true;
         t.changeTransport(null);
         return false;
     }
@@ -1070,7 +1874,7 @@ public class EuropeanAIPlayer extends MissionAIPlayer {
             if (u.isCarrier()) {
                 if (u.isNaval()) {
                     nNavalCarrier--;
-                } else {
+                } else if (!aiu.hasMission(NativeTradeMission.class)) {
                     changeNeedWagon(u.getTile(), -1);
                 }
             } else {
@@ -1434,11 +2238,11 @@ public class EuropeanAIPlayer extends MissionAIPlayer {
      *
      * @return The desired number of colony builders for this player.
      */
-    private int buildersNeeded() {
+    int buildersNeeded() {
         Player player = getPlayer();
         if (!player.canBuildColonies()) return 0;
 
-        int nColonies = 0, nPorts = 0, nColonySize1 = 0;
+        int nColonies = 0, nPorts = 0, nColonySize1 = 0, nOpen = 0;
         for (Settlement settlement : player.getSettlementList()) {
             nColonies++;
             if (settlement.isConnectedPort()) nPorts++;
@@ -1446,10 +2250,16 @@ public class EuropeanAIPlayer extends MissionAIPlayer {
             if (colonySize == 1) {
                 nColonySize1++;
             }
+            if (colonySize < STRONGHOLD_SIZE) nOpen++;
         }
         
         if (nPorts == 0) {
             return 2;
+        }
+        if (hasEnoughColonies()) return 0;
+        // A stronghold has walls, and those take some people.
+        if (nOpen > 1 && getAIWeight("stronghold", 0.0) > 0.0) {
+            return 0;
         }
         if (nPorts == 1) {
             return 1;
@@ -1457,8 +2267,22 @@ public class EuropeanAIPlayer extends MissionAIPlayer {
         if (nColonies < 3) {
             return 1;
         }
-        if (nColonySize1 < 2) {
-            return 1;
+        // Expansionists go on with more tiny colonies than others, and
+        // may send a second party if there are people for it.
+        final AIProfile profile = getAIProfile();
+        int tiny = 2;
+        boolean more = false;
+        if (profile != null) {
+            tiny += Integer.signum(profile.getExpansion() - AIProfile.NEUTRAL);
+            if (strategy == AIStrategy.EXPAND) tiny++;
+            if (strategy == AIStrategy.DEVELOP) tiny--;
+            tiny = (int)Math.round(tiny * getAIWeight("expansion", 1.0));
+            more = strategy == AIStrategy.EXPAND
+                && profile.getExpansion() > AIProfile.NEUTRAL
+                && hasSpareColonist();
+        }
+        if (nColonySize1 < Math.max(1, tiny)) {
+            return (more) ? 2 : 1;
         }
         
         return 0;
@@ -1503,6 +2327,55 @@ public class EuropeanAIPlayer extends MissionAIPlayer {
      * @param unitType The {@code UnitType} to train.
      * @return the new AIUnit created by this action. May be null.
      */
+    /**
+     * Room on the ships in Europe or on their way there, less the units
+     * already waiting on the docks.
+     *
+     * @return The room left, negative if too many are waiting.
+     */
+    private int getRoomInEurope() {
+        final Player player = getPlayer();
+        final Europe europe = player.getEurope();
+        if (europe == null) return 0;
+        // Idle ships fetch whoever is waiting.
+        final int room = player.getUnits()
+            .filter(u -> u.isNaval() && u.canCarryUnits() && !u.isDamaged()
+                && (u.isInEurope() || u.getDestination() instanceof Europe
+                    || isIdleCarrier(u)))
+            .mapToInt(u -> u.getCargoCapacity() - u.getUnitSpaceTaken()).sum();
+        return room - count(europe.getUnits(), u -> !u.isNaval());
+    }
+
+    /**
+     * Is an expert worth more than a few ordinary colonists, to a
+     * player with a personality?  Not one that makes liberty.
+     *
+     * @param type The {@code UnitType} to consider.
+     * @return True if recruiting is better than training this type.
+     */
+    private boolean isTooExpensive(UnitType type) {
+        final Europe europe = getPlayer().getEurope();
+        final GoodsType makes = type.getExpertProduction();
+        // Liberty lets colonies grow, so its experts are worth the price.
+        return getAIProfile() != null && europe != null && type.getSkill() > 0
+            && (makes == null || !makes.isLibertyType())
+            && europe.getUnitPrice(type) > EXPERT_VALUE
+                * europe.getCurrentRecruitPrice();
+    }
+
+    /**
+     * Is a ship free to sail anywhere: no cargo, and nothing to carry?
+     *
+     * @param ship The ship {@code Unit}.
+     * @return True if it is idle.
+     */
+    private boolean isIdleCarrier(Unit ship) {
+        final AIUnit aiu = getAIUnit(ship);
+        return aiu != null && !ship.hasCargo() && !isCalledUp(ship)
+            && aiu.getMission() instanceof TransportMission
+            && ((TransportMission)aiu.getMission()).isEmpty();
+    }
+
     private AIUnit trainAIUnitInEurope(UnitType unitType) {
         if (unitType == null) {
             throw new RuntimeException("Invalid UnitType: " + this);
@@ -1550,6 +2423,11 @@ public class EuropeanAIPlayer extends MissionAIPlayer {
                 if (newStance == Stance.WAR && peaceHolds(p)) {
                     ; // Peace treaty holds for now
                 } else {
+                    if (newStance == Stance.WAR && p.isEuropean()) {
+                        logger.info("AI " + player.getNation().getSuffix()
+                            + ", turn " + getGame().getTurn().getNumber()
+                            + ": wants war with " + p.getNation().getSuffix());
+                    }
                     getAIMain().getFreeColServer().getInGameController()
                         .changeStance(player, newStance, p, true);
                     lb.add(" ", p.getDebugName(), "->", newStance, ", ");
@@ -1655,6 +2533,361 @@ public class EuropeanAIPlayer extends MissionAIPlayer {
     }
 
     /**
+     * Does this player want an alliance for its own sake?  The
+     * cooperative look for one or two friends among their neighbours,
+     * but not with one that has attacked them.
+     *
+     * @param other The other {@code Player}.
+     * @return True if it would make a friend.
+     */
+    private boolean seeksFriend(Player other) {
+        final AIProfile profile = getAIProfile();
+        final Player player = getPlayer();
+        return profile != null
+            && count(getGame().getLiveEuropeanPlayerList(player), p ->
+                player.getStance(p) == Stance.ALLIANCE
+                    && Player.boundStance(player, p) == null)
+                < profile.getCooperation() - AIProfile.NEUTRAL
+            && turnsSince(other, HistoryEvent.HistoryEventType.DECLARE_WAR)
+                >= TRUCE_TURNS;
+    }
+
+    /**
+     * Weigh an alliance with another player.  Never with a player that
+     * once broke an alliance with us, nor with one we are not on good
+     * terms with; gladly with a friend that fights the same enemy.
+     *
+     * @param other The other {@code Player}.
+     * @param score The score of the alliance by strength alone.
+     * @return The score of the alliance.
+     */
+    private int evaluateAlliance(Player other, int score) {
+        final Player player = getPlayer();
+        if (player.hasBeenBetrayedBy(other)) return TradeItem.INVALID_TRADE_ITEM;
+        final Tension.Level level = player.getTension(other).getLevel();
+        if (level.compareTo(Tension.Level.CONTENT) > 0
+            || (isWarlike() && isRival(other))) {
+            return TradeItem.INVALID_TRADE_ITEM;
+        }
+        if (seeksFriend(other)) return Math.max(score, ALLIANCE_VALUE);
+        if (player.getCommonEnemy(other) != null) {
+            return (score == TradeItem.INVALID_TRADE_ITEM) ? ALLIANCE_VALUE
+                : Math.max(score, ALLIANCE_VALUE);
+        }
+        return score;
+    }
+
+    /**
+     * Let the cooperation of this player weigh in on peaceful relations
+     * with another.  Never makes the unacceptable acceptable.
+     *
+     * @param item The {@code TradeItem} that sets a stance.
+     * @param score The score of the item by strength alone.
+     * @return The score of the item.
+     */
+    private int weighPeace(TradeItem item, int score) {
+        final AIProfile profile = getAIProfile();
+        return (profile == null || score == TradeItem.INVALID_TRADE_ITEM
+            || item.getStance() == Stance.WAR) ? score
+            : score + COOPERATION_VALUE
+                * (profile.getCooperation() - AIProfile.NEUTRAL);
+    }
+
+    /** Value of peaceful relations per step of cooperation. */
+    private static final int COOPERATION_VALUE = 25;
+
+    /** Value of an alliance with a friend that shares an enemy. */
+    private static final int ALLIANCE_VALUE = 200;
+
+    /** Turns between diplomatic proposals to the same player. */
+    private static final int PROPOSAL_INTERVAL = 10;
+
+    /** Turn of the last diplomatic proposal to each player. */
+    private final java.util.Map<Player, Integer> lastProposal = new HashMap<>();
+
+    /** Turns between offers to exchange maps with the same player. */
+    private static final int MAP_EXCHANGE_INTERVAL = 30;
+
+    /** Turn of the last visit of a smuggler to a colony. */
+    private final java.util.Map<Colony, Integer> lastVisit = new HashMap<>();
+
+    /**
+     * How long ago did one of our smugglers visit a colony?
+     *
+     * @param colony The {@code Colony} of another player.
+     * @return The number of turns, or a very large number if never.
+     */
+    public int getTurnsSinceVisit(Colony colony) {
+        final Integer turn = lastVisit.get(colony);
+        return (turn == null) ? INFINITY
+            : getGame().getTurn().getNumber() - turn;
+    }
+
+    /**
+     * Remember that one of our smugglers visits a colony now.
+     *
+     * @param colony The {@code Colony} of another player.
+     */
+    public void setVisited(Colony colony) {
+        lastVisit.put(colony, getGame().getTurn().getNumber());
+    }
+
+    /** Turn of the last offer to exchange maps with each player. */
+    private final java.util.Map<Player, Integer> lastMapExchange = new HashMap<>();
+
+    /** Least value of a trade agreement worth proposing. */
+    private static final int TRADE_AGREEMENT_WANTED = 60;
+
+    /**
+     * Make diplomatic proposals: an alliance to a friend that fights
+     * the same enemy, or else gold (or a favour, from an ally) for a
+     * war declaration on an enemy of ours.  A proposal needs an envoy:
+     * one of our scouts next to a colony of the other player.  Peace
+     * comes first.  That, and the friendship of a cooperative player,
+     * can be offered by messenger.
+     *
+     * @param lb A {@code LogBuilder} to log to.
+     */
+    private void proposeDiplomacy(LogBuilder lb) {
+        final Player player = getPlayer();
+        if (player.isMetropole() || player.isREF()) return;
+        final Game game = getGame();
+        final int turn = game.getTurn().getNumber();
+        for (Player other : game.getLiveEuropeanPlayerList(player)) {
+            if (other.isMetropole() || other.isREF()
+                || Player.boundStance(player, other) != null) continue;
+            final Stance stance = player.getStance(other);
+            final boolean endWar = canMakePeace(other);
+            if (stance != Stance.PEACE && stance != Stance.ALLIANCE
+                && !endWar) continue;
+            final Integer last = lastProposal.get(other);
+            if (last != null && turn - last < PROPOSAL_INTERVAL) continue;
+            if (!endWar && (player.hasBeenBetrayedBy(other)
+                    || player.getTension(other).getLevel()
+                        .compareTo(Tension.Level.CONTENT) > 0)) continue;
+            DiplomaticTrade dt = makeProposal(other);
+            if (dt == null) dt = makeCommercialProposal(other);
+            if (dt == null) continue;
+            // Those who look for friends do not wait for a chance meeting.
+            if (endWar || (seeksFriend(other)
+                    && any(dt.getItems(), i -> i.getStance() == Stance.ALLIANCE))) {
+                if (getAIMain().getFreeColServer().getInGameController()
+                    .offerPeace((ServerPlayer)player, (ServerPlayer)other, dt)) {
+                    proposed(other, dt, turn);
+                    lb.add("\n  Diplomacy: offers ", dt, " to ", other);
+                }
+                continue;
+            }
+            final boolean remote = dt.checkRemoteItems() == null;
+            Unit envoy = null;
+            Colony colony = null;
+            for (Unit u : player.getUnitSet()) {
+                if (!(u.getLocation() instanceof Tile)
+                    || !u.hasAbility(Ability.NEGOTIATE)) continue;
+                for (Tile t : u.getTile().getSurroundingTiles(1)) {
+                    if (t.getSettlement() instanceof Colony
+                        && other.owns(t.getSettlement())) {
+                        colony = (Colony)t.getSettlement();
+                        break;
+                    }
+                }
+                if (colony != null) { envoy = u; break; }
+            }
+            if (envoy == null) {
+                // Governors write to each other now and then, without
+                // an envoy; to a human more rarely.
+                if (!remote || (!other.isAI() && last != null
+                        && turn - last < 2 * PROPOSAL_INTERVAL)
+                    || randomInt(logger, "Write to governor?", getAIRandom(), 4) != 0
+                    || !getAIMain().getFreeColServer().getInGameController()
+                        .offerPeace((ServerPlayer)player, (ServerPlayer)other, dt)) continue;
+                proposed(other, dt, turn);
+                lb.add("\n  Diplomacy: writes ", dt, " to ", other);
+                continue;
+            }
+            if (randomInt(logger, "Propose diplomacy?", getAIRandom(), 3) != 0) continue;
+            proposed(other, dt, turn);
+            lb.add("\n  Diplomacy: ", envoy, " proposes ", dt, " at ", colony);
+            AIMessage.askDiplomacy(this, envoy, colony, dt);
+        }
+    }
+
+    /**
+     * Remember a proposal, for the waiting times.
+     *
+     * @param other The {@code Player} it went to.
+     * @param dt The {@code DiplomaticTrade} proposed.
+     * @param turn The turn number.
+     */
+    private void proposed(Player other, DiplomaticTrade dt, int turn) {
+        lastProposal.put(other, turn);
+        if (any(dt.getItems(), i -> i instanceof MapTradeItem)) {
+            lastMapExchange.put(other, turn);
+        }
+    }
+
+    /**
+     * Make a commercial proposal to another player in peace: a trade
+     * agreement if commerce with it is worth it, or else an exchange
+     * of maps with a friend while much of the world is unknown to us.
+     *
+     * @param other The other {@code Player}.
+     * @return A {@code DiplomaticTrade} to propose, or null.
+     */
+    public DiplomaticTrade makeCommercialProposal(Player other) {
+        final Player player = getPlayer();
+        final Game game = getGame();
+        final Stance stance = player.getStance(other);
+        if (stance != Stance.PEACE && stance != Stance.ALLIANCE) return null;
+        if (TradeAgreementTradeItem.isPossible(player, other)
+            && evaluateTradeAgreement(other) >= TRADE_AGREEMENT_WANTED) {
+            DiplomaticTrade dt = new DiplomaticTrade(game,
+                TradeContext.DIPLOMATIC, player, other, null, 0);
+            dt.add(new TradeAgreementTradeItem(game, player, other));
+            return dt;
+        }
+        final AIProfile profile = getAIProfile();
+        final Integer last = lastMapExchange.get(other);
+        final int turn = game.getTurn().getNumber();
+        if ((last == null || turn - last >= MAP_EXCHANGE_INTERVAL)
+            && (stance == Stance.ALLIANCE || (player.getTension(other).getLevel()
+                    .compareTo(Tension.Level.HAPPY) <= 0
+                && (profile == null || profile.getCooperation() >= AIProfile.NEUTRAL)))
+            && getUnexploredShare() > 0.4) {
+            DiplomaticTrade dt = new DiplomaticTrade(game,
+                TradeContext.DIPLOMATIC, player, other, null, 0);
+            dt.add(new MapTradeItem(game, player, other));
+            dt.add(new MapTradeItem(game, other, player));
+            return dt;
+        }
+        return null;
+    }
+
+    /**
+     * How much of the map has this player never seen?
+     *
+     * @return The share of unexplored tiles, from 0 to 1.
+     */
+    private double getUnexploredShare() {
+        final Map map = getGame().getMap();
+        if (map == null) return 0.0;
+        final Player player = getPlayer();
+        final int[] n = { 0, 0 };
+        map.forEachTile(t -> {
+                n[0]++;
+                if (!t.isExploredBy(player)) n[1]++;
+            });
+        return (n[0] == 0) ? 0.0 : (double)n[1] / n[0];
+    }
+
+    /**
+     * Goods a colony does not sell to other colonial players: food,
+     * arms and horses, and the tools it builds with.
+     *
+     * @param type The {@code GoodsType} to check.
+     * @return True if it is kept.
+     */
+    private static boolean isEssential(GoodsType type) {
+        return type.isFoodType() || type.getMilitary() || type.isBreedable()
+            || (type.isBuildingMaterial() && type.isStorable());
+    }
+
+    /**
+     * Will we part with some essential goods, because the buyer is a
+     * smuggler who asks no more than half of a large stock?
+     *
+     * @param goods The {@code Goods} asked for.
+     * @param buyer The {@code Player} that asks.
+     * @return True if they are for sale after all.
+     */
+    private static boolean isSpare(Goods goods, Player buyer) {
+        return buyer.isAlwaysAllowedToTrade() && !goods.getType().isFoodType()
+            && goods.getLocation() instanceof Colony
+            && ((Colony)goods.getLocation()).getGoodsCount(goods.getType())
+                >= 2 * goods.getAmount();
+    }
+
+    /**
+     * What is a trade agreement with another colonial player worth?
+     * Judged by what this player knows: its character and strategy,
+     * whether the other is near enough to trade with, and how it
+     * stands with it.
+     *
+     * @param other The other {@code Player}.
+     * @return The value, or INVALID_TRADE_ITEM if out of the question.
+     */
+    public int evaluateTradeAgreement(Player other) {
+        final Player player = getPlayer();
+        if (player.hasBeenBetrayedBy(other) || player.getTension(other)
+            .getLevel().compareTo(Tension.Level.CONTENT) > 0) {
+            return TradeItem.INVALID_TRADE_ITEM;
+        }
+        if (player.getSettlementCount() == 0) return 0;
+        if (player.canTradeWithColoniesOf(other)) return 10; // Already can
+        final AIProfile profile = getAIProfile();
+        int value = 15 * ((profile == null) ? AIProfile.NEUTRAL
+            : profile.getCommerce());
+        if (strategy == AIStrategy.TRADE) value += 40;
+        else if (strategy != null && strategy.isMilitary()) value -= 30;
+        if (hasReachableSettlement(other, WAR_RANGE)) value += 30;
+        if (isWarlike() && isRival(other)) value -= 60;
+        // Not with one that fights our friends.
+        if (any(getGame().getLiveEuropeanPlayerList(player), p ->
+                player.getStance(p) == Stance.ALLIANCE && other.atWarWith(p))) {
+            value -= 80;
+        }
+        return value + randomInt(logger, "Trade agreement", getAIRandom(), 21) - 10;
+    }
+
+    /**
+     * Make a diplomatic proposal to another player, if there is a
+     * reason for one.
+     *
+     * @param other The other {@code Player}.
+     * @return A {@code DiplomaticTrade} to propose, or null.
+     */
+    public DiplomaticTrade makeProposal(Player other) {
+        final Player player = getPlayer();
+        final Game game = getGame();
+        if (player.atWarWith(other)
+            || player.getStance(other) == Stance.CEASE_FIRE) {
+            if (!canMakePeace(other)) return null;
+            final int value = evaluatePeace(other);
+            if (value <= 0) return null;
+            DiplomaticTrade dt = new DiplomaticTrade(game,
+                TradeContext.DIPLOMATIC, player, other, null, 0);
+            dt.add(new StanceTradeItem(game, player, other, Stance.PEACE));
+            // The weaker side pays, but does not ruin itself.
+            final int gold = Math.min(value / 2, player.getGold() / 4);
+            if (gold > 0 && getStrengthRatio(other) < 0.4) {
+                dt.add(new GoldTradeItem(game, player, other, gold));
+            }
+            return dt;
+        }
+        if (player.getStance(other) == Stance.PEACE
+            && (player.getCommonEnemy(other) != null || seeksFriend(other))) {
+            DiplomaticTrade dt = new DiplomaticTrade(game,
+                TradeContext.DIPLOMATIC, player, other, null, 0);
+            dt.add(new StanceTradeItem(game, player, other, Stance.ALLIANCE));
+            dt.add(new StanceTradeItem(game, other, player, Stance.ALLIANCE));
+            return dt;
+        }
+        for (Player victim : game.getLivePlayerList(player)) {
+            if (victim == other || !player.atWarWith(victim)
+                || !other.getStance(victim).isIncitable()
+                || Player.boundStance(other, victim) != null) continue;
+            final int cost = InciteTradeItem.inciteCost(other, player, victim);
+            if (cost < 0 || cost > player.getGold() / 2) continue;
+            DiplomaticTrade dt = new DiplomaticTrade(game,
+                TradeContext.DIPLOMATIC, player, other, null, 0);
+            dt.add(new InciteTradeItem(game, other, player, victim));
+            if (cost > 0) dt.add(new GoldTradeItem(game, player, other, cost));
+            return dt;
+        }
+        return null;
+    }
+
+    /**
      * Reject a trade agreement, except if a Franklin-derived stance
      * is supplied.
      *
@@ -1743,6 +2976,22 @@ public class EuropeanAIPlayer extends MissionAIPlayer {
                     nScouts--;
                 } else if (m instanceof TransportMission) {
                     TransportMission tm = (TransportMission)m;
+                    // A spare wagon train can trade with the natives
+                    if (tm.isEmpty() && !unit.isNaval()
+                        && (m = getNativeTradeMission(aiUnit)) != null) {
+                        lb.add(", ", m);
+                        reasons.put(unit, "Trader");
+                        done.add(aiUnit);
+                        continue;
+                    }
+                    // Outlaws trade with the colonies of others
+                    if (tm.isEmpty() && unit.isNaval()
+                        && (m = getSmugglingMission(aiUnit)) != null) {
+                        lb.add(", ", m);
+                        reasons.put(unit, "Smuggler");
+                        done.add(aiUnit);
+                        continue;
+                    }
                     // Consider reassigning quiescent transport
                     // missions to privateer missions
                     if (tm.isEmpty() && unit.isNaval()
@@ -1864,6 +3113,23 @@ public class EuropeanAIPlayer extends MissionAIPlayer {
             aiUnits.removeAll(done);
             done.clear();
         }
+
+        int nMissionaries = missionariesNeeded();
+        for (AIUnit aiUnit : sort(aiUnits, Comparator.comparingInt((AIUnit aiu) ->
+                    aiu.getUnit().getSkillLevel()))) {
+            if (nMissionaries <= 0) break;
+            final Location oldTarget = ((m = aiUnit.getMission()) == null)
+                ? null : m.getTarget();
+            if ((m = sendMissionary(aiUnit)) == null) continue;
+            lb.add(", ", m);
+            updateTransport(aiUnit, oldTarget, lb);
+            done.add(aiUnit);
+            if (requestsTransport(aiUnit)) transportSupply.add(aiUnit);
+            reasons.put(aiUnit.getUnit(), "Missionary" + nMissionaries);
+            nMissionaries--;
+        }
+        aiUnits.removeAll(done);
+        done.clear();
 
         // Give the remaining land units a valid mission.
         for (AIUnit aiUnit : aiUnits) {
@@ -1989,6 +3255,7 @@ public class EuropeanAIPlayer extends MissionAIPlayer {
 
         if (unit.isNaval()) {
             ret = (old instanceof PrivateerMission) ? old
+                : ((m = getSmugglingMission(aiUnit)) != null) ? m
                 : (!unit.isInEurope() && (m = getPrivateerMission(aiUnit, null)) != null) ? m
                 : (old instanceof TransportMission) ? old
                 : ((m = getTransportMission(aiUnit)) != null) ? m
@@ -2187,7 +3454,9 @@ public class EuropeanAIPlayer extends MissionAIPlayer {
      * @return A new mission, or null if impossible.
      */
     public Mission getPrivateerMission(AIUnit aiUnit, Location target) {
-        if (PrivateerMission.invalidMissionReason(aiUnit) != null) return null;
+        // The NavalCoordinator sends out those of a nation with a profile.
+        if (getAIProfile() != null
+            || PrivateerMission.invalidMissionReason(aiUnit) != null) return null;
         if (target == null) {
             target = PrivateerMission.findMissionTarget(aiUnit, privateerRange, true);
         }
@@ -2224,6 +3493,301 @@ public class EuropeanAIPlayer extends MissionAIPlayer {
     public Mission getTransportMission(AIUnit aiUnit) {
         if (TransportMission.invalidMissionReason(aiUnit) != null) return null;
         return new TransportMission(getAIMain(), aiUnit);
+    }
+
+    /**
+     * Gets a new SmugglingMission for a ship of a nation that is always
+     * allowed to trade.  A third of the ships, but at least one, may
+     * be on the way at the same time.
+     *
+     * @param aiUnit The {@code AIUnit} to check.
+     * @return A new mission, or null if impossible.
+     */
+    public Mission getSmugglingMission(AIUnit aiUnit) {
+        if (!getPlayer().isAlwaysAllowedToTrade()
+            || SmugglingMission.invalidMissionReason(aiUnit) != null
+            || aiUnit.getUnit().hasCargo()
+            || count(getAIUnits(), au -> au.hasMission(SmugglingMission.class))
+                >= Math.max(1, (count(getPlayer().getUnits(), Unit::isNaval) + 1) / 3))
+            return null;
+        final SmugglingMission.Trip trip
+            = SmugglingMission.findTrip(this, aiUnit.getUnit());
+        return (trip == null) ? null
+            : new SmugglingMission(getAIMain(), aiUnit, trip);
+    }
+
+    /**
+     * Gets a new NativeTradeMission for a wagon train that the
+     * colonies can spare.
+     *
+     * @param aiUnit The {@code AIUnit} to check.
+     * @return A new mission, or null if impossible.
+     */
+    private Mission getNativeTradeMission(AIUnit aiUnit) {
+        final Unit unit = aiUnit.getUnit();
+        if (getAIProfile() == null || unit.hasGoodsCargo()
+            || NativeTradeMission.invalidMissionReason(aiUnit) != null
+            || getNeededWagons(unit.getTile()) >= 0) return null;
+        final NativeTradeMission.Trip trip
+            = NativeTradeMission.findTrip(this, unit.getTile());
+        if (trip == null) return null;
+        changeNeedWagon(unit.getTile(), 1);
+        return new NativeTradeMission(getAIMain(), aiUnit, trip);
+    }
+
+    /** Gold a turn of the best goods from which a colony site is rich. */
+    private static final double RICH_SITE = 200.0;
+
+    /**
+     * How much more a market-minded player values a colony site for the
+     * goods around it that sell well, raw or made into wares, counting
+     * the production bonus of its advantage.  The "production" weight
+     * and that of the goods, see {@link #getGoodsWeight}, set the
+     * strength: at 1 a site is valued as by everyone else.
+     *
+     * @param tile The site.
+     * @return The factor for the colony value, at least 1.
+     */
+    public double getMarketSiteFactor(Tile tile) {
+        final double weight = getAIWeight("production", 1.0);
+        final Player player = getPlayer();
+        final Market market = player.getMarket();
+        if (getAIProfile() == null || market == null || tile == null
+            || (weight <= 1.0 && !any(getSpecification()
+                    .getStorableGoodsTypeList(),
+                    g -> getGoodsWeight(g) > 1.0))) return 1.0;
+        final UnitType colonist = getSpecification().getDefaultUnitType(player);
+        final List<Tile> tiles = tile.getSurroundingTiles(1, 1);
+        double best = 0.0;
+        for (GoodsType g : getSpecification().getFarmedGoodsTypeList()) {
+            if (g.isFoodType() || !g.isStorable()) continue;
+            final double bonus = player.getNationType().getModifiers(g.getId())
+                .filter(m -> m.getType() == Modifier.ModifierType.ADDITIVE)
+                .mapToDouble(Modifier::getValue).sum();
+            final GoodsType made = g.getOutputType();
+            final int price = Math.max(market.getSalePrice(g, 1),
+                (made == null || !made.isStorable()) ? 0
+                    : market.getSalePrice(made, 1));
+            // A colony works a few of its best tiles for one goods
+            final double amount = tiles.stream()
+                .filter(t -> t.isLand() && t.getOwningSettlement() == null)
+                .mapToDouble(t -> {
+                        int n = t.getPotentialProduction(g, colonist);
+                        return (n > 0) ? n + bonus : 0.0; })
+                .boxed().sorted(java.util.Comparator.reverseOrder())
+                .limit(3).mapToDouble(Double::doubleValue).sum();
+            best = Math.max(best, (weight * getGoodsWeight(g) - 1.0)
+                * Math.min(1.5, amount * price / RICH_SITE));
+        }
+        return 1.0 + 2.0 * best;
+    }
+
+    /**
+     * How much does this nation care for some goods, or for what is
+     * made of them?  The weight carries the identifier of the goods.
+     *
+     * @param type The {@code GoodsType}.
+     * @return The weight, one for no preference.
+     */
+    public double getGoodsWeight(GoodsType type) {
+        final GoodsType made = type.getOutputType();
+        return Math.max(getAIWeight(type.getId(), 1.0),
+            (made == null) ? 1.0 : getAIWeight(made.getId(), 1.0));
+    }
+
+    /** The people it takes to build a stockade. */
+    private static final int STRONGHOLD_SIZE = 3;
+
+    /** Keep a stronghold at least so far from the colonies of others. */
+    private static final int STRONGHOLD_DISTANCE = 4;
+
+    /** The colonies of others so near are within reach of a stronghold. */
+    private static final int STRONGHOLD_REACH = 15;
+
+    /**
+     * How much more a nation that wants strongholds values a colony site
+     * for its position: ground that is easy to defend (hills best, but
+     * woods and swamps as well), hills around, few sides to attack from,
+     * access to the sea, and ports of others within reach for trade and
+     * raids, but not next door.  The "stronghold" weight sets the
+     * strength.
+     *
+     * @param tile The site.
+     * @return The factor for the colony value, one without the weight.
+     */
+    public double getStrongholdFactor(Tile tile) {
+        final double weight = getAIWeight("stronghold", 0.0);
+        if (weight <= 0.0 || tile == null) return 1.0;
+        final double cover = Math.min(1.0, tile.getType().getDefenceModifiers()
+            .stream().mapToDouble(Modifier::getValue).sum() / 100.0);
+        int around = 0, land = 0;
+        for (Tile t : tile.getSurroundingTiles(1, 1)) {
+            if (!t.isLand()) continue;
+            land++;
+            if (t.getType().isElevation()) around++;
+        }
+        int nearest = Integer.MAX_VALUE, prey = 0;
+        final Player player = getPlayer();
+        for (Player p : getGame().getLiveEuropeanPlayerList(player)) {
+            for (Colony c : p.getColonyList()) {
+                if (!c.getTile().isExploredBy(player)) continue;
+                final int distance = c.getTile().getDistanceTo(tile);
+                nearest = Math.min(nearest, distance);
+                if (distance <= STRONGHOLD_REACH && c.isConnectedPort()) prey++;
+            }
+        }
+        return (1.0 + weight * (cover + 0.25 * Math.min(4, around)
+                    + 0.5 * (8 - land) / 8.0))
+            * ((tile.isCoastland() && tile.isHighSeasConnected())
+                ? 1.0 + weight * (0.5 + 0.1 * Math.min(3, prey)) : 1.0)
+            * ((nearest < STRONGHOLD_DISTANCE) ? 0.5 : 1.0);
+    }
+
+    /**
+     * How much further than others does this player look for a good
+     * site?  Others settle at the first suitable place.
+     *
+     * @return A number of turns that do not count for much.
+     */
+    public float getSitePatience() {
+        return (float)(3.0 * getAIWeight("stronghold", 0.0));
+    }
+
+    /**
+     * How many soldiers stay on guard in a colony, rather than go to
+     * work there or march off?  The "garrison" preference.
+     *
+     * @return The number, usually none: the coordinators see to it.
+     */
+    public int getGarrison() {
+        return (int)getAIWeight("garrison", 0.0);
+    }
+
+    /**
+     * Has this player all the colonies it wants, so that it neither
+     * founds nor conquers more?  The "colonies" preference.
+     *
+     * @return False if there is no such limit.
+     */
+    public boolean hasEnoughColonies() {
+        final int most = (int)getAIWeight("colonies", 0.0);
+        return most > 0 && getPlayer().getSettlementCount() >= most;
+    }
+
+    /**
+     * Does this player live by piracy?  See the "piracy" weight.
+     *
+     * @return True if so.
+     */
+    public boolean isPirate() {
+        return getAIWeight("piracy", 1.0) > 1.0;
+    }
+
+    /**
+     * Does this player want another wagon train to trade with the
+     * natives?  Merchants have one for every two colonies, and the
+     * greatest of them one for every colony.
+     *
+     * @param colony The {@code Colony} that could build it.
+     * @return True if there is work for it.
+     */
+    public boolean wantsTradeWagon(Colony colony) {
+        // Commerce 4 wants a wagon for every other colony, commerce 5 or
+        // a trading advantage one for each.
+        final double weight = getAIWeight("transport", 1.0);
+        if (getAIProfile() == null || weight <= 1.0) return false;
+        final Player player = getPlayer();
+        final int colonies = player.getSettlementCount();
+        final int wanted = (int)Math.round(colonies
+            * Math.min(1.0, (weight - 1.0) / 0.3));
+        return count(player.getUnits(), u -> u.isCarrier() && !u.isNaval())
+                + count(player.getColonies(), c -> c != colony
+                    && c.getCurrentlyBuilding() instanceof UnitType
+                    && ((UnitType)c.getCurrentlyBuilding())
+                        .hasAbility(Ability.CARRY_GOODS)) < wanted
+            && (NativeTradeMission.findTrip(this, colony.getTile()) != null
+                || any(getSpecification().getStorableGoodsTypeList(), gt ->
+                    gt.isTradeGoods()
+                        && NativeTradeMission.findMarket(this, gt) == colony));
+    }
+
+    /**
+     * Let the ships that are in Europe bring trade goods for the natives
+     * near our ports, a load for every wagon train.
+     *
+     * @param lb A {@code LogBuilder} to log to.
+     */
+    private void buyTradeGoods(LogBuilder lb) {
+        final Player player = getPlayer();
+        final Europe europe = player.getEurope();
+        if (getAIProfile() == null || europe == null
+            || player.getMarket() == null) return;
+        final int load = GoodsContainer.CARGO_SIZE;
+        for (GoodsType type : transform(getSpecification().getStorableGoodsTypeList(),
+                gt -> gt.isTradeGoods() && player.canTrade(gt))) {
+            int wanted = load * count(player.getUnits(), u ->
+                    u.isCarrier() && !u.isNaval())
+                - sum(player.getUnits(), u -> u.getGoodsCount(type))
+                - sum(player.getColonies(), c -> c.getGoodsCount(type));
+            if (wanted < load) continue;
+            final Colony port = NativeTradeMission.findMarket(this, type);
+            if (port == null) continue;
+            for (AIUnit aiu : getAIUnits()) {
+                final Unit ship = aiu.getUnit();
+                final TransportMission tm = aiu.getMission(TransportMission.class);
+                if (wanted < load) break;
+                if (tm == null || !ship.isNaval() || !ship.isInEurope()
+                    || isCalledUp(ship) || ship.isDamaged()
+                    || ship.getSpaceLeft() <= 0 || tm.destinationCapacity() <= 0
+                    || !player.checkGold(load * player.getMarket().getCostToBuy(type))
+                    || ship.findPath(port) == null
+                    || !AIMessage.askLoadGoods(europe, type, load, aiu)
+                    || ship.getGoodsCount(type) < load) continue;
+                wanted -= load;
+                tm.queueTransportable(new AIGoods(getAIMain(), ship, type, load,
+                                                  port), false, lb);
+                lb.add("\n  Trade goods on ", ship, " for ", port);
+            }
+        }
+    }
+
+    /**
+     * How many more missions does this player want?  Only the
+     * cooperative send colonists to the natives for it, other players
+     * just those who are of no use elsewhere.
+     *
+     * @return The number of missionaries to send.
+     */
+    int missionariesNeeded() {
+        final AIProfile profile = getAIProfile();
+        final Player player = getPlayer();
+        final int colonies = player.getSettlementCount();
+        if (profile == null || colonies < 2
+            || profile.getCooperation() <= AIProfile.NEUTRAL) return 0;
+        final int wanted = (profile.getCooperation() - AIProfile.NEUTRAL)
+            * colonies / 2;
+        return wanted - count(player.getUnits(), u ->
+                u.hasAbility(Ability.ESTABLISH_MISSION))
+            - sum(getGame().getLiveNativePlayerList(), p ->
+                count(p.getIndianSettlements(), is -> is.hasMissionary(player)));
+    }
+
+    /**
+     * Dress a colonist without a trade as a missionary, and send him to
+     * the natives.
+     *
+     * @param aiUnit The {@code AIUnit} to send.
+     * @return A new mission, or null if impossible.
+     */
+    private Mission sendMissionary(AIUnit aiUnit) {
+        final Unit unit = aiUnit.getUnit();
+        final Location loc = unit.getLocation();
+        if (!unit.isPerson() || unit.getSkillLevel() > 0
+            || !unit.hasDefaultRole() || !(loc instanceof Europe
+                || (loc instanceof Tile && unit.getColony() != null
+                    && unit.getColony().hasAbility(Ability.DRESS_MISSIONARY)))
+            || !aiUnit.equipForRole(getSpecification().getMissionaryRole())) return null;
+        return getMissionaryMission(aiUnit);
     }
 
     /**
@@ -2272,15 +3836,17 @@ public class EuropeanAIPlayer extends MissionAIPlayer {
     @Override
     protected Stance determineStance(Player other) {
         final Player player = getPlayer();
-        return (other.isREF())
-            ? ((player.getREFPlayer() == other) 
-                // At war with our REF if rebel, otherwise at peace.
-                ? ((player.isRebel()) ? Stance.WAR : Stance.PEACE)
-                // Do not mess with other player's REF unless they conquer
-                // their rebellious colonies.
-                : ((!other.getRebels().isEmpty()) ? Stance.PEACE
-                    : super.determineStance(other)))
-            // Use normal stance determination for non-REF nations.
+        final Stance bound = getBoundStance(other);
+        if (bound != null) return bound;
+        if (other.isMetropole()) {
+            if (player.getMotherCountry() == other && player.isRebel()) return Stance.WAR;
+            // Off-map homelands are not empty targets for opportunistic wars.
+            return player.getStance(other);
+        }
+        // A war between colonies ends by treaty, not because the
+        // tension drops with every battle won.
+        if (canMakePeace(other) && player.atWarWith(other)) return Stance.WAR;
+        return (isReadyToRaid(other) || other == findRival()) ? Stance.WAR
             : super.determineStance(other);
     }
 
@@ -2318,7 +3884,9 @@ public class EuropeanAIPlayer extends MissionAIPlayer {
                " v-naval-REF=", player.getRebelStrengthRatio(true));
         if (turn.isFirstTurn()) initializeMissions(lb);
         
-        if (isLikesAttackingNatives() && getGame().getTurn().getNumber() > 100) {
+        // A player with a profile only gets into conflict by its deeds.
+        if (getAIProfile() == null
+            && isLikesAttackingNatives() && getGame().getTurn().getNumber() > 100) {
             for (Player p : getGame().getLivePlayerList(player)) {
                 if (!p.isIndian()) {
                     continue;
@@ -2328,6 +3896,7 @@ public class EuropeanAIPlayer extends MissionAIPlayer {
         }
         
         determineStances(lb);
+        proposeDiplomacy(lb);
 
         if (colonyCount > 0) {
             lb.add("\n  Badly defended:"); // FIXME: prioritize defence
@@ -2337,7 +3906,10 @@ public class EuropeanAIPlayer extends MissionAIPlayer {
                     lb.add(" ", aic.getColony());
                 }
             }
+        }
+        updateStrategy();
 
+        if (colonyCount > 0) {
             lb.add("\n  Update colonies:");
             for (AIColony aic : getAIColonies()) aic.update(lb);
 
@@ -2345,14 +3917,21 @@ public class EuropeanAIPlayer extends MissionAIPlayer {
             buildWishMaps(lb);
         }
         cheat(lb);
+        buyTradeGoods(lb);
         buyUnitsInEurope(lb);
 
         // Note order of operations below.  We allow rearrange et al to run
         // even when there are no movable units left because this expedites
         // mission assignment.
         List<AIUnit> aiUnits = getAIUnits();
+        calledUp.clear();
+        if (getAIProfile() != null) {
+            new NavalCoordinator(this, aiUnits).determineMissions();
+        }
         final Set<AIUnit> militaryUnits = getAIUnits().stream()
                 .filter(MilitaryCoordinator.isUnitHandledByMilitaryCoordinator())
+                .filter(au -> !NavalCoordinator.isInvading(au)
+                    && !NavalCoordinator.isLanded(au))
                 .collect(Collectors.toSet());
         
         final MilitaryCoordinator militaryCoordinator = new MilitaryCoordinator(this, militaryUnits);
@@ -2404,14 +3983,43 @@ public class EuropeanAIPlayer extends MissionAIPlayer {
         if (player.getEurope() == null) {
             return;
         }
+
+        // A sovereign state can rebuild from its treasury, without colonial cheats.
+        if (player.hasWorldMarket() && !player.hasSettlements()) {
+            boolean crew = player.getUnits().anyMatch(u -> !u.isNaval() && u.getType().canBuildColony());
+            boolean carrier = player.getUnits().anyMatch(u -> u.isNaval() && u.canCarryUnits());
+            if (!crew || !carrier) {
+                List<UnitType> ships = net.sf.freecol.common.model.ShipMarket.ships(player).stream()
+                    .filter(t -> t.getSpace() >= 2).collect(Collectors.toList());
+                int recruit = europe.getCurrentRecruitPrice();
+                if (!carrier && !ships.isEmpty()) {
+                    UnitType ship = ships.get(0);
+                    int reserve = crew ? 0 : recruit;
+                    if ((long)europe.getUnitPrice(ship) + reserve <= player.getGold())
+                        trainAIUnitInEurope(ship);
+                }
+                if (!crew && player.checkGold(recruit)) recruitAIUnitInEurope(Europe.MigrationType.getDefaultSlot());
+                return;
+            }
+        }
         
         final long numberOfUnitsInDock = player.getEurope().getUnits().filter(unit -> !unit.isNaval()).count();
         final long numberOfShips = getAIUnits().stream().filter(au -> au.getUnit().isNaval()).count();
         
+        // A maritime nation does not wait for a crowd before buying a ship.
+        final AIProfile profile = getAIProfile();
+        final int crowd = (profile == null) ? 6
+            : 6 - (profile.getNaval() - AIProfile.NEUTRAL);
+        // A ship as well if for some time none could bring people over.
+        turnsWithoutRoom = (profile == null || getRoomInEurope() >= 0) ? 0
+            : turnsWithoutRoom + 1;
         if (player.getEurope() != null
-                && numberOfUnitsInDock > 6
-                && numberOfShips < 15) {            
-            if (!buyShip()) {
+                && (numberOfUnitsInDock > crowd
+                    || turnsWithoutRoom >= NO_ROOM_TURNS)
+                && numberOfShips < 15) {
+            turnsWithoutRoom = 0;
+            if (!((profile == null) ? buyShip(t -> true)
+                    : buyShip(t -> !t.isOffensive(), getFleetOrder()))) {
                 return;
             }
         }
@@ -2420,22 +4028,38 @@ public class EuropeanAIPlayer extends MissionAIPlayer {
             return;
         }
                 
+        buyWalls();
+        if (!buyFleet()) return;
+
         boolean militaryUnitBought = numberOfUnitsInDock >= 18;
         if (!militaryUnitBought) {
-            if (reallyNeedsMoreArtillery() || isLikesAttackingNatives() && needsMoreArtillery()) {
+            final boolean moreArmy = isLikesAttackingNatives()
+                || (strategy != null && strategy.isMilitary());
+            if (strategy != null && (moreArmy || isArming())
+                && needsMoreEscorts()) {
+                // Artillery does not leave the colonies without escort.
+                if (buyDragoon() == null) return;
+                militaryUnitBought = true;
+            } else if (reallyNeedsMoreArtillery() || moreArmy && needsMoreArtillery()) {
                 final Unit unitBought = buyArtillery();
                 if (unitBought == null) {
                     return;
                 }
                 militaryUnitBought = true;
             }
-            if (reallyNeedsMoreDragoons() || isLikesAttackingNatives() && needsMoreDragoons()) {
+            if (reallyNeedsMoreDragoons() || moreArmy && needsMoreDragoons()) {
                 final Unit unitBought = buyDragoon();
                 if (unitBought == null) {
                     return;
                 }
                 militaryUnitBought = true;
             }
+        }
+
+        if (strategy != null && !strategy.isMilitary()) {
+            // The army is as large as it has to be in peace.
+            militaryUnitBought = true;
+            if (!invest()) return;
         }
         
         for (Wish w : getWishes()) {
@@ -2457,6 +4081,15 @@ public class EuropeanAIPlayer extends MissionAIPlayer {
             if (unitPrice <= 0) {
                 continue;
             }
+
+            // Rather a few ordinary colonists than one expensive expert.
+            if (isTooExpensive(unitType)) {
+                for (int budget = unitPrice; budget >= europe.getCurrentRecruitPrice();
+                     budget -= europe.getCurrentRecruitPrice()) {
+                    if (!hireColonist()) return;
+                }
+                continue;
+            }
             
             if (unitPrice > player.getGold()) {
                 return;
@@ -2476,7 +4109,11 @@ public class EuropeanAIPlayer extends MissionAIPlayer {
             }
         }
         
-        for (int i=0; i<6; i++) {
+        // Whatever is left over goes to the army, if one is wanted at all.
+        final int dragoons = (strategy != null && !strategy.isMilitary()
+            && profile.getAggression() < AIProfile.NEUTRAL) ? 0
+            : (int)Math.round(6 * getArmyWeight());
+        for (int i=0; i<dragoons; i++) {
             final Unit unitBought = buyDragoon();
             if (unitBought == null) {
                 return;
@@ -2484,13 +4121,234 @@ public class EuropeanAIPlayer extends MissionAIPlayer {
         }
     }
 
-    private boolean buyShip() {
+    /**
+     * Spend money on what the strategy is about, before more workers or
+     * a larger army.
+     *
+     * @return False if this player has to save for it.
+     */
+    private boolean invest() {
+        final Player player = getPlayer();
+        switch (strategy) {
+        case EXPAND:
+            if (buildersNeeded() > 0 && !hasSpareColonist()
+                && !hireColonist()) return false;
+            break;
+        case DEVELOP: case TRADE:
+            for (Colony c : player.getColonyList()) {
+                if (c.getCurrentlyBuilding() instanceof BuildingType
+                    && (strategy == AIStrategy.DEVELOP || isForTrade(
+                            (BuildingType)c.getCurrentlyBuilding()))
+                    && c.canBuild() && c.canPayToFinishBuilding()) {
+                    askServer().payForBuilding(c);
+                }
+            }
+            // More hands rather than better ones, where there is food.
+            if (strategy == AIStrategy.DEVELOP
+                && !any(player.getEurope().getUnits(), Unit::isColonist)
+                && any(player.getColonies(), Colony::isConnectedPort)) {
+                hireColonist();
+            }
+            break;
+        default:
+            break;
+        }
+        // The most maritime nations have a ship for every port, and one
+        // more.  Trade, or a merchant, takes at least half of that.  A
+        // seafaring advantage wants more.
+        final double fleet = getAIWeight("fleet", 1.0)
+            * Math.max((strategy == AIStrategy.TRADE) ? 0.5 : 0.0,
+            Math.max((getAIProfile().getNaval() - AIProfile.NEUTRAL) / 2.0,
+                (getAIProfile().getCommerce() - AIProfile.NEUTRAL) / 4.0));
+        return count(player.getUnits(), Unit::isNaval)
+                >= fleet * (player.getNumberOfPorts() + 1)
+            || buyShip(t -> !t.isOffensive(), getFleetOrder());
+    }
+
+    /**
+     * Which merchant ships suit this player best?  Seafarers (naval
+     * preference and "fleet" weight) want many ships, so the cheapest
+     * first; traders ("transport" weight) want much room, so the largest
+     * first; with a tie, the ship of their nation.
+     *
+     * @return A {@code Comparator} of ship types, best first.
+     */
+    private Comparator<UnitType> getFleetOrder() {
+        final AIProfile profile = getAIProfile();
+        final UnitType preferred = getPlayer().getNation().getPreferredShip();
+        final Comparator<UnitType> nation = Comparator.comparingInt(t ->
+            (preferred != null && t.getId().equals(preferred.getId())) ? 0 : 1);
+        final double many = AIProfile.getPreferenceMultiplier(profile.getNaval())
+            * getAIWeight("fleet", 1.0);
+        final double large = getAIWeight("transport", 1.0);
+        return (many > large)
+            ? Comparator.comparingInt(UnitType::getPrice).thenComparing(nation)
+            : (large > many)
+            ? Comparator.comparingInt(UnitType::getSpace).reversed()
+                .thenComparing(nation)
+            : nation;
+    }
+
+    /**
+     * A player that wants strongholds pays to finish its walls, for no
+     * more than half of what it has.
+     */
+    private void buyWalls() {
+        if (getAIWeight("stronghold", 0.0) <= 0.0) return;
+        for (Colony c : getPlayer().getColonyList()) {
+            if (c.getCurrentlyBuilding() instanceof BuildingType
+                && ((BuildingType)c.getCurrentlyBuilding()).isDefenceType()
+                && c.canBuild() && c.canPayToFinishBuilding()
+                && 2 * c.getPriceForBuilding() <= getPlayer().getGold()) {
+                askServer().payForBuilding(c);
+            }
+        }
+    }
+
+    /**
+     * Buy the warships that suit the character of this player, twice as
+     * many in war, and ships to carry the army if it needs them.
+     * A victim of privateers wants at least one warship.
+     *
+     * @return False if this player has to save for it.
+     */
+    private boolean buyFleet() {
+        if (strategy == null) return true;
+        final Player player = getPlayer();
+        final int naval = getAIProfile().getNaval();
+        final boolean war = any(getColonialEnemies(), p ->
+            player.isAlwaysAtWar() || !Player.isStandingWar(player, p));
+        final long wanted = Math.max((player.getAttackedByPrivateers()) ? 1 : 0,
+            Math.round(player.getNumberOfPorts() * (naval - 1)
+                / ((war) ? 4.0 : 8.0)));
+        // First settle, then go raiding: one for every two ports, and
+        // only with money to spare.
+        final int raiders = getSupportedPrivateers(0.5);
+        final int privateers = count(player.getUnits(), u ->
+            u.hasAbility(Ability.PIRACY));
+        if (isPirate()) {
+            // Those who live by it have raiders before merchants, one
+            // for a port and at least two: one carries our own goods.
+            if (privateers < Math.max(raiders,
+                    Math.min(2, getWantedPrivateers()))) {
+                buyShip(t -> t.hasAbility(Ability.PIRACY));
+            }
+        } else if (privateers < raiders && strategy != AIStrategy.DEFEND
+            && any(player.getUnits(), u -> u.isNaval() && !u.isOffensiveUnit())) {
+            buyShip(t -> t.hasAbility(Ability.PIRACY)
+                && 2 * player.getEurope().getUnitPrice(t) <= player.getGold());
+        }
+        if (count(player.getUnits(), u -> u.isNaval() && u.isOffensiveUnit())
+                - Math.min(privateers, raiders) < Math.min(wanted, MAXIMUM_WARSHIPS)
+            && !buyWarship()
+            && war && naval > AIProfile.NEUTRAL
+            && strategy != AIStrategy.DEFEND) return false;
+        return !isOnCampaign()
+            || !any(getColonialEnemies(), this::canInvade)
+            || sum(player.getUnits(), u -> u.isNaval() && !u.isOffensiveUnit()
+                && u.getCargoCapacity() >= TROOP_SHIP_SPACE,
+                Unit::getCargoCapacity) >= 2 * TROOP_SHIP_SPACE
+            || buyShip(t -> !t.isOffensive() && t.getSpace() >= TROOP_SHIP_SPACE);
+    }
+
+    /**
+     * Does a building help to make, keep or sell goods for the market?
+     *
+     * @param type The {@code BuildingType} to check.
+     * @return True if trade profits from it.
+     */
+    private static boolean isForTrade(BuildingType type) {
+        final GoodsType goods = type.getProducedGoodsType();
+        return type.hasAbility(Ability.EXPORT)
+            || type.hasModifier(Modifier.WAREHOUSE_STORAGE)
+            || (goods != null && goods.isNewWorldLuxuryType());
+    }
+
+    /**
+     * Get a colonist from Europe in the cheapest way.
+     *
+     * @return False if this player has to save for it.
+     */
+    private boolean hireColonist() {
+        final Player player = getPlayer();
+        final Europe europe = player.getEurope();
+        final int recruit = europe.getCurrentRecruitPrice();
+        final UnitType type = getSpecification().getUnitTypesTrainedInEurope(player)
+            .stream()
+            .filter(ut -> ut.canBuildColony() && europe.getUnitPrice(ut) > 0
+                && europe.getUnitPrice(ut) != INFINITY)
+            .min(Comparator.comparingInt(europe::getUnitPrice)).orElse(null);
+        if (type != null && europe.getUnitPrice(type) < recruit) {
+            return player.checkGold(europe.getUnitPrice(type))
+                && trainAIUnitInEurope(type) != null;
+        }
+        return player.checkGold(recruit)
+            && recruitAIUnitInEurope(Europe.MigrationType.getDefaultSlot()) != null;
+    }
+
+    /**
+     * The army to maintain in peace: the less aggressive, the smaller.
+     * A player in danger wants the whole army, whatever its character,
+     * and so does one that prepares for war.
+     *
+     * @param full The size of the whole army.
+     * @return The number of units wanted.
+     */
+    private int getArmySize(int full) {
+        return (strategy == null || isArming()) ? full
+            : (int)Math.ceil(full * 0.2 * getAIProfile().getAggression());
+    }
+
+    /**
+     * Buy the strongest warship that we can pay for.  Wait if there is
+     * nearly enough gold for the strongest of all.
+     *
+     * @return False if there is none yet.
+     */
+    private boolean buyWarship() {
+        final Europe europe = getPlayer().getEurope();
+        final int gold = getPlayer().getGold();
+        final int best = getSpecification().getUnitTypeList().stream()
+            .filter(ut -> isShipForSale(ut) && ut.isOffensive())
+            .mapToInt(europe::getUnitPrice).max().orElse(0);
+        return (gold >= best || gold < 0.6 * best)
+            && buyShip(ut -> ut.isOffensive() && europe.getUnitPrice(ut) <= gold,
+                Comparator.comparingDouble(UnitType::getOffence).reversed());
+    }
+
+    private boolean isShipForSale(UnitType ut) {
+        return ut.hasAbility(Ability.NAVAL_UNIT)
+            && ut.isAvailableTo(getPlayer())
+            && ut.hasPrice()
+            && ut.getSpace() > 0;
+    }
+
+    /**
+     * Buy a ship, preferably the one that the nation likes best.
+     *
+     * @param suits Which {@code UnitType}s are suitable.
+     * @return False if there is none, or not enough gold.
+     */
+    private boolean buyShip(Predicate<UnitType> suits) {
+        final UnitType preferred = getPlayer().getNation().getPreferredShip();
+        return buyShip(suits, (preferred == null) ? null
+            : Comparator.comparingInt(t ->
+                t.getId().equals(preferred.getId()) ? 0 : 1));
+    }
+
+    /**
+     * Buy a ship.
+     *
+     * @param suits Which {@code UnitType}s are suitable.
+     * @param order The best first, or null for any.
+     * @return False if there is none, or not enough gold.
+     */
+    private boolean buyShip(Predicate<UnitType> suits,
+                            Comparator<UnitType> order) {
         final List<UnitType> unitTypes = new ArrayList<>(transform(getSpecification().getUnitTypeList(),
-                ut -> ut.hasAbility(Ability.NAVAL_UNIT)
-                    && ut.isAvailableTo(getPlayer())
-                    && ut.hasPrice()
-                    && ut.getSpace() > 0));
-        Collections.shuffle(unitTypes);
+                ut -> isShipForSale(ut) && suits.test(ut)));
+        if (order == null) Collections.shuffle(unitTypes);
+        else unitTypes.sort(order);
         if (unitTypes.isEmpty()) {
             return false;
         }
@@ -2503,10 +4361,21 @@ public class EuropeanAIPlayer extends MissionAIPlayer {
         if (purchasePrice > getPlayer().getGold()) {
             return false;
         }
+
+        Colony port = getPlayer().getColonyList().stream()
+            .filter(c -> c.isConnectedPort() && net.sf.freecol.common.model.ShipMarket.available(c))
+            .findFirst().orElse(null);
+        if (port != null) return askServer().tradeShip(port,unitTypes.get(0),null);
         
         getPlayer().modifyGold(-purchasePrice);
         final List<Unit> createdUnit = ((ServerPlayer) getPlayer()).createUnits(List.of(au), getPlayer().getEurope(), getAIRandom());
         return true;
+    }
+
+    private boolean needsMoreEscorts() {
+        final Player player = getPlayer();
+        return count(player.getUnits(), u -> u.isMounted() && u.isArmed())
+            < count(player.getUnits(), u -> u.hasAbility(Ability.BOMBARD));
     }
 
     private boolean needsMoreDragoons() {
@@ -2514,11 +4383,11 @@ public class EuropeanAIPlayer extends MissionAIPlayer {
     }
     
     private boolean reallyNeedsMoreDragoons() {
-        return getAIColonies().size() + 1 > getAIUnits().stream().filter(au -> au.getUnit().isMounted() && au.getUnit().isArmed()).count();
+        return getArmySize(getAIColonies().size() + 1) > getAIUnits().stream().filter(au -> au.getUnit().isMounted() && au.getUnit().isArmed()).count();
     }
     
     public boolean reallyNeedsMoreArtillery() {
-        return getAIColonies().size() / 2 + 1 > getAIUnits().stream().filter(au -> au.getUnit().hasAbility(Ability.BOMBARD)).count();
+        return getArmySize(getAIColonies().size() / 2 + 1) > getAIUnits().stream().filter(au -> au.getUnit().hasAbility(Ability.BOMBARD)).count();
     }
     
     public boolean needsMoreArtillery() {
@@ -2708,9 +4577,27 @@ public class EuropeanAIPlayer extends MissionAIPlayer {
                                            IndianDemandAction accept) {
         // FIXME: make a better choice, check whether the colony is
         // well defended
-        return ("conquest".equals(getAIAdvantage()))
+        return (getAIWeight("acceptNativeDemands", 0.0) > 0.0)
             ? IndianDemandAction.INDIAN_DEMAND_ACCEPT
             : IndianDemandAction.INDIAN_DEMAND_REJECT;
+    }
+
+    /**
+     * What a nation that lives by trade with all comers makes of some
+     * goods: it sells cheaper than the market, and pays more for what
+     * it is short of (see {@link #getGoodsWeight}).
+     *
+     * @param goods The {@code Goods} on offer.
+     * @param selling True if it is ours, false if we buy.
+     * @return The value for us in gold, negative if we sell.
+     */
+    public int getSmugglersPrice(Goods goods, boolean selling) {
+        final Market market = getPlayer().getMarket();
+        final int price = (market == null) ? 2 * goods.getAmount()
+            : market.getSalePrice(goods.getType(), goods.getAmount());
+        return (selling) ? -price
+            : (int)Math.round(price * getGoodsWeight(goods.getType())
+                * (1.0 - getPlayer().getTax() / 100.0));
     }
 
     /**
@@ -2723,6 +4610,7 @@ public class EuropeanAIPlayer extends MissionAIPlayer {
         final boolean franklin
             = other.hasAbility(Ability.ALWAYS_OFFERED_PEACE);
         final java.util.Map<TradeItem, Integer> scores = new HashMap<>();
+        final boolean endWar = canMakePeace(other);
         TradeItem peace = null;
         TradeStatus result = null;
         LogBuilder lb = new LogBuilder(64);
@@ -2736,8 +4624,27 @@ public class EuropeanAIPlayer extends MissionAIPlayer {
             for (TradeItem item : agreement.getItems()) {
                 if (item instanceof StanceTradeItem) {
                     getNationSummary(other); // Freshen the name summary cache
-                }                    
+                } else if (item instanceof InciteTradeItem
+                    && item.getVictim() != null) {
+                    getNationSummary(item.getVictim()); // Strength of the victim
+                }
                 int score = item.evaluateFor(player);
+                if (item instanceof TradeAgreementTradeItem) {
+                    score = (item.isValid()) ? evaluateTradeAgreement(other)
+                        : TradeItem.INVALID_TRADE_ITEM;
+                } else if (item instanceof GoodsTradeItem && item.getSource() == player
+                    && isEssential(item.getGoods().getType())
+                    && !isSpare(item.getGoods(), other)) {
+                    score = TradeItem.INVALID_TRADE_ITEM; // Not for sale
+                } else if (item instanceof GoodsTradeItem
+                    && player.isAlwaysAllowedToTrade()
+                    && score != TradeItem.INVALID_TRADE_ITEM) {
+                    score = getSmugglersPrice(item.getGoods(),
+                        item.getSource() == player);
+                } else if (item instanceof MapTradeItem && item.getSource() == player
+                    && player.getStance(other) == Stance.ALLIANCE) {
+                    score /= 3; // Allies may know where we are
+                }
                 if (item instanceof ColonyTradeItem) {
                     if (item.getSource() == player) {
                         colonies++;
@@ -2747,7 +4654,14 @@ public class EuropeanAIPlayer extends MissionAIPlayer {
                 } else if (item instanceof StanceTradeItem) {
                     // Handle some special cases
                     switch (item.getStance()) {
-                    case ALLIANCE: case CEASE_FIRE:
+                    case ALLIANCE:
+                        if (franklin) {
+                            peace = item;
+                            score = 0;
+                        }
+                        score = evaluateAlliance(other, score);
+                        break;
+                    case CEASE_FIRE:
                         if (franklin) {
                             peace = item;
                             score = 0;
@@ -2761,6 +4675,15 @@ public class EuropeanAIPlayer extends MissionAIPlayer {
                         break;
                     default:
                         break;
+                    }
+                    if (item == peace) {
+                        ; // Free
+                    } else if (endWar && (item.getStance() == Stance.PEACE
+                            || item.getStance() == Stance.CEASE_FIRE)) {
+                        score = evaluatePeace(other);
+                        if (franklin) score = Math.max(score, 0);
+                    } else {
+                        score = weighPeace(item, score);
                     }
                 }
                 if (score == TradeItem.INVALID_TRADE_ITEM) {
@@ -2780,6 +4703,11 @@ public class EuropeanAIPlayer extends MissionAIPlayer {
             } else if (unacceptable == 0 && value >= 0) { // Accept if all good
                 result = TradeStatus.ACCEPT_TRADE;
                 lb.add("  All accepted at ", value, ".");
+            } else if (endWar && unacceptable == 0 && agreement.getVersion() <= 5
+                && any(agreement.getItems(), i -> i.getStance() == Stance.PEACE)
+                && demandTribute(agreement, other, -value)) {
+                result = TradeStatus.PROPOSE_TRADE;
+                lb.add("  Demands ", -value, " more for peace.");
             } else { // If too many items are unacceptable, reject
                 double ratio = (double)unacceptable
                     / (unacceptable + agreement.getItems().size());
@@ -2827,7 +4755,7 @@ public class EuropeanAIPlayer extends MissionAIPlayer {
                     if (value >= 50 && item instanceof GoldTradeItem) {
                         // Counter offer smaller amount of gold, FIXME: magic#
                         GoldTradeItem gti = (GoldTradeItem)item;
-                        gti.setGold(gti.getGold() - value / 2);
+                        gti.setGold(value / 2);
                         value /= 2;
                         lb.add("  Reducing gold item to ", gti.getGold(), ".");
                     } else {
@@ -2857,7 +4785,26 @@ public class EuropeanAIPlayer extends MissionAIPlayer {
     @Override
     public NativeTradeAction handleTrade(NativeTradeAction action,
                                          NativeTrade nt) {
-        return NativeTradeAction.NAK_INVALID;
+        // One sale in a visit, at the price that the natives offer.
+        if (action == NativeTradeAction.ACK_OPEN) {
+            final NativeTradeItem best = maximize(nt.getUnitToSettlement(),
+                NativeTradeItem::priceIsValid,
+                Comparator.comparingInt(NativeTradeItem::getPrice));
+            if (best != null && best.getPrice() > 0) {
+                nt.setItem(best);
+                return NativeTradeAction.SELL;
+            }
+        }
+        return NativeTradeAction.CLOSE;
+    }
+
+    /**
+     * {@inheritDoc}
+     */
+    @Override
+    public void nativeTradeHandler(NativeTradeAction action, NativeTrade nt) {
+        // The natives have already closed the session if they refuse.
+        if (!action.isClosing()) super.nativeTradeHandler(action, nt);
     }
 
 
@@ -2932,7 +4879,7 @@ public class EuropeanAIPlayer extends MissionAIPlayer {
      */
     @Override
     public boolean acceptMercenaries() {
-        return getPlayer().isAtWar() || "conquest".equals(getAIAdvantage());
+        return getPlayer().isAtWar() || getAIWeight("acceptMercenaries", 0.0) > 0.0;
     }
 
     /**
@@ -2942,7 +4889,7 @@ public class EuropeanAIPlayer extends MissionAIPlayer {
     public FoundingFather selectFoundingFather(List<FoundingFather> ffs) {
         final int age = getGame().getAge();
         FoundingFather bestFather = null;
-        int bestWeight = Integer.MIN_VALUE;
+        double bestWeight = Double.NEGATIVE_INFINITY;
         for (FoundingFather father : ffs) {
             if (father == null) continue;
 
@@ -2955,13 +4902,58 @@ public class EuropeanAIPlayer extends MissionAIPlayer {
                 break;
             }
 
-            int weight = father.getWeight(age);
+            double weight = father.getWeight(age) * getFatherInterest(father);
             if (weight > bestWeight) {
                 bestWeight = weight;
                 bestFather = father;
             }
         }
         return bestFather;
+    }
+
+    /**
+     * How well does a founding father suit the character of this player?
+     *
+     * @param father The {@code FoundingFather} to consider.
+     * @return A factor, one if this player has no profile.
+     */
+    private double getFatherInterest(FoundingFather father) {
+        final AIProfile profile = getAIProfile();
+        if (profile == null) return 1.0;
+        int preference;
+        switch (father.getType()) {
+        case TRADE:
+            preference = profile.getCommerce();
+            break;
+        case EXPLORATION:
+            preference = profile.getExpansion();
+            break;
+        case MILITARY:
+            preference = Math.max(profile.getAggression(), profile.getNaval());
+            break;
+        case POLITICAL:
+            preference = profile.getDevelopment();
+            break;
+        default:
+            preference = profile.getCooperation();
+            break;
+        }
+        // Twice, as the fathers differ a lot in weight.  Liberty lets
+        // colonies grow, so the fathers that bring more count double.
+        return Math.pow(AIProfile.getPreferenceMultiplier(preference), 2)
+            * ((isForLiberty(father)) ? LIBERTY_FATHER : 1.0);
+    }
+
+    /**
+     * Does a founding father bring more liberty?
+     *
+     * @param father The {@code FoundingFather} to consider.
+     * @return True if it changes the liberty made or the membership.
+     */
+    private boolean isForLiberty(FoundingFather father) {
+        return father.hasModifier(Modifier.SOL)
+            || any(getSpecification().getLibertyGoodsTypeList(),
+                gt -> father.hasModifier(gt.getId()));
     }
 
     /**
@@ -3029,6 +5021,29 @@ public class EuropeanAIPlayer extends MissionAIPlayer {
     
 
     // Serialization
+
+    private static final String STRATEGY_TAG = "strategy";
+
+    /**
+     * {@inheritDoc}
+     */
+    @Override
+    protected void writeAttributes(FreeColXMLWriter xw) throws XMLStreamException {
+        super.writeAttributes(xw);
+
+        if (strategy != null) xw.writeAttribute(STRATEGY_TAG, strategy);
+    }
+
+    /**
+     * {@inheritDoc}
+     */
+    @Override
+    protected void readAttributes(FreeColXMLReader xr) throws XMLStreamException {
+        super.readAttributes(xr);
+
+        // Absent in older saves: then determined on the next turn.
+        strategy = xr.getAttribute(STRATEGY_TAG, AIStrategy.class, (AIStrategy)null);
+    }
 
     // getXMLTagName not needed, uses parent
 }

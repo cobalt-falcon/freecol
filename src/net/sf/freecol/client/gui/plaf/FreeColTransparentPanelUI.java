@@ -47,15 +47,10 @@ public class FreeColTransparentPanelUI extends BasicPanelUI {
             throw new RuntimeException("FreeColTransparentPanelUI can only be used on components which are !isOpaque(): " + c);
         }
 
-        int width = c.getWidth();
-        int height = c.getHeight();
-
-        Graphics2D g2 = (Graphics2D)g;
-        Composite oldComposite = g2.getComposite();
-        g2.setComposite(AlphaComposite.getInstance(AlphaComposite.SRC_OVER, 0.6f));
-        g2.setColor(Color.WHITE);
-        g2.fillRect(0, 0, width, height);
-        g2.setComposite(oldComposite);
+        Graphics2D wood = (Graphics2D) g.create();
+        wood.setComposite(AlphaComposite.getInstance(AlphaComposite.SRC_OVER, 0.92f));
+        LAFUtilities.drawTiledImage(net.sf.freecol.client.gui.ImageLibrary.getPanelBackground(), wood, c, null);
+        wood.dispose();
     }
 
 }

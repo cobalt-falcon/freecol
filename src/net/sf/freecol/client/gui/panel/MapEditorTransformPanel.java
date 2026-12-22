@@ -55,6 +55,7 @@ import net.sf.freecol.common.i18n.Messages;
 import net.sf.freecol.common.model.Area;
 import net.sf.freecol.common.model.Direction;
 import net.sf.freecol.common.model.IndianNationType;
+import net.sf.freecol.common.model.IndianSettlement;
 import net.sf.freecol.common.model.LostCityRumour;
 import net.sf.freecol.common.model.ModelMessage;
 import net.sf.freecol.common.model.Nation;
@@ -227,12 +228,17 @@ public final class MapEditorTransformPanel extends FreeColPanel {
             if (!t.isLand() || t.hasSettlement()) return;
             UnitType skill = first(((IndianNationType)getNativeNation().getType())
                 .getSkills()).getObject();
-            Player nativePlayer = getGame().getPlayerByNation(getNativeNation());
+            Player nativePlayer = getNativePlayer();
             if (nativePlayer == null) return;
             String name = nativePlayer.getSettlementName(null);
             ServerIndianSettlement sis
                 = new ServerIndianSettlement(t.getGame(),
                     nativePlayer, name, t, false, skill, null);
+            // A new settlement: medium for a nation of fewer, larger
+            // settlements, small otherwise; change it in its dialog.
+            sis.setSettlementSize(net.sf.freecol.common.model.Nation.FEWER_LARGER
+                    .equals(getNativeNation().getSettlementPattern())
+                ? IndianSettlement.MEDIUM : IndianSettlement.SMALL);
             nativePlayer.addSettlement(sis);
             sis.placeSettlement(true);
             sis.addUnits(null);
@@ -295,6 +301,7 @@ public final class MapEditorTransformPanel extends FreeColPanel {
 
     /** A native nation to use for native settlement type and skill. */
     private static Nation nativeNation;
+    private static String nativePlayerId;
 
     private final JPanel listPanel;
     private JToggleButton settlementButton;
@@ -373,6 +380,27 @@ public final class MapEditorTransformPanel extends FreeColPanel {
      */
     public static void setNativeNation(Nation newNativeNation) {
         nativeNation = newNativeNation;
+        nativePlayerId = null;
+    }
+
+    public static void setNativePlayer(Player player) {
+        setNativeNation(player.getNation());
+        nativePlayerId = player.getId();
+    }
+
+    private Player getNativePlayer() {
+        List<Player> candidates = getGame().getPlayersByNationId(getNativeNation().getId());
+        for (Player p : candidates) {
+            if (!p.isDead() && p.getId().equals(nativePlayerId)) return p;
+        }
+        candidates.removeIf(Player::isDead);
+        if (candidates.isEmpty()) return null;
+        Player chosen = candidates.size() == 1 ? candidates.get(0)
+            : getGUI().getChoice(StringTemplate.key("nation"), "cancel",
+                transform(candidates, alwaysTrue(), p -> new ChoiceItem<>(
+                    Messages.message(p.getNationLabel()) + " (" + p.getName() + ")", p)));
+        if (chosen != null) nativePlayerId = chosen.getId();
+        return chosen;
     }
     
     /**

@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- One rules type per file; see data/base/how-to.md, "Rules folders". -->
+<building-types>
+  <building-type id="model.building.stables"
+                 extends="model.building.country"
+                 upgrades-from="model.building.country"
+                 upkeep="5">
+    <production unattended="true">
+      <input goods-type="model.goods.food" value="1"/>
+      <output goods-type="model.goods.horses" value="1"/>
+    </production>
+    <required-goods id="model.goods.hammers"
+                    value="64"/>
+    <modifier id="model.modifier.breedingDivisor" index="60"
+              type="multiplicative" value="0.5" />
+  </building-type>
+</building-types>

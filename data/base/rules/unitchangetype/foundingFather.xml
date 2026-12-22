@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- One rules type per file; see data/base/how-to.md, "Rules folders". -->
+<unit-change-types>
+  <unit-change-type id="model.unitChange.foundingFather">
+    <unit-type-change id="model.unitChange.foundingFather.indianConvert"
+                      from="model.unit.indianConvert"
+                      to="model.unit.freeColonist" probability="100">
+      <scope ability-id="model.ability.upgradeConvert" ability-value="true"/>
+    </unit-type-change>
+  </unit-change-type>
+</unit-change-types>

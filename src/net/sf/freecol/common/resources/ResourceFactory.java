@@ -95,6 +95,8 @@ public class ResourceFactory {
                 }
             } else if (key.startsWith("sound.")) {
                 resource = new AudioResource(cachingKey, uri);
+            } else if (pathPart.toLowerCase(java.util.Locale.ROOT).endsWith(".svg")) {
+                resource = new SVGImageResource(cachingKey, uri);
             } else {
                 resource = new ImageResource(cachingKey, uri);
             }

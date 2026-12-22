@@ -30,6 +30,7 @@ import net.sf.freecol.client.gui.option.BooleanOptionUI;
 import net.sf.freecol.client.gui.panel.Utility;
 import net.sf.freecol.common.io.FreeColDirectories;
 import net.sf.freecol.common.option.GameOptions;
+import net.sf.freecol.common.option.OptionGroup;
 
 
 /**
@@ -47,14 +48,31 @@ public final class GameOptionsDialog extends OptionsDialog {
      */
     public GameOptionsDialog(FreeColClient freeColClient, JFrame frame,
                              boolean editable) {
-        super(freeColClient,
-              freeColClient.getGame().getGameOptions(), GameOptions.TAG,
+        this(freeColClient, frame, editable,
+             freeColClient.getGame().getGameOptions(),
+             freeColClient.getSinglePlayer());
+    }
+
+    /**
+     * Creates a game options dialog for a given option group, such as
+     * the one of a specification for a game not yet started.
+     *
+     * @param freeColClient The {@code FreeColClient} for the game.
+     * @param frame The owner frame.
+     * @param editable Whether the game options can be modified.
+     * @param group The game options {@code OptionGroup}.
+     * @param singlePlayer True for a single player game.
+     */
+    public GameOptionsDialog(FreeColClient freeColClient, JFrame frame,
+                             boolean editable, OptionGroup group,
+                             boolean singlePlayer) {
+        super(freeColClient, group, GameOptions.TAG,
               FreeColDirectories.GAME_OPTIONS_FILE_NAME, GameOptions.TAG, editable);
 
         // Set special cases
         // Disable victory option "All humans defeated"
         // when playing single player
-        if (isEditable() && freeColClient.getSinglePlayer()) {
+        if (isEditable() && singlePlayer) {
             BooleanOptionUI comp = (BooleanOptionUI) getOptionUI()
                 .getOptionUI(GameOptions.VICTORY_DEFEAT_HUMANS);
             if (comp != null) {

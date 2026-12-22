@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<resource-types>
+  <resource-type id="model.resource.gold" minimum-value="60" maximum-value="250">
+    <modifier id="model.goods.gold" index="10" type="additive" value="1" />
+  </resource-type>
+</resource-types>

@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- One rules type per file; see data/base/how-to.md, "Rules folders". -->
+<unit-change-types>
+  <unit-change-type id="model.unitChange.capture" owner-change="true">
+    <unit-type-change id="model.unitChange.capture.veteranSoldier"
+                      from="model.unit.veteranSoldier"
+                      to="model.unit.freeColonist" probability="100"/>
+    <unit-type-change id="model.unitChange.capture.colonialRegular"
+                      from="model.unit.colonialRegular"
+                      to="model.unit.veteranSoldier" probability="100"/>
+    <unit-type-change id="model.unitChange.capture.jesuitMissionary"
+                      from="model.unit.jesuitMissionary"
+                      to="model.unit.freeColonist" probability="100"/>
+  </unit-change-type>
+</unit-change-types>

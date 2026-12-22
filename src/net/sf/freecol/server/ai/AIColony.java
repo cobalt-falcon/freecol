@@ -313,7 +313,14 @@ public final class AIColony extends AIObject implements PropertyChangeListener {
                 && (validAIU = getAIUnit(u)) != null
                 && validAIU.isAvailableForWork(colony);
         };                
+        int guards = (getAIOwner() instanceof EuropeanAIPlayer)
+            ? ((EuropeanAIPlayer)getAIOwner()).getGarrison() : 0;
         for (Unit u : transform(tile.getUnits(), workerPred)) {
+            // The guard does not go to work, unless there is nobody else.
+            if (guards > 0 && u.isArmed() && !workers.isEmpty()) {
+                guards--;
+                continue;
+            }
             workers.add(u);
             was.add(new UnitWas(u));
         }
@@ -405,6 +412,17 @@ public final class AIColony extends AIObject implements PropertyChangeListener {
         for (Unit u : tile.getUnitList()) {
             final AIUnit aiu = getAIUnit(u);
             if (!aiu.trySomeUsefulMission(colony, lb)) result.add(aiu);
+        }
+
+        // Whoever came to work here and found no place is free to go
+        // elsewhere: another colony, a new one, or other work.
+        for (Unit u : transform(tile.getUnits(), Unit::isPerson)) {
+            final AIUnit aiu = getAIUnit(u);
+            if (aiu != null && aiu.getMission() instanceof net.sf.freecol.server.ai.mission.WorkInsideColonyMission
+                && aiu.getMission().getTarget() == colony) {
+                lb.add(", no place for ", u);
+                aiu.removeMission();
+            }
         }
 
         // Log the changes.
@@ -1025,6 +1043,11 @@ public final class AIColony extends AIObject implements PropertyChangeListener {
         final int priorityDecay = 5;
         final int multipleBonus = 5;
         final int multipleMax = 5;
+
+        // Some nations keep their colonies small.
+        final int most = (int)getAIMain().getAIPlayer(colony.getOwner())
+            .getAIWeight("colonySize", 0.0);
+        if (most > 0 && colony.getUnitCount() >= most) return;
 
         // Build a list of goods types the colony is producing,
         // in order of amount.

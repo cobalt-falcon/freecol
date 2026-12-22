@@ -525,6 +525,12 @@ public final class GoodsType extends FreeColSpecObjectType {
         buildableTypes.addAll(spec.getRolesList());
         forEach(flatten(buildableTypes, BuildableType::getRequiredGoods),
                 ag -> ag.getType().buildingMaterial = true);
+        // Refined goods that count as a building material are one too
+        for (GoodsType g : spec.getGoodsTypeList()) {
+            if (g.madeFrom != null && g.getStoredAs().buildingMaterial) {
+                g.buildingMaterial = true;
+            }
+        }
 
         // Set makes attribute
         for (GoodsType g : spec.getGoodsTypeList()) {

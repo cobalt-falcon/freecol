@@ -45,6 +45,7 @@
       <xs:attribute name="activeUnit" type="UnitId" use="optional" />
       <xs:attribute name="debug" type="xs:string" use="optional" />
       <xs:attribute name="owner" type="xs:string" use="required" />
+      <xs:attribute name="modManifest" type="xs:string" use="optional" />
       <xs:attribute name="publicServer" type="xs:boolean" use="required" />
       <xs:attribute name="randomState" type="xs:string" use="required" />
       <xs:attribute name="singleplayer" type="xs:boolean" use="required" />

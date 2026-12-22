@@ -68,11 +68,13 @@ import net.sf.freecol.client.gui.dialog.Parameters;
 import net.sf.freecol.client.gui.mapviewer.GUIMessage;
 import net.sf.freecol.client.gui.mapviewer.MapAsyncPainter;
 import net.sf.freecol.client.gui.mapviewer.MapViewer;
+import net.sf.freecol.client.gui.mapviewer.MapViewerBounds;
 import net.sf.freecol.client.gui.mapviewer.MapViewerState;
 import net.sf.freecol.client.gui.mapviewer.TileViewer;
 import net.sf.freecol.client.gui.panel.ColonyPanel;
 import net.sf.freecol.client.gui.panel.CornerMapControls;
 import net.sf.freecol.client.gui.panel.FreeColImageBorder;
+import net.sf.freecol.client.gui.panel.EuropePanel;
 import net.sf.freecol.client.gui.panel.FreeColPanel;
 import net.sf.freecol.client.gui.panel.InformationPanel;
 import net.sf.freecol.client.gui.panel.MapControls;
@@ -106,6 +108,7 @@ import net.sf.freecol.common.model.Game;
 import net.sf.freecol.common.model.Goods;
 import net.sf.freecol.common.model.GoodsType;
 import net.sf.freecol.common.model.HighScore;
+import net.sf.freecol.common.model.Fort;
 import net.sf.freecol.common.model.IndianSettlement;
 import net.sf.freecol.common.model.Location;
 import net.sf.freecol.common.model.ModelMessage;
@@ -170,6 +173,8 @@ public class SwingGUI extends GUI {
 
     /** A persistent image cache. */
     private final ImageCache imageCache;
+    private long imageCacheResourceVersion = ResourceManager.getResourceVersion();
+    private long heraldryPreparedVersion = -1;
 
     /** The fixed/unscaled image library used by panels et al. */
     private ImageLibrary fixedImageLibrary;
@@ -203,6 +208,15 @@ public class SwingGUI extends GUI {
 
     /** Has a goto operation started? */
     private boolean gotoStarted = false;
+    private net.sf.freecol.common.model.Map.PathSearch gotoSearch;
+    private javax.swing.Timer gotoSearchTimer;
+    private Unit gotoRequestUnit;
+    private Tile gotoRequestStart, gotoRequestTile;
+    private int gotoRequestMoves, gotoRequestTurn;
+    private boolean gotoCommitRequested;
+
+    /** Map clicks select/interact; only explicit navigation may reposition the camera. */
+    private boolean mapClickSelection;
 
 
     /**
@@ -265,88 +279,65 @@ public class SwingGUI extends GUI {
      * @param unitLabel The unit label to animate.
      */
     private void animate(Animation a, JLabel unitLabel) {
-        final List<Tile> tiles = a.getTiles();
-        // Calculate the union of the bounds for all the tiles in the
-        // animation, this is the area that will need to be repainted
-        // as the animation progresses 
-        Rectangle bounds = null;
-        for (Tile t : tiles) {
-            Rectangle r = this.mapViewer.getMapViewerBounds().calculateDrawnTileBounds(t);
-            bounds = (bounds == null) ? r : bounds.union(r);
+        Rectangle bounds = unitLabel.getBounds();
+        for (Tile t : a.getTiles()) {
+            Point position = mapViewer.getMapViewerState().getUnitAnimator()
+                .getAnimationPosition(unitLabel, t);
+            bounds.add(new Rectangle(position, unitLabel.getSize()));
         }
-
-        // Define a callback to wrap Canvas.paintImmediately(Rectangle)
-        final Canvas can = this.canvas;
-        final Rectangle aBounds = bounds;
-        final Animations.Procedure painter = new Animations.Procedure() {
-                public void execute() {
-                    can.paintImmediately(aBounds);
-                }
-            };
-
-        // Delegate to the animation
-        a.executeWithLabel(unitLabel, painter);
+        // Include the small recoil offset of combat animations.
+        int padding = scaledImageLibrary.scaleInt(8);
+        bounds.grow(padding, padding);
+        Rectangle dirty = bounds.intersection(canvas.getVisibleRect());
+        a.executeWithLabel(unitLabel, () -> canvas.paintImmediately(dirty));
     }
     
     /**
      * Perform some animations.
      *
      * @param animations The {@code Animation}s to perform.
+     * @param follow Whether to move the camera to the action.
      */
-    private void animations(final List<Animation> animations) {
+    private void animations(final List<Animation> animations, boolean follow) {
         if (animations.isEmpty()) return;
 
-        // Special case for first animation, which should respect the
-        // ALWAYS_CENTER option.  We assume the others remain sufficiently
-        // visible because calling paintImmediately every time would be slow
-        final boolean center = getClientOptions()
-            .getBoolean(ClientOptions.ALWAYS_CENTER);
-        Tile first = animations.get(0).getTiles().get(0);
-        if (center && first != getFocus()) {
-            this.mapViewer.getMapViewerBounds().setFocus(first);
-        }
-
         invokeNowOrWait(() -> {
-            /*
-             * We might have switched active unit. In that case, we have to refocus
-             * after the animation has completed.
-             */
-            final Tile originalFocus = mapViewer.getMapViewerState().getActiveUnit() != null ? mapViewer.getMapViewerBounds().getFocus() : null;
+            final MapViewerBounds bounds = mapViewer.getMapViewerBounds();
             final List<Tile> allTiles = animations
                     .stream()
                     .map(a -> a.getTiles())
                     .flatMap(Collection::stream)
                     .collect(Collectors.toList());
-            
-            // Insist that tiles are visible (assume changeFocus centers
-            // sufficiently well that if one is good the rest will be)
-            for (Tile t : allTiles) {
-                if (!this.mapViewer.getMapViewerBounds().onScreen(t)) {
-                    this.mapViewer.getMapViewerBounds().setFocus(t);
-                    break;
-                }
+            if (!canvas.isShowing() || (!follow && allTiles.stream().noneMatch(bounds::isTileInViewport))) {
+                return;
             }
-            
-            final List<JLabel> animatedUnitLabels = new ArrayList<>();
-            try {
-                animatedUnitLabels.addAll(prepareUnitLabelsForAnimation(animations));
 
-                // Always completely update the screen before starting the animation
-                // as focus may have changed
-                this.mapViewer.getMapViewerRepaintManager().markAsDirty();
-                paintImmediately();
-                                
+            boolean cameraMoved = follow && getClientOptions().getBoolean(ClientOptions.ALWAYS_CENTER)
+                && bounds.setFocus(allTiles.get(0));
+            final Tile originalFocus = bounds.getFocus();
+            if (follow && allTiles.stream().noneMatch(bounds::isTileInViewport)) {
+                cameraMoved |= bounds.setFocus(allTiles.get(0));
+            }
+            final List<JLabel> animatedUnitLabels = prepareUnitLabelsForAnimation(animations);
+            try {
+                mapViewer.getMapViewerRepaintManager().markAsDirty(allTiles);
+                if (cameraMoved) paintImmediately();
                 for (int i=0; i<animations.size(); i++) {
                     animate(animations.get(i), animatedUnitLabels.get(i));
                 }
             } finally {
-                if (originalFocus != null && mapViewer.getMapViewerBounds().setFocus(originalFocus)) {
-                    repaint();
-                }
+                boolean restoredFocus = follow && mapViewer.getMapViewerState().getActiveUnit() != null
+                    && bounds.setFocus(originalFocus);
                 for (int i=0; i<animations.size(); i++) {
                     final Unit unit = animations.get(i).getUnit();
                     final JLabel unitLabel = animatedUnitLabels.get(i);
                     releaseUnitOutForAnimation(unit, unitLabel);
+                }
+                mapViewer.getMapViewerRepaintManager().markAsDirty(allTiles);
+                if (restoredFocus) {
+                    repaint();
+                } else {
+                    for (Tile tile : allTiles) canvas.repaint(bounds.calculateDrawnTileBounds(tile));
                 }
             }
         });
@@ -357,8 +348,6 @@ public class SwingGUI extends GUI {
         this.mapViewer.getMapViewerState().getUnitAnimator().releaseUnitOutForAnimation(unit);
         if (!this.mapViewer.getMapViewerState().getUnitAnimator().isOutForAnimation(unit)) {
             this.canvas.animationLabel(unitLabel, false);
-            mapViewer.getMapViewerRepaintManager().markAsDirty();
-            repaint();
         }
     }
 
@@ -371,7 +360,7 @@ public class SwingGUI extends GUI {
             
             final Unit unit = a.getUnit();
             boolean newLabel = !this.mapViewer.getMapViewerState().getUnitAnimator().isOutForAnimation(unit);
-            JLabel unitLabel = this.mapViewer.getMapViewerState().getUnitAnimator().enterUnitOutForAnimation(unit);
+            JLabel unitLabel = this.mapViewer.getMapViewerState().getUnitAnimator().enterUnitOutForAnimation(unit, a.getFacing());
             animatedUnitLabels.add(unitLabel);
             List<Point> points = transform(a.getTiles(), alwaysTrue(),
                     (t) -> this.mapViewer.getMapViewerState().getUnitAnimator().getAnimationPosition(unitLabel, t));
@@ -450,7 +439,7 @@ public class SwingGUI extends GUI {
     private boolean changeActiveUnit(Unit newUnit) {
         final Unit oldUnit = getActiveUnit();
         
-        if (newUnit != null
+        if (!mapClickSelection && newUnit != null
         		&& newUnit.hasTile()
         		&& !mapViewer.getMapViewerBounds().onScreen(newUnit.getTile())) {
         	this.mapViewer.getMapViewerBounds().setFocus(newUnit.getTile());
@@ -465,6 +454,9 @@ public class SwingGUI extends GUI {
         
         this.mapViewer.getMapViewerState().setActiveUnit(newUnit);
         clearGotoPath();
+        // The old stack may expose a different unit now. Cursor movement alone
+        // no longer invalidates terrain, so invalidate actual unit-image changes here.
+        if (oldUnit != null && oldUnit.hasTile()) refreshTile(oldUnit.getTile());
         return true;
     }
     
@@ -493,8 +485,8 @@ public class SwingGUI extends GUI {
      * Also moves the focus tile to the selected tile if it differs
      * and either is not on screen, or with the focus override.
      *
-     * When the selected tile moves, the cursor needs to be redrawn, so
-     * a refresh of the old (if any) and new (if any) tile occurs.
+     * Moving the selected tile repaints the cursor overlay. The retained
+     * terrain images remain valid; unit-stack changes are invalidated separately.
      *
      * @param newTile The new {@code Tile} to select.
      * @param refocus If true force a refocus on all tile changes.
@@ -503,15 +495,16 @@ public class SwingGUI extends GUI {
     private boolean changeSelectedTile(Tile newTile, boolean refocus) {
         final Tile oldTile = getSelectedTile();
         final Tile oldFocus = getFocus();
-        refocus = newTile != null
+        refocus = !mapClickSelection && newTile != null
             && newTile != oldFocus
             && (oldFocus == null || refocus
                 || !this.mapViewer.getMapViewerBounds().onScreen(newTile));
         if (refocus) setFocus(newTile);
         if (newTile == oldTile) return false;
         this.mapViewer.getMapViewerState().setSelectedTile(newTile);
-        if (oldTile != null) refreshTile(oldTile);
-        if (newTile != null) refreshTile(newTile);
+        // The selection cursor is painted after the retained map buffers. Neither
+        // terrain, coasts nor ownership pixels changed when the cursor moved.
+        repaint();
         return true;
     }
 
@@ -521,15 +514,20 @@ public class SwingGUI extends GUI {
      * @param update Update the map controls if true.
      */
     private void changeDone(boolean update) {
+        changeDone(update, true);
+    }
+
+    private void changeDone(boolean update, boolean refreshActiveUnit) {
         final boolean cursorShouldBlink = getViewMode() == ViewMode.MOVE_UNITS && getActiveUnit() != null;
         mapViewer.getMapViewerState().setCursorBlinking(cursorShouldBlink);
             
         if (update) {
             updateMapControls();
             final Unit activeUnit = getActiveUnit();
-            if (activeUnit != null) {
+            if (refreshActiveUnit && activeUnit != null) {
                 refreshTile(activeUnit.getTile());
             }
+            repaint();
         }
         updateMenuBar();
     }
@@ -555,6 +553,12 @@ public class SwingGUI extends GUI {
      */
     private PopupPosition getPopupPosition(Tile tile) {
         if (tile == null) return PopupPosition.CENTERED;
+        if (mapClickSelection) {
+            Point point = this.mapViewer.getMapViewerBounds().calculateTilePosition(tile, true);
+            if (point == null) return PopupPosition.CENTERED;
+            return point.x < getMapViewDimension().width / 2
+                ? PopupPosition.CENTERED_RIGHT : PopupPosition.CENTERED_LEFT;
+        }
         int where = this.mapViewer.getMapViewerBounds().setOffsetFocus(tile);
         repaint();
         return (where > 0) ? PopupPosition.CENTERED_LEFT
@@ -591,6 +595,7 @@ public class SwingGUI extends GUI {
      * Starts a goto operation.
      */
     private void startGoto() {
+        cancelGotoSearch();
         this.gotoStarted = true;
         this.canvas.setCursor(Canvas.GO_CURSOR);
         if (this.mapViewer.getMapViewerState().changeGotoPath(null)) {
@@ -605,6 +610,7 @@ public class SwingGUI extends GUI {
      */
     private PathNode stopGoto() {
         PathNode ret = (this.gotoStarted) ? this.mapViewer.getMapViewerState().getGotoPath() : null;
+        cancelGotoSearch();
         this.gotoStarted = false;
         this.canvas.setCursor(null);
         if (this.mapViewer.getMapViewerState().changeGotoPath(null)) {
@@ -620,24 +626,69 @@ public class SwingGUI extends GUI {
      */     
     private void updateGotoTile(Tile tile) {
         final Unit unit = getActiveUnit();
+        if (gotoCommitRequested) return; // A released/clicked destination must not follow later mouse moves.
         if (tile == null || unit == null) {
             clearGotoPath();
         } else if (isGotoStarted()) {
-            // Do nothing if the tile has not changed.
-            PathNode oldPath = this.mapViewer.getMapViewerState().getGotoPath();
-            Tile lastTile = (oldPath == null) ? null
-                : oldPath.getLastNode().getTile();
-            if (lastTile == tile) return;
-
-            // Do not show a path if it will be invalid, avoiding calling
-            // the expensive path finder if possible.
-            PathNode newPath = (unit.getTile() == tile
-                || !tile.isExplored()
-                || !unit.getSimpleMoveType(tile).isLegal()) ? null
-                : unit.findPath(tile);
-            if (this.mapViewer.getMapViewerState().changeGotoPath(newPath)) {
-                repaint();
+            if (unit == gotoRequestUnit && tile == gotoRequestTile && unit.getTile() == gotoRequestStart
+                && unit.getMovesLeft() == gotoRequestMoves && getGame().getTurn().getNumber() == gotoRequestTurn) return;
+            cancelGotoSearch();
+            gotoRequestUnit = unit;
+            gotoRequestStart = unit.getTile();
+            gotoRequestTile = tile;
+            gotoRequestMoves = unit.getMovesLeft();
+            gotoRequestTurn = getGame().getTurn().getNumber();
+            if (mapViewer.getMapViewerState().changeGotoPath(null)) repaint();
+            // Unknown frontier tiles are handled by findPath's existing wrapper.
+            // Their terrain type is deliberately absent from the client model.
+            if (unit.getTile() == tile
+                || (tile.isExplored() && !unit.getSimpleMoveType(tile).isLegal())) return;
+            gotoSearch = getGame().getMap().createMapPathSearch(unit, tile);
+            if (gotoSearch == null) {
+                // Rare Europe/embark cases still use the established path wrapper.
+                if (mapViewer.getMapViewerState().changeGotoPath(unit.findPath(tile))) repaint();
+            } else {
+                if (gotoSearchTimer == null) {
+                    gotoSearchTimer = new javax.swing.Timer(1, event -> advanceGotoSearch());
+                    gotoSearchTimer.setCoalesce(true);
+                }
+                advanceGotoSearch();
             }
+        }
+    }
+
+    private void cancelGotoSearch() {
+        if (gotoSearchTimer != null) gotoSearchTimer.stop();
+        gotoSearch = null;
+        gotoRequestUnit = null;
+        gotoRequestStart = gotoRequestTile = null;
+        gotoCommitRequested = false;
+    }
+
+    private void advanceGotoSearch() {
+        if (gotoSearch == null) return;
+        Unit unit = gotoRequestUnit;
+        if (getGame() == null || unit == null || gotoRequestStart == null || unit.getGame() != getGame()
+            || !isGotoStarted() || unit != getActiveUnit() || unit.isDisposed()
+            || unit.getTile() != gotoRequestStart || unit.getMovesLeft() != gotoRequestMoves
+            || getGame().getMap() != gotoRequestStart.getMap()
+            || getGame().getTurn().getNumber() != gotoRequestTurn) {
+            cancelGotoSearch();
+            if (mapViewer.getMapViewerState().changeGotoPath(null)) repaint();
+            return;
+        }
+        // Yield between A* nodes. No extra thread races with the changing game model.
+        if (gotoSearch.advance(4_000_000L)) {
+            PathNode path = gotoSearch.getPath();
+            gotoSearch = null;
+            gotoSearchTimer.stop();
+            if (mapViewer.getMapViewerState().changeGotoPath(path)) repaint();
+            if (gotoCommitRequested) {
+                gotoCommitRequested = false;
+                traverseGotoPath();
+            }
+        } else {
+            gotoSearchTimer.start();
         }
     }
 
@@ -811,6 +862,7 @@ public class SwingGUI extends GUI {
      */
     @Override
     public void reconnectGUI(Unit active, Tile tile) {
+        fixedImageLibrary.prepareHeraldryImages(getGame().getLivePlayerList(), false);
         this.canvas.requestFocusInWindow();
         this.canvas.initializeInGame();
         closeMenus();
@@ -894,7 +946,7 @@ public class SwingGUI extends GUI {
                 } else {
                     Locale l = language.getLocale();
                     Messages.loadMessageBundle(l);
-                    Messages.loadModMessageBundle(l);
+                    Messages.loadActiveModMessageBundle(getClientOptions().getActiveMods(), l);
                     showInformationPanel(StringTemplate
                         .template("info.newLanguageSelected")
                         .addName("%language%", l.getDisplayName()));
@@ -981,7 +1033,8 @@ public class SwingGUI extends GUI {
         animations(Animations.unitAttack(getFreeColClient(),
                                          attacker, defender,
                                          attackerTile, defenderTile,
-                                         success, getMapScale()));
+                                         success, getMapScale()),
+                   getMyPlayer().owns(attacker) || getMyPlayer().owns(defender));
         refreshTilesForUnit(attacker, attackerTile, defenderTile);
     }
     
@@ -990,9 +1043,9 @@ public class SwingGUI extends GUI {
      */
     @Override
     public void animateUnitMove(Unit unit, Tile srcTile, Tile dstTile) {
-        animations(Animations.unitMove(getFreeColClient(),
-                unit, srcTile, dstTile, getMapScale()));
-        refreshTilesForUnit(unit, srcTile, dstTile);
+        boolean ownUnit = getMyPlayer().owns(unit);
+        animations(Animations.unitMove(getFreeColClient(), unit, srcTile, dstTile), ownUnit);
+        if (ownUnit) refreshTilesForUnit(unit, srcTile, dstTile);
     }
     
     /**
@@ -1041,6 +1094,25 @@ public class SwingGUI extends GUI {
                               String cancelKey, List<ChoiceItem<T>> choices) {
         return this.widgets.getChoice(tmpl, icon, cancelKey, choices,
                                       getPopupPosition(tile));
+    }
+
+    @Override
+    public Player getPlayerChoice(StringTemplate prompt, List<Player> players) {
+        return this.widgets.getPlayerChoice(prompt, players);
+    }
+
+    @Override
+    public UnitType getUnitTypeChoice(List<UnitType> unitTypes) {
+        return this.widgets.getUnitTypeChoice(unitTypes);
+    }
+
+    /**
+     * {@inheritDoc}
+     */
+    @Override
+    public <T> T getImageChoice(StringTemplate prompt,
+                                List<ChoiceItem<T>> choices) {
+        return this.widgets.getImageChoice(prompt, choices);
     }
 
     /**
@@ -1202,6 +1274,8 @@ public class SwingGUI extends GUI {
     @Override
     public void updateMenuBar() {
         this.canvas.updateMenuBar();
+        EuropePanel europe = this.canvas.getExistingFreeColPanel(EuropePanel.class);
+        if (europe != null) europe.refresh();
     }
 
     /**
@@ -1277,6 +1351,7 @@ public class SwingGUI extends GUI {
                 startGoto();
                 updateGotoTile(tile);
                 traverseGotoPath();
+                if (gotoCommitRequested) return;
             }
         }
         updateUnitPath();
@@ -1300,7 +1375,28 @@ public class SwingGUI extends GUI {
         if (unit == null || !isGotoStarted()) {
             return;
         }
+
+        // A ship cannot have a land destination. An adjacent shore command
+        // means disembark its passengers, using the same controller checks
+        // and passenger choices as a directional move, rather than a ship route.
+        final Tile shore = gotoRequestTile;
+        final Tile from = unit.getTile();
+        if (unit.isNaval() && from != null && shore != null
+            && shore.isLand() && !shore.hasSettlement()
+            && from.getDirection(shore) != null) {
+            final Direction direction = from.getDirection(shore);
+            stopGoto();
+            setUnitPath(null);
+            igc().moveUnit(unit, direction);
+            updateUnitPath();
+            repaint();
+            return;
+        }
         
+        if (gotoSearch != null) {
+            gotoCommitRequested = true;
+            return;
+        }
         setUnitPath(null);
 
         final PathNode path = stopGoto();
@@ -1480,7 +1576,18 @@ public class SwingGUI extends GUI {
         // Do not change active unit, we might come back to it
         change |= changeSelectedTile(tile, getClientOptions()
             .getBoolean(ClientOptions.ALWAYS_CENTER));
-        changeDone(change);
+        changeDone(change, false);
+    }
+
+    @Override
+    public void selectTile(Tile tile) {
+        boolean previous = mapClickSelection;
+        mapClickSelection = true;
+        try {
+            changeView(tile);
+        } finally {
+            mapClickSelection = previous;
+        }
     }
 
     /**
@@ -1489,12 +1596,13 @@ public class SwingGUI extends GUI {
     @Override
     public void changeView(Unit unit, boolean force) {
         boolean change = changeViewMode(ViewMode.MOVE_UNITS);
-        change |= changeActiveUnit(unit);
+        final boolean unitChanged = changeActiveUnit(unit);
+        change |= unitChanged;
         if (unit != null && unit.hasTile() && !force) {
             // Bring the selected tile along with the unit.
             change |= changeSelectedTile(unit.getTile(), true);
         }
-        changeDone(change || force);
+        changeDone(change || force, unitChanged || force);
     }
 
     /**
@@ -1547,6 +1655,7 @@ public class SwingGUI extends GUI {
      */
     @Override
     public void zoomInMap() {
+        this.canvas.finishWheelZoom();
         float scale = this.scaledImageLibrary.getScaleFactor();
         float newScale = scale + ImageLibrary.SCALE_STEP;
         if (scale < newScale && newScale <= getMaxScale()) {
@@ -1559,6 +1668,7 @@ public class SwingGUI extends GUI {
      */
     @Override
     public void zoomOutMap() {
+        this.canvas.finishWheelZoom();
         float scale = this.scaledImageLibrary.getScaleFactor();
         float newScale = scale - ImageLibrary.SCALE_STEP;
         if (ImageLibrary.MIN_SCALE <= newScale && newScale < scale) {
@@ -1566,9 +1676,25 @@ public class SwingGUI extends GUI {
         }
     }
 
+    @Override
+    public void zoomMapTo(float newScale, Point anchor) {
+        if (this.mapViewer == null || getGame() == null || getMap() == null) return;
+        newScale = Math.max(ImageLibrary.MIN_SCALE, constrainToMaxMapScale(newScale));
+        Point focus = new Point(this.mapViewer.getMapViewerBounds().getFocusMapPoint());
+        Dimension oldTile = this.scaledImageLibrary.getTileSize();
+        // Cache keys include dimensions; bounded caches retain reusable zoom levels.
+        this.mapViewer.changeScale(newScale);
+        Dimension newTile = this.scaledImageLibrary.getTileSize();
+        this.mapViewer.getMapViewerBounds().setFocusMapPoint(MainMapWheelZoom.anchoredFocus(
+            focus, anchor, this.canvas.getSize(), oldTile, newTile));
+        this.mapViewer.getMapViewerRepaintManager().markAsDirty();
+        getFreeColClient().updateActions();
+        this.canvas.repaint();
+    }
+
     private void changeMapScale(float newScale) {
         newScale = constrainToMaxMapScale(newScale);
-        imageCache.clear();
+        // Retain scaled images; resource reloads still invalidate both caches.
         if (this.mapViewer != null) {
             this.mapViewer.changeScale(newScale);
         }
@@ -1594,12 +1720,20 @@ public class SwingGUI extends GUI {
     public void reloadResources() {
         ResourceManager.reload();
         imageCache.clear();
+        imageCacheResourceVersion = ResourceManager.getResourceVersion();
         refresh();
     }
     
     public void prepareResources() {
         ResourceManager.prepare();
-        imageCache.clear();
+        if (imageCacheResourceVersion != ResourceManager.getResourceVersion()) {
+            imageCache.clear();
+            imageCacheResourceVersion = ResourceManager.getResourceVersion();
+        }
+        if (heraldryPreparedVersion != ResourceManager.getResourceVersion()) {
+            fixedImageLibrary.prepareHeraldryImages(java.util.List.of(), true);
+            heraldryPreparedVersion = ResourceManager.getResourceVersion();
+        }
         refresh();
     }
 
@@ -1623,6 +1757,16 @@ public class SwingGUI extends GUI {
      */
     @Override
     public void clickAt(int count, int x, int y) {
+        boolean previous = mapClickSelection;
+        mapClickSelection = true;
+        try {
+            handleMapClick(count, x, y);
+        } finally {
+            mapClickSelection = previous;
+        }
+    }
+
+    private void handleMapClick(int count, int x, int y) {
         if (mapViewer.getMapViewerState().isRangedAttackMode()) {
             final Tile tile = tileAt(x, y);
             final Unit activeUnit = mapViewer.getMapViewerState().getActiveUnit();
@@ -1646,8 +1790,9 @@ public class SwingGUI extends GUI {
         Unit other = null;
 
         if (!tile.isExplored()) { // Select unexplored tiles
-            setFocus(tile);
-        } else if (tile.hasSettlement()) { // Pop up settlements if any
+            changeView(tile);
+        } else if (tile.hasSettlement()
+            && !(tile.getSettlement() instanceof Fort)) { // Pop up settlements if any
             Settlement settlement = tile.getSettlement();
             if (settlement instanceof Colony) {
                 if (getMyPlayer().owns(settlement)) {
@@ -1682,14 +1827,10 @@ public class SwingGUI extends GUI {
                 }
                 changeView(other, false);
             } else { // Select the tile under the unit if it is not ours
-                setFocus(tile);
-            }
-        } else { // Otherwise select the tile in terrain mode on multiclick
-            if (count > 1) {
                 changeView(tile);
-            } else {
-                setFocus(tile);
             }
+        } else { // Select terrain without centering, for single and repeated clicks.
+            changeView(tile);
         }
     }    
 
@@ -1744,6 +1885,8 @@ public class SwingGUI extends GUI {
             showEuropePanel();
         } else if (fco instanceof IndianSettlement) {
             showIndianSettlementPanel((IndianSettlement)fco);
+        } else if (fco instanceof Fort) {
+            setFocus(((Fort)fco).getTile());
         } else if (fco instanceof Tile) {
             setFocus((Tile)fco);
         } else if (fco instanceof Unit) {
@@ -1801,6 +1944,13 @@ public class SwingGUI extends GUI {
         if (this.canvas != null) {
             this.canvas.repaint(0, 0, this.canvas.getWidth(), this.canvas.getHeight());
         }
+    }
+
+    @Override public void nationalIdentityChanged() {
+        fixedImageLibrary.prepareHeraldryImages(getGame().getLivePlayerList(), false);
+        PreparedImageIcon.invalidateContent();
+        if (canvas != null) canvas.nationalIdentityChanged();
+        refresh();
     }
     
     /**
@@ -1960,6 +2110,24 @@ public class SwingGUI extends GUI {
         });
         this.canvas.showFreeColPanel(dialog, PopupPosition.CENTERED, true);
     }
+
+    @Override
+    public void showModsDialog() {
+        if (getFreeColClient().getGame() != null) return;
+        if (canvas.getExistingFreeColPanel(net.sf.freecol.client.gui.panel.ModsPanel.class) != null) return;
+        try { net.sf.freecol.common.io.FreeColModFile.reloadMods(); }
+        catch (java.io.IOException ex) {
+            showErrorPanel(StringTemplate.template("mods.applyFailed").addName("%reason%", ex.getMessage()));
+            return;
+        }
+        canvas.showFreeColPanel(new net.sf.freecol.client.gui.panel.ModsPanel(getFreeColClient(),
+            () -> canvas.mainTitle()), PopupPosition.CENTERED_FORCED, true);
+    }
+
+    @Override public void showShipMarketPanel(Colony colony) {
+        canvas.showFreeColPanel(new net.sf.freecol.client.gui.panel.ShipMarketPanel(getFreeColClient(),colony),
+            PopupPosition.CENTERED_FORCED,true);
+    }
     
     /**
      * {@inheritDoc}
@@ -1977,17 +2145,22 @@ public class SwingGUI extends GUI {
         
         configureMigLayout(scaleFactor);
         
-        FreeColImageBorder.setScaleFactor(scaleFactor);
-        
         ResourceManager.setMods(getClientOptions().getActiveMods());
-        if (getClientOptions().getRange(ClientOptions.GRAPHICS_QUALITY) == ClientOptions.GRAPHICS_QUALITY_LOWEST) {
-            ImageResource.forceLowestQuality(true);
-            reloadResources();
-        } else if (ImageResource.isForceLowestQuality()) {
-            ImageResource.forceLowestQuality(false);
+        final boolean lowestQuality = getClientOptions().getRange(ClientOptions.GRAPHICS_QUALITY)
+            == ClientOptions.GRAPHICS_QUALITY_LOWEST;
+        if (lowestQuality != ImageResource.isForceLowestQuality()) {
+            ImageResource.forceLowestQuality(lowestQuality);
             reloadResources();
         } else {
             prepareResources();
+        }
+        FreeColImageBorder.setScaleFactor(scaleFactor);
+        FontLibrary.refreshResources();
+        // New panels must get the effective mod colours and icon defaults,
+        // rather than the defaults captured when the application started.
+        if (lookAndFeelResourceVersion != ResourceManager.getResourceVersion()) {
+            javax.swing.UIManager.getLookAndFeelDefaults().putAll(javax.swing.UIManager.getLookAndFeel().getDefaults());
+            lookAndFeelResourceVersion = ResourceManager.getResourceVersion();
         }
         
         final int fontSize = determineMainFontSizeUsingClientOptions(dpi);
@@ -2015,6 +2188,8 @@ public class SwingGUI extends GUI {
         
         refresh();
     }
+
+    private long lookAndFeelResourceVersion = -1;
 
 
     /**
@@ -2108,6 +2283,16 @@ public class SwingGUI extends GUI {
      * {@inheritDoc}
      */
     @Override
+    public void closeColonyPanel(final Colony colony) {
+        Component panel = this.canvas.getMatchingComponent((c) ->
+            (c instanceof ColonyPanel && ((ColonyPanel)c).getColony() == colony));
+        if (panel != null) removeComponent(panel);
+    }
+
+    /**
+     * {@inheritDoc}
+     */
+    @Override
     public FreeColPanel showColonyPanel(final Colony colony, Unit unit) {
         if (colony == null) return null;
         final Predicate<Component> pred = (c) ->
@@ -2130,10 +2315,31 @@ public class SwingGUI extends GUI {
         if (unit != null) panel.setSelectedUnit(unit);
         return panel;
     }
+
+    @Override
+    public void prepareColonyImages() {
+        if (getGame() == null || getMyPlayer() == null || getFreeColClient().isMapEditor()) return;
+        List<Colony> colonies = new ArrayList<>(getMyPlayer().getColonyList());
+        colonies.sort(java.util.Comparator.comparingInt(Colony::getUnitCount).reversed());
+        for (int i = 0; i < Math.min(3, colonies.size()); i++) {
+            fixedImageLibrary.prepareColonyImages(colonies.get(i));
+        }
+    }
     
     /**
      * {@inheritDoc}
      */
+    @Override
+    public void showManageColonyPanel() {
+        if (canvas.getExistingFreeColPanel(net.sf.freecol.client.gui.panel.ManageColonyPanel.class) != null) return;
+        net.sf.freecol.client.gui.panel.ManageColonyPanel panel
+            = new net.sf.freecol.client.gui.panel.ManageColonyPanel(getFreeColClient());
+        Dimension view = getMapViewDimension();
+        if (view != null && view.width > 0)
+            panel.setPreferredSize(new Dimension(Math.max(900, view.width - 24), Math.max(620, view.height - 24)));
+        canvas.showFreeColPanel(panel, PopupPosition.CENTERED, true);
+    }
+
     @Override
     public void showFreeColPanel(FreeColPanel panel, boolean toolBox, PopupPosition popupPosition, boolean resizable) {
         if (canvas.isAddedAsPanelFrameOrIcon(panel)) {
@@ -2173,14 +2379,6 @@ public class SwingGUI extends GUI {
     @Override
     public FreeColPanel showCompactLabourReport(UnitData unitData) {
         return this.widgets.showCompactLabourReport(unitData);
-    }
-
-    /**
-     * {@inheritDoc}
-     */
-    @Override
-    public List<String> showConfirmDeclarationDialog() {
-        return this.widgets.showConfirmDeclarationDialog();
     }
 
     /**
@@ -2417,6 +2615,16 @@ public class SwingGUI extends GUI {
      * {@inheritDoc}
      */
     @Override
+    public void showOptionGroupDialog(OptionGroup group, boolean mapOptions,
+                                      boolean singlePlayer,
+                                      DialogHandler<OptionGroup> dialogHandler) {
+        this.widgets.showOptionGroupDialog(group, mapOptions, singlePlayer, dialogHandler);
+    }
+
+    /**
+     * {@inheritDoc}
+     */
+    @Override
     public void showMapGeneratorOptionsDialog(boolean editable, DialogHandler<OptionGroup> dialogHandler) {
         this.widgets.showMapGeneratorOptionsDialog(editable, dialogHandler);
     }
@@ -2500,6 +2708,11 @@ public class SwingGUI extends GUI {
                                                  FreeColGameObject other,
                                                  DiplomaticTrade agreement,
                                                  StringTemplate comment) {
+        if (our instanceof Player && other instanceof Player) {
+            // Governors negotiating at a distance.
+            return this.widgets.showNegotiationDialog(our, other, agreement,
+                comment, PopupPosition.CENTERED);
+        }
         if ((!(our instanceof Unit) && !(our instanceof Colony))
             || (!(other instanceof Unit) && !(other instanceof Colony))
             || (our instanceof Colony && other instanceof Colony)) {
@@ -2656,6 +2869,10 @@ public class SwingGUI extends GUI {
         return this.widgets.showReportMilitaryPanel();
     }
 
+    @Override public FreeColPanel showReportForcesPanel() {
+        return this.widgets.showReportForcesPanel();
+    }
+
     /**
      * {@inheritDoc}
      */
@@ -2722,7 +2939,16 @@ public class SwingGUI extends GUI {
             FreeColDataFile.getFileFilter(extension),
             FreeColDataFile.getFileFilter("*")
         };
-        return this.widgets.showSaveDialog(directory, filters, defaultName);
+        File file = this.widgets.showSaveDialog(directory, filters, defaultName);
+        // A name typed without the extension gets it (2026-12-14):
+        // "mijnnaam" is saved as "mijnnaam.fsg", which can be loaded.
+        if (file != null && extension != null && !extension.isEmpty()
+            && !extension.equals(defaultName)
+            && !file.getName().toLowerCase(java.util.Locale.ROOT)
+                .endsWith("." + extension.toLowerCase(java.util.Locale.ROOT))) {
+            file = new File(file.getParentFile(), file.getName() + "." + extension);
+        }
+        return file;
     }
 
     /**
@@ -2801,6 +3027,11 @@ public class SwingGUI extends GUI {
     public FreeColPanel showStatisticsPanel(Map<String, String> serverStats,
                                             Map<String, String> clientStats) {
         return this.widgets.showStatisticsPanel(serverStats, clientStats);
+    }
+
+    @Override
+    public FreeColPanel showTestScreensPanel() {
+        return this.widgets.showTestScreensPanel();
     }
 
     /**

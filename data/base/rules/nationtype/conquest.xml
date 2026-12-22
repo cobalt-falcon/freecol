@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- One rules type per file; see data/base/how-to.md, "Rules folders". -->
+<european-nation-types>
+  <!-- this was the Spanish player -->
+  <european-nation-type id="model.nationType.conquest"
+                        extends="model.nationType.default">
+    <unit id="soldier" type="model.unit.veteranSoldier"
+          role="model.role.soldier" mounted="true"/>
+    <modifier id="model.modifier.nativeConvertBonus"
+              type="percentage" value="200"/>
+    <modifier id="model.modifier.offenceAgainst" index="50"
+              type="percentage" value="50">
+      <scope method-name="isIndian" method-value="true"/>
+    </modifier>
+    <!-- AI behaviour for this advantage (ids used by the AI; numbers are weights, 1 = neutral) -->
+    <ai-preference id="military" value="1.2"/> <!-- weight of military goods production -->
+    <ai-preference id="fortify" value="1.1"/> <!-- weight of defensive buildings -->
+    <ai-preference id="aggressive" value="true"/> <!-- attack rather than defend -->
+    <ai-preference id="attackNatives" value="true"/> <!-- target native settlements -->
+    <ai-preference id="acceptNativeDemands" value="true"/> <!-- give in to native demands -->
+    <ai-preference id="acceptMercenaries" value="true"/> <!-- hire mercenaries even at peace -->
+  </european-nation-type>
+</european-nation-types>

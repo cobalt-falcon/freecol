@@ -24,7 +24,6 @@ import javax.swing.plaf.ComponentUI;
 import javax.swing.plaf.basic.BasicPanelUI;
 
 import net.sf.freecol.client.gui.ImageLibrary;
-import net.sf.freecol.common.util.ImageUtils;
 
 
 /**
@@ -40,12 +39,17 @@ public class FreeColPanelUI extends BasicPanelUI {
     public static ComponentUI createUI(@SuppressWarnings("unused") JComponent c) {
         return sharedInstance;
     }
-
+    
     @Override
     public void paint(java.awt.Graphics g, javax.swing.JComponent c) {
         if (c.isOpaque()) {
-            ImageUtils.drawTiledImage(ImageLibrary.getPanelBackground(c.getClass()),
-                                      g, c, null);
+            String key = (String) c.getClientProperty("backgroundImage");
+            LAFUtilities.drawTiledImage(
+                    key == null
+                        ? ImageLibrary.getPanelBackground(c.getClass())
+                        : ImageLibrary.getUnscaledImage(key),
+                    g, c, null);
         }
     }
+    
 }

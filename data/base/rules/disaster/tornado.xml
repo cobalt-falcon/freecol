@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- One rules type per file; see data/base/how-to.md, "Rules folders". -->
+<disasters>
+  <disaster id="model.disaster.tornado" extends="model.disaster.common" />
+</disasters>

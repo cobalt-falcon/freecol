@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- One rules type per file; see data/base/how-to.md, "Rules folders". -->
+<building-types>
+  <building-type id="model.building.blacksmithShop"
+                 extends="model.building.blacksmithHouse"
+                 upgrades-from="model.building.blacksmithHouse"
+                 competence-factor="2"
+                 upkeep="5">
+    <production>
+      <input goods-type="model.goods.ore" value="6"/>
+      <output goods-type="model.goods.tools" value="6"/>
+    </production>
+    <required-goods id="model.goods.hammers"
+                    value="64"/>
+    <required-goods id="model.goods.tools"
+                    value="20"/>
+  </building-type>
+</building-types>

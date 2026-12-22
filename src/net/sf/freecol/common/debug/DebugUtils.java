@@ -19,6 +19,7 @@
 
 package net.sf.freecol.common.debug;
 
+import java.awt.Dimension;
 import java.awt.event.ActionEvent;
 import java.util.ArrayList;
 import java.util.Collections;
@@ -38,8 +39,10 @@ import javax.swing.event.ChangeEvent;
 import net.sf.freecol.client.FreeColClient;
 import net.sf.freecol.client.gui.GUI;
 import net.sf.freecol.client.gui.ChoiceItem;
+import net.sf.freecol.client.gui.ImageLibrary;
 import net.sf.freecol.common.i18n.Messages;
 import net.sf.freecol.common.io.FreeColXMLWriter.WriteScope;
+import net.sf.freecol.common.model.Ability;
 import net.sf.freecol.common.model.AbstractGoods;
 import net.sf.freecol.common.model.AbstractUnit;
 import net.sf.freecol.common.model.Building;
@@ -69,6 +72,8 @@ import net.sf.freecol.common.model.Tile;
 import net.sf.freecol.common.model.Unit;
 import net.sf.freecol.common.model.UnitType;
 import net.sf.freecol.common.option.GameOptions;
+import net.sf.freecol.common.networking.ChangeSet;
+import net.sf.freecol.common.networking.ChangeSet.See;
 import net.sf.freecol.common.util.LogBuilder;
 import static net.sf.freecol.common.util.CollectionUtils.*;
 import net.sf.freecol.common.util.RandomChoice;
@@ -82,6 +87,7 @@ import net.sf.freecol.server.ai.mission.Mission;
 import net.sf.freecol.server.ai.mission.TransportMission;
 import net.sf.freecol.server.model.ServerBuilding;
 import net.sf.freecol.server.model.ServerColony;
+import net.sf.freecol.server.model.ServerGame;
 import net.sf.freecol.server.model.ServerPlayer;
 import net.sf.freecol.server.model.ServerUnit;
 
@@ -115,6 +121,35 @@ public class DebugUtils {
             .requestLogout(LogoutReason.RECONNECT);
     }
         
+
+    /**
+     * The countries Debug > Switch player offers: every living European
+     * colonial power (also independent ones and sister states split off
+     * during the game), except the one played now; not the REF.
+     *
+     * @param game The client {@code Game}.
+     * @param me The player played now.
+     * @return The players to choose from.
+     */
+    public static List<Player> switchPlayerChoices(Game game, Player me) {
+        List<Player> result = new ArrayList<>();
+        // Not filtered on the client's AI flag: after a switch the views
+        // of other countries can lag behind; the server checks the target.
+        for (Player p : game.getLiveEuropeanPlayerList()) {
+            if (!p.isREF() && !p.isUnknownEnemy() && p != me
+                && (me == null || !p.getId().equals(me.getId()))) result.add(p);
+        }
+        return result;
+    }
+
+    /** Possess another country locally, retaining the connection and current turn. */
+    public static void switchPlayer(FreeColClient client) {
+        if (!client.getConnectController().canDebugSwitchPlayer()) return;
+        Player target = client.getGUI().getPlayerChoice(
+            StringTemplate.key("menuBar.debug.switchPlayer.prompt"),
+            switchPlayerChoices(client.getGame(), client.getMyPlayer()));
+        if (target != null) client.getConnectController().debugSwitchPlayer(target);
+    }
 
     /**
      * Debug action to add buildings to the user colonies.
@@ -352,34 +387,48 @@ public class DebugUtils {
                                                           Player.class);
         final Tile sTile = sGame.getFreeColGameObject(tile.getId(), Tile.class);
         final GUI gui = freeColClient.getGUI();
-        final Function<UnitType, ChoiceItem<UnitType>> mapper = ut ->
-            new ChoiceItem<UnitType>(Messages.getName(ut), ut);
-
-        StringTemplate tmpl = StringTemplate.template("prompt.selectUnitType");
-        UnitType unitChoice = gui.getChoice(tmpl, "cancel",
-            transform(sSpec.getUnitTypeList(), alwaysTrue(), mapper,
-                      Comparator.naturalOrder()));
+        final ImageLibrary lib = gui.getFixedImageLibrary();
+        final List<ChoiceItem<UnitType>> types = new ArrayList<>();
+        for (UnitType ut : sSpec.getUnitTypeList()) {
+            ChoiceItem<UnitType> item = new ChoiceItem<>(Messages.getName(ut), ut);
+            item.setIcon(icon((lib == null) ? null
+                    : lib.getOriginalUnitTypeImage(ut, player, ut.getDisplayRoleId())));
+            types.add(item);
+        }
+        final UnitType unitChoice = gui.getImageChoice(
+            StringTemplate.template("prompt.selectUnitType"), types);
         if (unitChoice == null) return;
+        final RoleChoice roleChoice = chooseRole(gui, lib, sPlayer, player, unitChoice);
+        if (roleChoice == null) return;
 
         // Is there a server-unit with space left?
         Unit sCarrier = (sTile.isLand() || unitChoice.isNaval()) ? null
             : find(sTile.getUnitList(), u ->
                 u.isNaval() && u.getSpaceLeft() >= unitChoice.getSpaceTaken());
 
+        sTile.cacheUnseen(sPlayer);
         ServerUnit sUnit
             = new ServerUnit(sGame, ((sCarrier != null) ? sCarrier : sTile),
-                             sPlayer, unitChoice);//-vis(sPlayer)
+                             sPlayer, unitChoice, roleChoice.role);//-vis(sPlayer)
+        if (roleChoice.count != roleChoice.role.getMaximumCount()) {
+            sUnit.changeRole(roleChoice.role, roleChoice.count);
+        }
         ((ServerPlayer)sPlayer).exploreForUnit(sUnit);
         sUnit.setMovesLeft(sUnit.getInitialMovesLeft());
         sPlayer.invalidateCanSeeTiles();//+vis(sPlayer)
 
-        reconnect(freeColClient);
-        // Note "game" is no longer valid after reconnect.
+        // Keep the current map and connection. A reconnect temporarily replaces
+        // the map with the main-menu background while the game is reloaded.
+        ChangeSet changes = new ChangeSet();
+        changes.add(See.only(sPlayer), sUnit.getVisibleTileSet());
+        changes.add(See.perhaps().always(sPlayer), sTile);
+        ((ServerGame)sGame).sendToAll(changes);
         Game game = freeColClient.getGame();
         if (game != null) {
             Unit unit = game.getFreeColGameObject(sUnit.getId(), Unit.class);
             if (unit != null) gui.changeView(unit, false);
         }
+        gui.refresh();
     }
 
     /**
@@ -396,15 +445,7 @@ public class DebugUtils {
         final Game sGame = server.getGame();
         final Specification sSpec = sGame.getSpecification();
         final GUI gui = freeColClient.getGUI();
-        final Predicate<GoodsType> goodsPred = gt ->
-            !gt.isFoodType() || gt == sSpec.getPrimaryFoodType();            
-        final Function<GoodsType, ChoiceItem<GoodsType>> mapper = gt ->
-            new ChoiceItem<GoodsType>(Messages.getName(gt), gt);
-            
-        StringTemplate tmpl = StringTemplate.template("prompt.selectGoodsType");
-        GoodsType goodsType = gui.getChoice(tmpl, "cancel",
-            transform(sSpec.getGoodsTypeList(), goodsPred, mapper,
-                      Comparator.naturalOrder()));
+        GoodsType goodsType = chooseGoodsType(gui, sSpec, null);
         if (goodsType == null) return;
 
         String amount = gui.getInput(null,
@@ -503,6 +544,28 @@ public class DebugUtils {
         Player myPlayer = freeColClient.getMyPlayer();
         if (gui.getActiveUnit() != null
             && gui.getActiveUnit().getOwner() != myPlayer) {
+            freeColClient.getInGameController().nextActiveUnit();
+        }
+    }
+
+    /**
+     * Debug action: split a colony off into a new colonial state of the
+     * same culture and mother country.  The new state is AI controlled;
+     * use Switch player to play it.
+     *
+     * @param freeColClient The {@code FreeColClient} for the game.
+     * @param colony The {@code Colony} that founds the new state.
+     */
+    public static void createColonialState(final FreeColClient freeColClient,
+                                           final Colony colony) {
+        final FreeColServer server = freeColClient.getFreeColServer();
+        final ServerColony sColony = server.getGame()
+            .getFreeColGameObject(colony.getId(), ServerColony.class);
+        if (sColony == null || !sColony.getOwner().isColonial()) return;
+        server.getInGameController().debugCreateColonialState(sColony);
+        final GUI gui = freeColClient.getGUI();
+        if (gui.getActiveUnit() != null
+            && gui.getActiveUnit().getOwner() != freeColClient.getMyPlayer()) {
             freeColClient.getInGameController().nextActiveUnit();
         }
     }
@@ -948,6 +1011,187 @@ public class DebugUtils {
     }
 
     /**
+     * Choose a type of goods from a grid of goods pictures.
+     *
+     * @param gui The {@code GUI} to show the choice with.
+     * @param spec The {@code Specification} with the goods types.
+     * @param colony An optional {@code Colony} whose stock to show.
+     * @return The goods type chosen, or null.
+     */
+    private static GoodsType chooseGoodsType(GUI gui, Specification spec,
+                                             Colony colony) {
+        final ImageLibrary lib = gui.getFixedImageLibrary();
+        final List<ChoiceItem<GoodsType>> choices = new ArrayList<>();
+        for (GoodsType gt : spec.getGoodsTypeList()) {
+            if (gt.isFoodType() && gt != spec.getPrimaryFoodType()) continue;
+            String name = Messages.getName(gt);
+            if (colony != null) {
+                name += " (" + colony.getGoodsCount(colony.getSpecification()
+                    .getGoodsType(gt.getId())) + ")";
+            }
+            ChoiceItem<GoodsType> item = new ChoiceItem<>(name, gt);
+            item.setIcon(icon((lib == null) ? null
+                    : lib.getGoodsTypeImage(gt, new Dimension(-1, 48))));
+            choices.add(item);
+        }
+        return gui.getImageChoice(StringTemplate.template("prompt.selectGoodsType"),
+                                  choices);
+    }
+
+    /** A role and how much equipment for it, as the debug menu offers it. */
+    public static final class RoleChoice {
+        public final Role role;
+        public final int count;
+
+        RoleChoice(Role role, int count) {
+            this.role = role;
+            this.count = count;
+        }
+
+        @Override
+        public String toString() {
+            return role.getSuffix() + ((count == 1) ? "" : "x" + count);
+        }
+    }
+
+    /**
+     * The roles the debug menu offers for a new unit: every role the
+     * owner and the type allow, at every amount of equipment (a pioneer
+     * with 20 to 100 tools).  What a founding father or a building
+     * grants does not count, so any colonist may come as a missionary;
+     * what belongs to the nation or the type still does, so no armed
+     * braves for Europeans and no roles at all for ships.
+     *
+     * @param player The {@code Player} that gets the unit.
+     * @param type The {@code UnitType} of the unit.
+     * @return The choices, the role without equipment first.
+     */
+    public static List<RoleChoice> getDebugRoleChoices(Player player, UnitType type) {
+        final Specification spec = type.getSpecification();
+        final List<RoleChoice> ret = new ArrayList<>();
+        for (Role role : spec.getRolesList()) {
+            if (!role.isDefaultRole()
+                && any(role.getRequiredAbilities().entrySet(), e ->
+                    !isAcquiredAbility(spec, e.getKey())
+                    && e.getValue() != (player.hasAbility(e.getKey())
+                        || type.hasAbility(e.getKey())))) continue;
+            for (int n = 1; n <= Math.max(1, role.getMaximumCount()); n++) {
+                ret.add(new RoleChoice(role, n));
+            }
+        }
+        return ret;
+    }
+
+    private static boolean isAcquiredAbility(Specification spec, String id) {
+        return any(spec.getFoundingFathers(), f -> f.hasAbility(id))
+            || any(spec.getBuildingTypeList(), b -> b.hasAbility(id));
+    }
+
+    /**
+     * Ask which role a new unit gets, with a picture of it in each.
+     * Without a choice to make, the one role is returned at once.
+     */
+    private static RoleChoice chooseRole(GUI gui, ImageLibrary lib,
+                                         Player sPlayer, Player player,
+                                         UnitType type) {
+        final List<RoleChoice> roles = getDebugRoleChoices(sPlayer, type);
+        if (roles.size() <= 1) return (roles.isEmpty()) ? null : roles.get(0);
+        final List<ChoiceItem<RoleChoice>> choices = new ArrayList<>();
+        for (RoleChoice rc : roles) {
+            String name;
+            if (rc.role.isDefaultRole()) {
+                name = Messages.message("debug.role.none");
+            } else {
+                List<String> goods = transform(rc.role.getRequiredGoodsList(rc.count),
+                    alwaysTrue(), ag -> Messages.message(ag.getLabel()));
+                name = Messages.getName(rc.role)
+                    + ((goods.isEmpty()) ? "" : " (" + String.join(", ", goods) + ")");
+            }
+            ChoiceItem<RoleChoice> item = new ChoiceItem<>(name, rc);
+            item.setIcon(icon((lib == null) ? null
+                    : lib.getOriginalUnitTypeImage(type, player, rc.role.getId())));
+            choices.add(item);
+        }
+        return gui.getImageChoice(StringTemplate.template("prompt.selectRole"), choices);
+    }
+
+    private static javax.swing.ImageIcon icon(java.awt.image.BufferedImage image) {
+        return (image == null) ? null : new javax.swing.ImageIcon(image);
+    }
+
+    /**
+     * The buildings the debug menu offers a colony: what could stand
+     * there, one level at a time (a stockade before the fort), but
+     * without the population or founding father it would need.
+     * Abilities that no founding father grants still count, so no
+     * pirate harbour for a player that is no pirate, nor a custom
+     * house for one that is.  Coastal buildings only on the coast.
+     *
+     * @param colony The {@code Colony} to build in.
+     * @return The building types, in specification order.
+     */
+    public static List<BuildingType> getDebugBuildingChoices(Colony colony) {
+        final Specification spec = colony.getSpecification();
+        final List<BuildingType> ret = new ArrayList<>();
+        for (BuildingType bt : spec.getBuildingTypeList()) {
+            if (!bt.needsGoodsToBuild()) continue;
+            final Building present = colony.getBuilding(bt);
+            if ((present == null) ? bt.getUpgradesFrom() != null
+                : present.getType().getUpgradesTo() != bt) continue;
+            if (bt.hasAbility(Ability.COASTAL_ONLY)
+                && !colony.getTile().isCoastland()) continue;
+            if (!bt.meetsFixedRequirements(colony)) continue;
+            ret.add(bt);
+        }
+        return ret;
+    }
+
+    /**
+     * Debug action to add a building to a colony at once.
+     *
+     * Called from the colony panel.
+     *
+     * @param freeColClient The {@code FreeColClient} for the game.
+     * @param colony The {@code Colony} to build in.
+     * @return The building type built, or null.
+     */
+    public static BuildingType addColonyBuilding(final FreeColClient freeColClient,
+                                                 final Colony colony) {
+        final GUI gui = freeColClient.getGUI();
+        final List<BuildingType> types = getDebugBuildingChoices(colony);
+        if (types.isEmpty()) {
+            gui.showInformationPanel(StringTemplate
+                .template("colonyPanel.addBuilding.none")
+                .addName("%colony%", colony.getName()));
+            return null;
+        }
+        final ImageLibrary lib = gui.getFixedImageLibrary();
+        final List<ChoiceItem<BuildingType>> choices = new ArrayList<>();
+        for (BuildingType bt : types) {
+            ChoiceItem<BuildingType> item
+                = new ChoiceItem<>(Messages.getName(bt), bt);
+            item.setIcon(icon((lib == null) ? null
+                    : lib.getBuildingTypeImage(bt, new Dimension(-1, 96))));
+            choices.add(item);
+        }
+        final BuildingType choice = gui.getImageChoice(StringTemplate
+            .template("prompt.selectBuildingType"), choices);
+        if (choice == null) return null;
+
+        final FreeColServer server = freeColClient.getFreeColServer();
+        final Game sGame = server.getGame();
+        final ServerColony sColony = sGame.getFreeColGameObject(colony.getId(),
+                                                                ServerColony.class);
+        final BuildingType sType = server.getSpecification()
+            .getBuildingType(choice.getId());
+        if (sColony == null || sType == null) return null;
+        ChangeSet cs = new ChangeSet();
+        if (!sColony.csDebugBuild(sType, cs)) return null;
+        ((ServerGame)sGame).sendToAll(cs);
+        return choice;
+    }
+
+    /**
      * Debug action to set the amount of goods in a colony.
      *
      * Called from the colony panel.
@@ -959,15 +1203,7 @@ public class DebugUtils {
                                       final Colony colony) {
         final Specification spec = colony.getSpecification();
         final GUI gui = freeColClient.getGUI();
-        final Predicate<GoodsType> goodsPred = gt ->
-            !gt.isFoodType() || gt == spec.getPrimaryFoodType();
-        final Function<GoodsType, ChoiceItem<GoodsType>> mapper = gt ->
-            new ChoiceItem<GoodsType>(Messages.getName(gt), gt);
-
-        StringTemplate tmpl = StringTemplate.template("prompt.selectGoodsType");
-        GoodsType goodsType = gui.getChoice(tmpl, "cancel",
-            transform(spec.getGoodsTypeList(), goodsPred, mapper,
-                      Comparator.naturalOrder()));
+        GoodsType goodsType = chooseGoodsType(gui, spec, colony);
         if (goodsType == null) return;
 
         String response = gui.getInput(null,

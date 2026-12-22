@@ -60,6 +60,10 @@ public class AllTests {
         suite.addTestSuite(SettlementTest.class);
         suite.addTestSuite(SoLTest.class);
         suite.addTestSuite(ClassicTileProductionTest.class);
+        suite.addTestSuite(ClassicUnitsTest.class);
+        suite.addTestSuite(HeraldryTest.class);
+        suite.addTestSuite(HeraldryModLayerTest.class);
+        suite.addTestSuite(HeraldryDivisionsTest.class);
         suite.addTestSuite(TileImprovementTest.class);
         suite.addTestSuite(TileItemContainerTest.class);
         suite.addTestSuite(TileTest.class);

@@ -49,9 +49,7 @@ public class ZoomInAction extends MapboardAction {
      */
     @Override
     protected boolean shouldBeEnabled() {
-        if (!super.shouldBeEnabled()) return false;
-
-        return getGUI().canZoomInMap();
+        return false; // Main-map zoom is exclusively Ctrl + wheel.
     }
 
 
@@ -62,8 +60,6 @@ public class ZoomInAction extends MapboardAction {
      */
     @Override
     public void actionPerformed(ActionEvent ae) {
-        getGUI().zoomInMap();
-        update();
-        getActionManager().getFreeColAction(ZoomOutAction.id).update();
+        // Kept as an inert legacy action so saved shortcut bindings remain readable.
     }
 }

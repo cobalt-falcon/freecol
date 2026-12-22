@@ -91,10 +91,15 @@ public class SZAResource extends Resource {
      * @return The {@code SimpleZippedAnimation}.
      */
     public synchronized SimpleZippedAnimation getSimpleZippedAnimation(float scale) {
+        // Loading is lazy: an attack can occur before background preloading
+        // reaches this resource (or after the optional preload was skipped).
+        if (!this.cache.containsKey(DEFAULT_SCALE)) preload();
+        final SimpleZippedAnimation original = this.cache.get(DEFAULT_SCALE);
+        if (original == null) return null;
         final SimpleZippedAnimation cached = this.cache.get(scale);
         if (cached != null) return cached;
         SimpleZippedAnimation sza
-            = this.cache.get(DEFAULT_SCALE).createScaledVersion(scale);
+            = original.createScaledVersion(scale);
         this.cache.put(scale, sza);
         return sza;
     }

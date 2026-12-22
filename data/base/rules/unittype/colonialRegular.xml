@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- One rules type per file; see data/base/how-to.md, "Rules folders". -->
+<unit-types>
+  <unit-type id="model.unit.colonialRegular" extends="colonist"
+             skill-taught="model.unit.veteranSoldier" skill="3"
+             hit-points="5">
+    <required-ability id="model.ability.independenceDeclared"/>
+    <ability id="model.ability.demoteOnAllEquipLost" value="true"/>
+    <ability id="model.ability.canBeEquipped" value="true"/>
+    <ability id="model.ability.expertSoldier" value="true"/>
+    <modifier id="model.modifier.offence" index="20" type="additive" value="2"/>
+    <modifier id="model.modifier.defence" index="20" type="additive" value="2"/>
+  </unit-type>
+</unit-types>

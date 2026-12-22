@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- One rules type per file; see data/base/how-to.md, "Rules folders". -->
+<unit-types>
+  <unit-type id="model.unit.hardyPioneer" extends="colonist"
+             price="1200" skill="1"
+             recruit-probability="1" score-value="4">
+    <default-role id="model.role.pioneer"/>
+    <ability id="model.ability.expertPioneer" value="true"/>
+    <modifier id="model.modifier.tileTypeChangeProduction"
+              type="multiplicative" value="2">
+      <scope type="model.goods.lumber"/>
+    </modifier>
+  </unit-type>
+</unit-types>

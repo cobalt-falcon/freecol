@@ -90,6 +90,17 @@ public class NameCache {
         = new HashMap<>();
     private static final Map<Player, List<String>> settlementNames
         = new HashMap<>();
+    /** European settlement names and their weights, per player. */
+    private static final Map<Player, Map<String, Integer>> colonyNames
+        = new HashMap<>();
+    /** Fort names and their weights, per player. */
+    private static final Map<Player, Map<String, Integer>> fortNames
+        = new HashMap<>();
+    /** Region names and their weights, per region key prefix. */
+    private static final Map<String, Map<String, Integer>> regionWeights
+        = new HashMap<>();
+    /** The new world names chosen, per player. */
+    private static final Map<Player, String> newLandNames = new HashMap<>();
     private static final Object settlementNameLock = new Object();
 
     /** Ship names. */
@@ -115,6 +126,63 @@ public class NameCache {
             names.add(Messages.message(name));
             i++;
         }
+    }
+
+    /**
+     * Collects the names with a given prefix and their weights (a key
+     * {@code prefix + i + ".weight"}, default 1).
+     *
+     * @param prefix The prefix to check.
+     * @param names A map to fill with name and weight, in list order.
+     */
+    private static void collectWeighted(String prefix,
+                                        Map<String, Integer> names) {
+        for (int i = 0; ; i++) {
+            final String key = prefix + i;
+            if (!Messages.containsKey(key)) {
+                if (i == 0) continue;
+                break;
+            }
+            int weight = 1;
+            if (Messages.containsKey(key + ".weight")) {
+                try {
+                    weight = Math.max(1, Integer.parseInt(
+                        Messages.message(key + ".weight").trim()));
+                } catch (NumberFormatException nfe) {
+                    weight = 1;
+                }
+            }
+            names.merge(Messages.message(key), weight, Math::max);
+        }
+    }
+
+    /**
+     * Pick a name at random, by weight, among those not yet taken.
+     *
+     * @param names The names and their weights.
+     * @param taken Is a name taken?
+     * @param random An optional pseudo-random number source.
+     * @return The name, or null if all are taken.
+     */
+    private static String pickWeighted(Map<String, Integer> names,
+                                       java.util.function.Predicate<String> taken,
+                                       Random random) {
+        int total = 0;
+        List<Map.Entry<String, Integer>> free = new ArrayList<>();
+        for (Map.Entry<String, Integer> e : names.entrySet()) {
+            if (taken.test(e.getKey())) continue;
+            free.add(e);
+            total += e.getValue();
+        }
+        if (total <= 0) return null;
+        int r = (random == null)
+            ? java.util.concurrent.ThreadLocalRandom.current().nextInt(total)
+            : randomInt(logger, "Weighted name", random, total);
+        for (Map.Entry<String, Integer> e : free) {
+            r -= e.getValue();
+            if (r < 0) return e.getKey();
+        }
+        return free.get(free.size() - 1).getKey();
     }
 
     /**
@@ -174,7 +242,7 @@ public class NameCache {
      * @return A key for the player and region type.
      */
     private static String makeRegionKey(Player player, RegionType type) {
-        return player.getNationId() + ".region."
+        return nationKey(player) + ".region."
             + lastPart(type.getKey(), ".") + ".";
     }
 
@@ -189,8 +257,10 @@ public class NameCache {
             final String prefix = makeRegionKey(player, type);
             List<String> names = regionNames.get(prefix);
             if (names == null) {
-                names = new ArrayList<String>();
-                collectNames(prefix, names);
+                Map<String, Integer> weighted = new java.util.LinkedHashMap<>();
+                collectWeighted(prefix, weighted);
+                regionWeights.put(prefix, weighted);
+                names = new ArrayList<String>(weighted.keySet());
                 regionNames.put(prefix, names);
             }
             Integer index = regionIndex.get(prefix);
@@ -263,6 +333,19 @@ public class NameCache {
     }
     
     /**
+     * The start of the message keys of a player's nation, with the
+     * messages of the game's mods loaded, so that a nation a mod adds
+     * has its own names also on a server without a client.
+     *
+     * @param player The {@code Player}.
+     * @return The nation identifier.
+     */
+    private static String nationKey(Player player) {
+        Messages.requireModMessages(player.getSpecification());
+        return player.getNationId();
+    }
+
+    /**
      * Initialize the settlement names for a player.
      *
      * @param player The {@code Player} to install names for.
@@ -273,26 +356,16 @@ public class NameCache {
             if (settlementNames.get(player) == null) {
                 List<String> names = new ArrayList<>();
                 if (player.isEuropean()) {
-                    String specId = player.getSpecification().getId();
-                    // The older European nation settlement names are
-                    // spec-qualified and in chronological order
-                    String cacheId = player.getNationId() + ".settlementName."
-                        + specId + ".";
-                    collectNames(cacheId, names);
-
-                    // Newer European settlement names are not spec-qualified
-                    cacheId = player.getNationId() + ".settlementName.";
-                    collectNames(cacheId, names);
-                    
-                    // If still none found fall back to the "freecol" names
-                    if (names.isEmpty() && !"freecol".equals(specId)) {
-                        cacheId = player.getNationId() + ".settlementName.freecol.";
-                        collectNames(cacheId, names);
-                    }
+                    // One weighted list per nation; picked at random.
+                    Map<String, Integer> weighted = new java.util.LinkedHashMap<>();
+                    collectWeighted(nationKey(player) + ".settlementName.",
+                                    weighted);
+                    colonyNames.put(player, weighted);
+                    names.addAll(weighted.keySet());
                 } else {
                     // Native settlement names are not spec qualified,
                     // but have capitals and need randomization
-                    collectNames(player.getNationId() + ".settlementName.",
+                    collectNames(nationKey(player) + ".settlementName.",
                                  names);
                     if (!names.isEmpty()) {
                         capitalNames.put(player, names.remove(0));
@@ -319,12 +392,23 @@ public class NameCache {
         synchronized (shipNameLock) {
             List<String> names = shipNames.get(player);
             if (names == null) {
-                final String prefix = player.getNationId() + ".ship.";
+                final String prefix = nationKey(player) + ".ship.";
+                Map<String, Integer> weighted = new java.util.LinkedHashMap<>();
+                collectWeighted(prefix, weighted);
                 names = new ArrayList<String>();
-                collectNames(prefix, names);
-                if (random != null) {
-                    randomShuffle(logger, "Ship names", names, random);
+                // A weighted random order: famous ships (heavier) tend to
+                // come first.  Without a random source, list order.
+                List<Map.Entry<String, Double>> keyed = new ArrayList<>();
+                for (Map.Entry<String, Integer> e : weighted.entrySet()) {
+                    double u = (random == null) ? 0.5
+                        : (randomInt(logger, "Ship name", random, 1 << 20) + 1)
+                            / (double)((1 << 20) + 1);
+                    keyed.add(Map.entry(e.getKey(), Math.pow(u, 1.0 / e.getValue())));
                 }
+                if (random != null) {
+                    keyed.sort((x, y) -> Double.compare(y.getValue(), x.getValue()));
+                }
+                for (Map.Entry<String, Double> e : keyed) names.add(e.getKey());
                 shipNames.put(player, names);
             }
         }
@@ -412,9 +496,20 @@ public class NameCache {
      * @return The new land name of a player.
      */
     public static String getNewLandName(Player player) {
-        return (player.getNewLandName() == null)
-            ? Messages.message(player.getNationId() + ".newLandName")
-            : player.getNewLandName();
+        if (player.getNewLandName() != null) return player.getNewLandName();
+        synchronized (regionNameLock) {
+            String name = newLandNames.get(player);
+            if (name == null) {
+                Map<String, Integer> weighted = new java.util.LinkedHashMap<>();
+                collectWeighted(nationKey(player) + ".newLandName.", weighted);
+                name = pickWeighted(weighted, n -> false, null);
+                if (name == null) {
+                    name = Messages.message(nationKey(player) + ".newLandName");
+                }
+                newLandNames.put(player, name);
+            }
+            return name;
+        }
     }
 
     /**
@@ -437,11 +532,10 @@ public class NameCache {
         final String prefix = makeRegionKey(player, region.getType());
         requireRegionNames(player, region.getType());
         synchronized (regionNameLock) {
-            List<String> names = regionNames.get(prefix);
-            while (!names.isEmpty()) {
-                name = names.remove(0);
-                if (map.getRegionByName(name) == null) return name;
-            }
+            // A weighted random pick among the names not yet on the map.
+            name = pickWeighted(regionWeights.get(prefix),
+                n -> map.getRegionByName(n) != null, null);
+            if (name != null) return name;
         }
             
         // There are a bunch of extra rivers not attached to a specific
@@ -495,6 +589,22 @@ public class NameCache {
      *     settlement name for.
      * @return A unique fallback settlement name for the player.
      */
+    /**
+     * Is a name no real settlement name: missing, or the fallback
+     * name and a number ("Settlement-3", in any language seen here)?
+     *
+     * @param player The {@code Player} that owns the settlement.
+     * @param name The name to check.
+     * @return True if the settlement should get a real name.
+     */
+    public static boolean isFallbackSettlementName(Player player, String name) {
+        if (name == null || name.trim().isEmpty()) return true;
+        final String base = getFallbackSettlementName(player);
+        return (name.startsWith(base)
+                && name.substring(base.length()).matches("\\d+"))
+            || name.matches("Settlement-\\d+");
+    }
+
     private static String getFallbackSettlementName(Player player) {
         return Messages.message((player.isEuropean())
             ? "nameCache.base.colony"
@@ -502,17 +612,37 @@ public class NameCache {
     }
 
     /**
+     * The names of all colonies a player ever founded, from its history.
+     *
+     * @param player The {@code Player}.
+     * @return The names.
+     */
+    private static java.util.Set<String> foundedNames(Player player) {
+        java.util.Set<String> result = new java.util.HashSet<>();
+        for (net.sf.freecol.common.model.HistoryEvent h : player.getHistory()) {
+            if (h.getEventType() != net.sf.freecol.common.model.HistoryEvent
+                .HistoryEventType.FOUND_COLONY) continue;
+            StringTemplate t = h.getReplacement("%colony%");
+            if (t != null && t.getId() != null) result.add(t.getId());
+        }
+        return result;
+    }
+
+    /**
      * Get the name of this players capital.  Only meaningful to natives.
      *
      * @param player The {@code Player} to get a capital name for.
      * @param random An optional pseudo-random number source.
-     * @return The name of this players capital.
+     * @return The name of this players capital, the fallback name if
+     *     its nation has no settlement names (as in some mods).
      */
     public static String getCapitalName(Player player, Random random) {
         requireSettlementNames(player, random);
+        final String name;
         synchronized (settlementNameLock) {
-            return capitalNames.get(player);
+            name = capitalNames.get(player);
         }
+        return (name != null) ? name : getSettlementName(player, random);
     }
 
     /**
@@ -525,7 +655,21 @@ public class NameCache {
     public static String getSettlementName(Player player, Random random) {
         requireSettlementNames(player, random);
         final Game game = player.getGame();
-        synchronized (settlementNameLock) {
+        if (player.isEuropean()) {
+            // A suggestion only: a name is used up for every player
+            // (sister states and other cultures too) when a colony is
+            // founded with it, also if that colony is gone later.  A
+            // suggestion that is not taken may come again.
+            final java.util.Set<String> founded = foundedNames(player);
+            String name;
+            synchronized (settlementNameLock) {
+                name = pickWeighted(colonyNames.get(player),
+                    n -> founded.contains(n) || game.isSettlementNameUsed(n)
+                        || game.getSettlementByName(n) != null,
+                    random);
+            }
+            if (name != null) return name;
+        } else synchronized (settlementNameLock) {
             List<String> names = settlementNames.get(player);
             while (!names.isEmpty()) {
                 String name = names.remove(0);
@@ -542,12 +686,48 @@ public class NameCache {
     }           
 
     /**
+     * Get a name for a new fort of a player: picked at random from the
+     * nation's weighted fort list ({@code <nation>.fortName.<n>}),
+     * never a name already used by any settlement or fort, of any
+     * player.  Without a free name, "Fort" and a number.
+     *
+     * @param player The {@code Player} building the fort.
+     * @param random An optional pseudo-random number source.
+     * @return A new fort name.
+     */
+    public static String getFortName(Player player, Random random) {
+        final Game game = player.getGame();
+        String name;
+        synchronized (settlementNameLock) {
+            Map<String, Integer> weighted = fortNames.get(player);
+            if (weighted == null) {
+                weighted = new java.util.LinkedHashMap<>();
+                collectWeighted(nationKey(player) + ".fortName.", weighted);
+                fortNames.put(player, weighted);
+            }
+            name = pickWeighted(weighted,
+                n -> game.isSettlementNameUsed(n)
+                    || game.getSettlementByName(n) != null,
+                random);
+        }
+        if (name != null) return name;
+        int i = player.getFortList().size() + 1;
+        while (game.getSettlementByName(name = Messages.message(
+                    StringTemplate.template("model.fort.defaultName")
+                        .addAmount("%number%", i++))) != null
+               || game.isSettlementNameUsed(name));
+        return name;
+    }
+
+    /**
      * Puts a suggested settlement name back into the pool.
      *
      * @param player The {@code Player} returning the settlement name.
      * @param name A formerly suggested settlement name.
      */
     public static void putSettlementName(Player player, String name) {
+        // European names are never removed by a suggestion.
+        if (player.isEuropean()) return;
         if (!name.startsWith(getFallbackSettlementName(player))) {
             requireSettlementNames(player, null);
             synchronized (settlementNameLock) {

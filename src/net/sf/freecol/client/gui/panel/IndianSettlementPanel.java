@@ -73,9 +73,10 @@ public final class IndianSettlementPanel extends FreeColPanel {
             + ", "
             + Messages.message(StringTemplate
                 .template(is.isCapital()
-                    ? "indianSettlementPanel.indianCapital"
-                    : "indianSettlementPanel.indianSettlement")
-                .addStringTemplate("%nation%", indian.getNationLabel()));
+                    ? "indianSettlementPanel.indianCapitalSized"
+                    : "indianSettlementPanel.indianSettlementSized")
+                .addStringTemplate("%nation%", indian.getNationLabel())
+                .add("%size%", is.getSizeNameKey()));
         Tension tension = is.getAlarm(player);
         if (tension != null) text += " (" + Messages.getName(tension) + ")";
         if (is.worthScouting(player)) {
@@ -105,7 +106,7 @@ public final class IndianSettlementPanel extends FreeColPanel {
         final Player mostHated = is.getMostHated();
         add(Utility.localizedLabel(is.getMostHatedLabel(contacted),
                 ((contacted && mostHated != null)
-                    ? new ImageIcon(lib.getSmallNationImage(mostHated.getNation()))
+                    ? new ImageIcon(lib.getSmallNationImage(mostHated))
                     : null),
                 JLabel.CENTER));
 

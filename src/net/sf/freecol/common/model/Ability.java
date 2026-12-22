@@ -31,6 +31,7 @@ import net.sf.freecol.common.io.FreeColXMLWriter;
  * combat.
  */
 public final class Ability extends Feature {
+    public static final String TRADE_SHIPS = "model.ability.tradeShips";
 
     public static final String TAG = "ability";
 
@@ -310,10 +311,6 @@ public final class Ability extends Feature {
     public static final String MOVE_TO_EUROPE
         = "model.ability.moveToEurope";
 
-    /** The ability to attack multiple times. */
-    public static final String MULTIPLE_ATTACKS
-        = "model.ability.multipleAttacks";
-
     /** The ability of being a native unit. */
     public static final String NATIVE
         = "model.ability.native";
@@ -398,10 +395,6 @@ public final class Ability extends Feature {
     /** The ability to trade with foreign colonies (deWitt). */
     public static final String TRADE_WITH_FOREIGN_COLONIES
         = "model.ability.tradeWithForeignColonies";
-
-    /** Undead units have this ability. */
-    public static final String UNDEAD
-        = "model.ability.undead";
 
     /** Upgrade converts to free colonist with Casas. */
     public static final String UPGRADE_CONVERT

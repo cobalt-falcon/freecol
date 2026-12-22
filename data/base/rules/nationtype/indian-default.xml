@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- One rules type per file; see data/base/how-to.md, "Rules folders". -->
+<indian-nation-types>
+  <indian-nation-type id="default" abstract="true">
+    <ability id="model.ability.ambushBonus"
+             value="true"/>
+    <ability id="model.ability.foundsColonies"
+             value="false"/>
+    <ability id="model.ability.automaticEquipment"
+             value="true">
+      <scope type="model.role.nativeDragoon"/>
+      <scope type="model.role.armedBrave"/>
+    </ability>
+    <ability id="model.ability.native"/>
+  </indian-nation-type>
+</indian-nation-types>

@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- One rules type per file; see data/base/how-to.md, "Rules folders". -->
+<european-nation-types>
+  <european-nation-type id="model.nationType.building"
+                        extends="model.nationType.default">
+    <unit id="pioneer" type="model.unit.masterCarpenter"
+          role="model.role.pioneer"/>
+    <unit id="soldier" type="model.unit.expertLumberJack"
+          role="model.role.soldier"/>
+    <modifier id="model.goods.lumber" index="80"
+              type="additive" value="2"/>
+    <modifier id="model.goods.hammers" index="80"
+              type="additive" value="2">
+      <scope ability-id="model.ability.person" />
+    </modifier>
+    <!-- AI behaviour for this advantage (ids used by the AI; numbers are weights, 1 = neutral) -->
+    <ai-preference id="build" value="1.1"/> <!-- weight of buildings that build -->
+  </european-nation-type>
+</european-nation-types>

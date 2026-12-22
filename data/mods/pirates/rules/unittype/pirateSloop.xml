@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<unit-types>
+  <unit-type id="model.unit.pirateSloop" extends="model.unit.privateer"
+             price="1400" offence="6" defence="4" movement="27"
+             space="3" hit-points="4">
+    <required-ability id="model.ability.pirateHarbour"/>
+    <required-goods id="model.goods.hammers" value="180"/>
+    <required-goods id="model.goods.tools" value="80"/>
+  </unit-type>
+</unit-types>

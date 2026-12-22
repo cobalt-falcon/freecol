@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- One rules type per file; see data/base/how-to.md, "Rules folders". -->
+<indian-nation-types>
+  <indian-nation-type id="model.nationType.tupi" extends="camp"
+                      number-of-settlements="high" aggression="low">
+    <skill id="model.unit.masterSugarPlanter" probability="20"/>
+    <skill id="model.unit.seasonedScout" probability="10"/>
+    <skill id="model.unit.masterCottonPlanter" probability="10"/>
+    <skill id="model.unit.expertFurTrapper" probability="3"/>
+    <skill id="model.unit.masterTobaccoPlanter" probability="3"/>
+    <region id="model.region.southEast" />
+    <region id="model.region.south" />
+  </indian-nation-type>
+</indian-nation-types>

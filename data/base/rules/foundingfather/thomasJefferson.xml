@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- One rules type per file; see data/base/how-to.md, "Rules folders". -->
+<founding-fathers>
+  <founding-father id="model.foundingFather.thomasJefferson" type="political"
+                   weight1="4" weight2="5" weight3="6">
+    <modifier id="model.goods.bells" index="40"
+              type="percentage" value="50">
+      <scope ability-id="model.ability.person" match-negated="true"/>
+    </modifier>
+  </founding-father>
+</founding-fathers>

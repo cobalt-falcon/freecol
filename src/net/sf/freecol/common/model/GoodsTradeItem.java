@@ -91,6 +91,14 @@ public class GoodsTradeItem extends TradeItem {
      * {@inheritDoc}
      */
     @Override
+    public boolean isPhysical() {
+        return true;
+    }
+
+    /**
+     * {@inheritDoc}
+     */
+    @Override
     public StringTemplate getLabel() {
         return goods.getLabel(true);
     }

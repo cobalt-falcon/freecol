@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- One rules type per file; see data/base/how-to.md, "Rules folders". -->
+<unit-types>
+  <unit-type id="model.unit.treasureTrain" extends="wagon"
+             offence="0" defence="0" movement="3"
+             score-value="1" spaceTaken="6">
+    <ability id="model.ability.carryTreasure"
+             value="true"/>
+    <ability id="model.ability.canBeCaptured"
+             value="true"/>
+  </unit-type>
+</unit-types>

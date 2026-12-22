@@ -62,9 +62,9 @@ public class RiverMaker {
 
     public static void main(String[] args) throws Exception {
 
-        String riverName = "data/rules/classic/resources/images/terrain/"
+        String riverName = "data/base/graphics/map/terrain/"
             + "ocean/center0.png";
-        String riverDir = "data/rules/classic/resources/images/river";
+        String riverDir = "data/base/graphics/map/terrain/river";
         BufferedImage river = ImageIO.read(new File(riverName));
         // grab a rectangle completely filled with water
         river = river.getSubimage(44, 22, 40, 20);

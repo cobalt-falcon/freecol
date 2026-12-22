@@ -46,6 +46,7 @@ import net.sf.freecol.server.ai.AIColony;
 import net.sf.freecol.server.ai.AIMain;
 import net.sf.freecol.server.ai.AIMessage;
 import net.sf.freecol.server.ai.AIUnit;
+import net.sf.freecol.server.ai.AIPlayer;
 import net.sf.freecol.server.ai.EuropeanAIPlayer;
 
 
@@ -111,8 +112,25 @@ public final class BuildColonyMission extends Mission {
      * @return The colony value for this player.
      */
     private int getColonyValue(Tile tile) {
-        final Player owner = getAIUnit().getUnit().getOwner();
-        return owner.getColonyValue(tile);
+        return getColonyValue(getAIUnit(), tile);
+    }
+
+    /**
+     * Get the colony value for a tile, as the player of a unit sees it:
+     * a market-minded player values sites with goods that sell well
+     * more, and one that wants strongholds those that are easy to defend.
+     *
+     * @param aiUnit The {@code AIUnit} to build the colony.
+     * @param tile The {@code Tile} to test.
+     * @return The colony value.
+     */
+    private static int getColonyValue(AIUnit aiUnit, Tile tile) {
+        final int value = aiUnit.getUnit().getOwner().getColonyValue(tile);
+        final AIPlayer aip = aiUnit.getAIOwner();
+        if (value <= 0 || !(aip instanceof EuropeanAIPlayer)) return value;
+        final EuropeanAIPlayer euaip = (EuropeanAIPlayer)aip;
+        return (int)Math.round(value * euaip.getMarketSiteFactor(tile)
+            * euaip.getStrongholdFactor(tile));
     }
 
     /**
@@ -147,9 +165,11 @@ public final class BuildColonyMission extends Mission {
             return Integer.MIN_VALUE;
 
         final Tile tile = (Tile)loc;
-        final Player player = aiUnit.getUnit().getOwner();
         float turns = path.getTotalTurns() + 3.0f;
-        return (3 * player.getColonyValue(tile)) / turns;
+        if (aiUnit.getAIOwner() instanceof EuropeanAIPlayer) {
+            turns += ((EuropeanAIPlayer)aiUnit.getAIOwner()).getSitePatience();
+        }
+        return (3 * getColonyValue(aiUnit, tile)) / turns;
     }
 
     /**

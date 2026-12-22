@@ -303,8 +303,9 @@ public final class SelectDestinationDialog extends FreeColDialog<Location>
         public void setLabelValues(JLabel label, Destination value) {
             label.setText(value.text);
             String key = value.location.getLocationImageKey();
-            label.setIcon(new ImageIcon(this.lib.getSizedImage(key,
-                        new Dimension(-1, CELL_HEIGHT))));
+            label.setIcon(new ImageIcon(value.location instanceof net.sf.freecol.common.model.Europe
+                ? lib.getNationImage(((net.sf.freecol.common.model.Europe)value.location).getOwner(), new Dimension(CELL_HEIGHT, CELL_HEIGHT))
+                : lib.getSizedImage(key, new Dimension(-1, CELL_HEIGHT))));
         }
     }
 
@@ -481,7 +482,8 @@ public final class SelectDestinationDialog extends FreeColDialog<Location>
         // to determine the travel times, and create Destinations from
         // the results.
         final Predicate<Player> tradePred = p ->
-            p.hasContacted(player) && (canTrade || !p.isEuropean());
+            p.hasContacted(player) && (canTrade || !p.isEuropean()
+                || player.canTradeWithColoniesOf(p));
         final Function<Player, Stream<Location>> settlementTileMapper = p ->
             transform(p.getSettlements(),
                       s -> canReach.test(s) && s.hasContacted(p),

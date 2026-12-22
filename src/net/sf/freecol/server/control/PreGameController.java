@@ -125,18 +125,8 @@ public final class PreGameController extends Controller {
         }
         serverPlayer.setReady(true);
 
-        // Check that no two players have the same nation
-        List<Player> players = game.getLivePlayerList();
-        List<Nation> nations = new ArrayList<>(players.size());
-        for (Player p : players) {
-            final Nation nation = spec.getNation(p.getNationId());
-            if (nations.contains(nation)) {
-                setLaunching(false);
-                return serverPlayer.clientError(StringTemplate
-                    .template("server.invalidPlayerNations"));
-            }
-            nations.add(nation);
-        }
+        // Nation is a cultural/rules template. Scenario states may share it;
+        // political actors are uniquely identified by their Player IDs.
 
         // Check if all players are ready.
         if (!game.allPlayersReadyToLaunch()) {
@@ -164,9 +154,18 @@ public final class PreGameController extends Controller {
      */
     public ChangeSet setAvailable(ServerPlayer serverPlayer, Nation nation,
                                   NationState state) {
-        getGame().getNationOptions().setNationState(nation, state);
-        getFreeColServer().sendToAll(new SetAvailableMessage(nation, state),
-                                     serverPlayer);
+        if (serverPlayer == null)
+            return ChangeSet.clientError((ChangeSet.See) null, "Missing server player");
+        var roster = getGame().getNationOptions();
+        if (!serverPlayer.isAdmin() || nation == null || state == null || roster.getNationState(nation) == null
+                || getGame().getPlayerByNation(nation) != null) {
+            return serverPlayer.clientError("Cannot change nation availability: " + nation);
+        }
+        NationState availability = nation.getType().isIndian() && state == NationState.AVAILABLE
+            ? NationState.AI_ONLY : state;
+        roster.setNationState(nation, availability);
+        getFreeColServer().sendToAll(new SetAvailableMessage(nation, availability),
+                                     availability == state ? serverPlayer : null);
         return null;
     }
 
@@ -194,10 +193,19 @@ public final class PreGameController extends Controller {
      * @return A {@code ChangeSet} encapsulating this action.
      */
     public ChangeSet setNation(ServerPlayer serverPlayer, Nation nation) {
+        if (getGame().getNationOptions().getNationState(nation) != NationState.AVAILABLE
+                || !nation.getType().isEuropean() || nation.getType().isREF()
+                || getGame().getPlayerByNation(nation) != null) {
+            return serverPlayer.clientError("Nation is not vacant: " + nation.getId());
+        }
         serverPlayer.setNation(nation);
+        serverPlayer.changeNationType(getGame().getNationOptions().getNationType(nation));
+        serverPlayer.initializeStartingGovernment();
         getFreeColServer().sendToAll(new SetNationMessage(serverPlayer, nation),
                                      serverPlayer);
-        return null;
+        ChangeSet cs = new ChangeSet().add(net.sf.freecol.common.networking.ChangeSet.See.all(), serverPlayer);
+        getFreeColServer().getGame().sendToOthers(serverPlayer, cs);
+        return cs;
     }
 
     /**
@@ -209,8 +217,13 @@ public final class PreGameController extends Controller {
      */
     public ChangeSet setNationType(ServerPlayer serverPlayer,
                                    NationType nationType) {
-        serverPlayer.changeNationType(nationType);
-        getFreeColServer().sendToAll(new SetNationTypeMessage(serverPlayer, nationType),
+        return setNationType(serverPlayer, serverPlayer, serverPlayer.getNation(), nationType);
+    }
+
+    public ChangeSet setNationType(ServerPlayer serverPlayer, Player target, Nation nation, NationType nationType) {
+        getGame().getNationOptions().setNationType(nation, nationType);
+        if (target != null) target.changeNationType(nationType);
+        getFreeColServer().sendToAll(new SetNationTypeMessage(target, nation, nationType),
                                      serverPlayer);
         return null;
     }
@@ -250,11 +263,22 @@ public final class PreGameController extends Controller {
         final Game game = fcs.getGame();
         final Specification spec = game.getSpecification();
         
+        final boolean rosterChanged;
+        try {
+            // Validate the merge against a copy before changing the lobby roster.
+            var proposed = spec.getMapGeneratorOptions().cloneOption();
+            if (!proposed.merge(options, new net.sf.freecol.common.util.LogBuilder(0))) {
+                return serverPlayer.clientError("Map option merge failed");
+            }
+            rosterChanged = fcs.updateMapNationOptions(proposed);
+        } catch (java.io.IOException | javax.xml.stream.XMLStreamException | IllegalArgumentException e) {
+            return serverPlayer.clientError(e.getMessage());
+        }
         if (!spec.mergeMapGeneratorOptions(options, "server")) {
             return serverPlayer.clientError("Map option merge failed");
         }
-        fcs.sendToAll(new UpdateMapGeneratorOptionsMessage(spec.getMapGeneratorOptions()),
-                                                           serverPlayer);
+        fcs.sendToAll(new UpdateMapGeneratorOptionsMessage(spec.getMapGeneratorOptions(),
+                rosterChanged ? game.getNationOptions() : null), null);
         return null;
     }
 

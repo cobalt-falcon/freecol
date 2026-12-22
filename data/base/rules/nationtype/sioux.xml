@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- One rules type per file; see data/base/how-to.md, "Rules folders". -->
+<indian-nation-types>
+  <indian-nation-type id="model.nationType.sioux" extends="camp"
+                      number-of-settlements="average" aggression="average">
+    <skill id="model.unit.masterTobaccoPlanter" probability="20"/>
+    <skill id="model.unit.expertFurTrapper" probability="10"/>
+    <skill id="model.unit.seasonedScout" probability="10"/>
+    <skill id="model.unit.expertFarmer" probability="3"/>
+    <region id="model.region.northWest" />
+  </indian-nation-type>
+</indian-nation-types>

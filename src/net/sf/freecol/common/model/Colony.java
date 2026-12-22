@@ -142,6 +142,9 @@ public class Colony extends Settlement implements TradeLocation {
     /** The turn in which this colony was established. */
     protected Turn established = new Turn(0);
 
+    /** Map-label capital status received from the server. */
+    private boolean colonialCapital;
+
     /** A list of items to be built. */
     protected final BuildQueue<BuildableType> buildQueue
             = new BuildQueue<>(this,
@@ -377,6 +380,13 @@ public class Colony extends Settlement implements TradeLocation {
      */
     public Turn getEstablished() {
         return this.established;
+    }
+
+    public boolean isColonialCapital() {
+        if (getGame().isInClient()) return colonialCapital;
+        // A tile cached for another player can carry a copy of the colony.
+        final Colony capital = getOwner().getCapitalColony();
+        return capital != null && getId().equals(capital.getId());
     }
 
     /**
@@ -989,7 +999,7 @@ public class Colony extends Settlement implements TradeLocation {
      */
     public int getTurnsToComplete(BuildableType buildable,
                                   AbstractGoods needed) {
-        final List<AbstractGoods> required = buildable.getRequiredGoodsList();
+        final List<AbstractGoods> required = getRequiredGoodsFor(buildable);
         int turns = 0, satisfied = 0, failing = 0, underway = 0;
 
         ProductionInfo info = productionCache.getProductionInfo(buildQueue);
@@ -1268,6 +1278,16 @@ public class Colony extends Settlement implements TradeLocation {
         if (capped && sonsOfLiberty >= 100) {
             liberty = LIBERTY_PER_REBEL * getUnitCount();
         }
+    }
+
+    /**
+     * Drop all rebel sentiment, e.g. after a crushed rebellion.
+     * The owner's founding-father liberty is left alone.
+     */
+    public void resetLiberty() {
+        liberty = 0;
+        updateSoL();
+        updateProductionBonus();
     }
 
     /**
@@ -1725,21 +1745,27 @@ public class Colony extends Settlement implements TradeLocation {
     }
 
     /**
-     * Does this colony have undead units?
-     *
-     * @return True if this colony has undead units.
-     */
-    public boolean isUndead() {
-        Unit u = getFirstUnit();
-        return u != null && u.isUndead();
-    }
-
-    /**
      * Gets the apparent number of units at this colony.
      * Used in client enemy colonies
      *
      * @return The apparent number of {@code Unit}s at this colony.
      */
+    /**
+     * The size of this colony as it looks: a settlement up to 3
+     * colonists, a village up to 7, a town above.
+     *
+     * @return small, medium or large.
+     */
+    public String getSettlementSize() {
+        final int count = getApparentUnitCount();
+        return (count <= 3) ? "small" : (count <= 7) ? "medium" : "large";
+    }
+
+    /** @return The message key of this colony's kind: settlement, village, town. */
+    public String getSizeNameKey() {
+        return "model.settlement.european." + getSettlementSize() + ".name";
+    }
+
     public int getApparentUnitCount() {
         return (this.displayUnitCount > 0) ? this.displayUnitCount
             : getUnitCount();
@@ -2061,6 +2087,38 @@ public class Colony extends Settlement implements TradeLocation {
     }
 
     /**
+     * The food for a new colonist here.  Some nations need less, see
+     * {@link Nation#getBirthFood}.
+     *
+     * @return The amount of food.
+     */
+    public int getFoodPerColonist() {
+        final Nation nation = (owner == null) ? null : owner.getNation();
+        return (nation != null && nation.getBirthFood() > 0)
+            ? nation.getBirthFood() : Settlement.FOOD_PER_COLONIST;
+    }
+
+    /**
+     * What does it take to make something in this colony?  The same
+     * everywhere, but for the food of a new colonist.
+     *
+     * @param buildable The {@code BuildableType} to make.
+     * @return A list of the required goods.
+     */
+    public List<AbstractGoods> getRequiredGoodsFor(BuildableType buildable) {
+        final List<AbstractGoods> required = buildable.getRequiredGoodsList();
+        final Nation nation = (owner == null) ? null : owner.getNation();
+        if (nation == null || nation.getBirthFood() <= 0
+            || !buildable.hasAbility(Ability.BORN_IN_COLONY)) return required;
+        final List<AbstractGoods> ret = new ArrayList<>();
+        for (AbstractGoods ag : required) {
+            ret.add((ag.getType().isFoodType())
+                ? new AbstractGoods(ag.getType(), nation.getBirthFood()) : ag);
+        }
+        return ret;
+    }
+
+    /**
      * Get the number of turns before a new colonist will be born in
      * this colony with current production levels.
      *
@@ -2070,9 +2128,10 @@ public class Colony extends Settlement implements TradeLocation {
         final GoodsType foodType = getSpecification().getPrimaryFoodType();
         final int food = getGoodsCount(foodType);
         final int newFood = getAdjustedNetProductionOf(foodType);
-        return (food + newFood >= Settlement.FOOD_PER_COLONIST) ? 1
+        final int wanted = getFoodPerColonist();
+        return (food + newFood >= wanted) ? 1
                 : (newFood <= 0) ? -1
-                : (Settlement.FOOD_PER_COLONIST - food) / newFood + 1;
+                : (wanted - food) / newFood + 1;
     }
 
 
@@ -2464,7 +2523,10 @@ public class Colony extends Settlement implements TradeLocation {
 
         mods = toList(goodsType.getModifiers(Modifier.LIBERTY));
         if (!mods.isEmpty()) {
-            modifyLiberty((int)applyModifiers(amount, turn, mods));
+            int liberty = (int)applyModifiers(amount, turn, mods);
+            // After a crushed rebellion the population is cowed for a while.
+            if (liberty > 0 && getOwner().hasLibertyPenalty(turn)) liberty /= 2;
+            modifyLiberty(liberty);
         }
 
         mods = toList(goodsType.getModifiers(Modifier.IMMIGRATION));
@@ -3062,6 +3124,7 @@ public class Colony extends Settlement implements TradeLocation {
         this.productionBonus = o.getProductionBonus();
         this.immigration = o.getImmigration();
         this.established = o.getEstablished();
+        this.colonialCapital = o.colonialCapital;
         this.setBuildQueue(o.getBuildQueue());
         this.setPopulationQueue(o.getPopulationQueue());
         this.displayUnitCount = o.getDisplayUnitCount();
@@ -3077,6 +3140,7 @@ public class Colony extends Settlement implements TradeLocation {
 
     private static final String BUILD_QUEUE_TAG = "buildQueueItem";
     private static final String ESTABLISHED_TAG = "established";
+    private static final String COLONIAL_CAPITAL_TAG = "colonialCapital";
     private static final String IMMIGRATION_TAG = "immigration";
     private static final String LIBERTY_TAG = "liberty";
     private static final String PRODUCTION_BONUS_TAG = "productionBonus";
@@ -3100,6 +3164,7 @@ public class Colony extends Settlement implements TradeLocation {
         xw.writeAttribute(NAME_TAG, getName());
 
         xw.writeAttribute(ESTABLISHED_TAG, established.getNumber());
+        if (isColonialCapital()) xw.writeAttribute(COLONIAL_CAPITAL_TAG, true);
 
         // SoL has to be visible for the popular support bonus to be
         // visible to an attacking rebel player.
@@ -3186,6 +3251,7 @@ public class Colony extends Settlement implements TradeLocation {
         super.readAttributes(xr);
 
         established = new Turn(xr.getAttribute(ESTABLISHED_TAG, 0));
+        colonialCapital = xr.getAttribute(COLONIAL_CAPITAL_TAG, false);
 
         sonsOfLiberty = xr.getAttribute(SONS_OF_LIBERTY_TAG, 0);
 

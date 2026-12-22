@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- One rules type per file; see data/base/how-to.md, "Rules folders". -->
+<unit-change-types>
+  <unit-change-type id="model.unitChange.lostCity">
+    <unit-type-change id="model.unitChange.lostCity.pettyCriminal"
+                      from="model.unit.pettyCriminal"
+                      to="model.unit.seasonedScout" probability="100"/>
+    <unit-type-change id="model.unitChange.lostCity.indenturedServant"
+                      from="model.unit.indenturedServant"
+                      to="model.unit.seasonedScout" probability="100"/>
+    <unit-type-change id="model.unitChange.lostCity.freeColonist"
+                      from="model.unit.freeColonist"
+                      to="model.unit.seasonedScout" probability="100"/>
+  </unit-change-type>
+</unit-change-types>

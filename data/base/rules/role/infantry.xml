@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- One rules type per file; see data/base/how-to.md, "Rules folders". -->
+<roles>
+  <role id="model.role.infantry"
+        expert-unit="model.unit.kingsRegular">
+    <required-ability id="model.ability.canBeEquipped"
+                      value="true"/>
+    <required-ability id="model.ability.native"
+                      value="false"/>
+    <required-ability id="model.ability.refUnit"
+                      value="true"/>
+    <required-ability id="model.ability.royalExpeditionaryForce"
+                      value="true"/>
+    <required-goods id="model.goods.muskets"
+                    value="50"/>
+
+    <ability id="model.ability.armed"
+             value="true"/>
+    <ability id="model.ability.captureUnits"
+             value="true"/>
+    <ability id="model.ability.demandTribute"
+             value="true"/>
+    <ability id="model.ability.disposeOnCombatLoss"
+             value="true"/>
+    <modifier id="model.modifier.defence" index="30"
+              type="additive" value="1"/>
+    <modifier id="model.modifier.offence" index="30"
+              type="additive" value="2"/>
+  </role>
+</roles>

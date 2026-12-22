@@ -55,6 +55,7 @@ import net.sf.freecol.common.model.Settlement;
 import net.sf.freecol.common.model.Tile;
 import net.sf.freecol.common.model.TileImprovementType;
 import net.sf.freecol.common.model.TradeRoute;
+import net.sf.freecol.common.model.NativeHire;
 import net.sf.freecol.common.model.Unit;
 import net.sf.freecol.common.model.Unit.UnitState;
 import net.sf.freecol.common.model.UnitType;
@@ -211,6 +212,17 @@ public abstract class ServerAPI {
      */
     public boolean abandonColony(Colony colony) {
         return ask(new AbandonColonyMessage(colony));
+    }
+
+    /**
+     * Server query-response for abandoning a colony with its colonists
+     * still in it: they leave first, onto the tile.
+     *
+     * @param colony The {@code Colony} to abandon.
+     * @return True if the server interaction succeeded.
+     */
+    public boolean abandonColonyWithColonists(Colony colony) {
+        return ask(new AbandonColonyMessage(colony, true));
     }
 
     /**
@@ -372,6 +384,56 @@ public abstract class ServerAPI {
     }
 
     /**
+     * Answer a native nation's request for help.
+     *
+     * @param natives The native {@code Player} that asked.
+     * @param enemy Their attacker.
+     * @param amount The gold offered.
+     * @param accept True to help.
+     * @return True if the server interaction succeeded.
+     */
+    public boolean nativeHelp(Player natives, Player enemy, int amount,
+                              boolean accept) {
+        return ask(new NativeHelpMessage(natives, enemy, amount, accept));
+    }
+
+    /**
+     * Server query-response for hiring a native at a settlement.
+     *
+     * @param unit The {@code Unit} next to the settlement.
+     * @param is The {@code IndianSettlement}.
+     * @param kind What to hire.
+     * @return True if the server interaction succeeded.
+     */
+    public boolean hireNatives(Unit unit, IndianSettlement is,
+                               NativeHire.Kind kind) {
+        return ask(new HireNativesMessage(unit, is, kind));
+    }
+
+    /**
+     * Server query-response for a military unit destroying its fort.
+     *
+     * @param unit The {@code Unit} in the fort.
+     * @return True if the server interaction succeeded.
+     */
+    public boolean destroyFort(Unit unit) {
+        return ask(new DestroyFortMessage(unit));
+    }
+
+    /**
+     * Server query-response for a unit's explicit claim of the tile it
+     * stands on, which takes the unit's turn.
+     *
+     * @param tile The {@code Tile} to claim.
+     * @param unit The {@code Unit} claiming the tile.
+     * @param price The amount to pay, negative to steal.
+     * @return True if the server interaction succeeded.
+     */
+    public boolean claimTileWithUnit(Tile tile, Unit unit, int price) {
+        return ask(new ClaimLandMessage(tile, unit, price, true));
+    }
+
+    /**
      * Server query-response for clearing a unit speciality.
      *
      * @param unit The {@code Unit} to operate on.
@@ -399,6 +461,14 @@ public abstract class ServerAPI {
      */
     public boolean declareIndependence(String nation, String country) {
         return ask(new DeclareIndependenceMessage(nation, country));
+    }
+
+    public boolean changeNationalIdentity(net.sf.freecol.common.model.heraldry.NationalIdentity identity, String catalog) {
+        return ask(new NationalIdentityMessage(identity, catalog));
+    }
+
+    public boolean declareIndependence(net.sf.freecol.common.model.heraldry.NationalIdentity identity, String catalog) {
+        return ask(new DeclareIndependenceMessage(identity, catalog));
     }
 
     /**
@@ -459,6 +529,18 @@ public abstract class ServerAPI {
      * @param dt The {@code DiplomaticTrade} agreement to propose.
      * @return The resulting agreement or null if none present.
      */
+    public boolean endTradeAgreement(net.sf.freecol.common.model.Player other) {
+        return ask(new EndTradeAgreementMessage(other));
+    }
+
+    /**
+     * Server query-response for diplomatic messages.
+     *
+     * @param our Our object (unit, colony, or our player at a distance).
+     * @param other The other object.
+     * @param dt The {@code DiplomaticTrade} message to send.
+     * @return True if the server interaction succeeded.
+     */
     public boolean diplomacy(FreeColGameObject our, FreeColGameObject other, 
                              DiplomaticTrade dt) {
         return ask(new DiplomacyMessage(our, other, dt));
@@ -515,15 +597,6 @@ public abstract class ServerAPI {
      */
     public boolean endTurn() {
         return ask(TrivialMessage.endTurnMessage);
-    }
-
-    /**
-     * Server query-response for asking to enter revenge mode (post-game).
-     *
-     * @return True if the server interaction succeeded.
-     */
-    public boolean enterRevengeMode() {
-        return ask(TrivialMessage.enterRevengeModeMessage);
     }
 
     /**
@@ -655,8 +728,13 @@ public abstract class ServerAPI {
      */
     public boolean login(String userName, String nationId, String version,
                          boolean single, boolean current) {
+        return login(userName, nationId, null, version, single, current);
+    }
+
+    public boolean login(String userName, String nationId, String playerId,
+                         String version, boolean single, boolean current) {
         return ask(new LoginMessage(null, userName, nationId, version, null,
-                                    single, current, null));
+                                    single, current, null).selectPlayer(playerId));
     }
 
     /**
@@ -977,6 +1055,10 @@ public abstract class ServerAPI {
         return ask(new SetNationTypeMessage(null, nationType));
     }
 
+    public boolean setNationType(Player target, Nation nation, NationType nationType) {
+        return ask(new SetNationTypeMessage(target, nation, nationType));
+    }
+
     /**
      * Server query-response for indicating that this player is ready
      * (pre-game).
@@ -1016,6 +1098,10 @@ public abstract class ServerAPI {
      */
     public boolean trainUnitInEurope(UnitType type) {
         return ask(new TrainUnitInEuropeMessage(type));
+    }
+
+    public boolean tradeShip(Colony colony, UnitType type, Unit ship) {
+        return ask(new TradeShipMessage(colony,type,ship));
     }
 
     /**

@@ -42,6 +42,10 @@ import net.sf.freecol.common.model.AbstractGoods;
 import net.sf.freecol.common.model.AbstractUnit;
 import net.sf.freecol.common.model.BuildableType;
 import net.sf.freecol.common.model.Colony;
+import net.sf.freecol.server.model.ServerBuilding;
+import net.sf.freecol.common.model.BuildingType;
+import net.sf.freecol.common.model.Building;
+import net.sf.freecol.common.model.Fort;
 import net.sf.freecol.common.model.CombatModel.CombatEffectType;
 import net.sf.freecol.common.model.Constants.IndianDemandAction;
 import net.sf.freecol.common.model.DiplomaticTrade;
@@ -88,6 +92,7 @@ import net.sf.freecol.common.model.Settlement;
 import net.sf.freecol.common.model.Specification;
 import net.sf.freecol.common.model.StringTemplate;
 import net.sf.freecol.common.model.Tension;
+import net.sf.freecol.common.model.TradeItem;
 import net.sf.freecol.common.model.Tile;
 import net.sf.freecol.common.model.TileImprovement;
 import net.sf.freecol.common.model.TileImprovementType;
@@ -161,6 +166,9 @@ public final class InGameController extends Controller {
     private int debugOnlyAITurns = 0;
     private MonarchAction debugMonarchAction = null;
     private ServerPlayer debugMonarchPlayer = null;
+
+    /** Offers of peace that wait for the turn of a human player. */
+    private final List<DiplomaticTrade> peaceOffers = new ArrayList<>();
 
 
     /**
@@ -274,6 +282,159 @@ public final class InGameController extends Controller {
     }
 
     /**
+     * Offer an agreement at a distance, between the governors: peace,
+     * an alliance, a map, a trade agreement.  No envoy has to reach a
+     * colony.  A human gets the offer at the start of the next turn,
+     * as negotiations end with the turn.
+     *
+     * @param serverPlayer The {@code ServerPlayer} that offers.
+     * @param other The other {@code ServerPlayer}.
+     * @param agreement The {@code DiplomaticTrade} to offer.
+     * @return True if the offer was sent.
+     */
+    public boolean offerPeace(ServerPlayer serverPlayer, ServerPlayer other,
+                              DiplomaticTrade agreement) {
+        if (!other.isAI()) {
+            // One letter at a time from the same governor.
+            synchronized (peaceOffers) {
+                if (any(peaceOffers, dt -> dt.getSender() == serverPlayer
+                        && dt.getRecipient() == other)) return false;
+                peaceOffers.add(agreement);
+            }
+            return true;
+        }
+        final ChangeSet cs = new ChangeSet();
+        final boolean ret = csOfferPeace(serverPlayer, other, agreement, cs);
+        if (ret) getGame().sendToAll(cs);
+        return ret;
+    }
+
+    /**
+     * Open the negotiation at a distance about an offer.
+     *
+     * @param serverPlayer The {@code ServerPlayer} that offers peace.
+     * @param other The enemy {@code ServerPlayer}.
+     * @param agreement The {@code DiplomaticTrade} to offer.
+     * @param cs A {@code ChangeSet} to update.
+     * @return True if the negotiation was opened.
+     */
+    private boolean csOfferPeace(ServerPlayer serverPlayer, ServerPlayer other,
+                                 DiplomaticTrade agreement, ChangeSet cs) {
+        final DiplomaticTrade remote = (agreement.getContext()
+                == DiplomaticTrade.TradeContext.REMOTE) ? agreement
+            : new DiplomaticTrade(getGame(), DiplomaticTrade.TradeContext.REMOTE,
+                agreement.getSender(), agreement.getRecipient(),
+                agreement.getItems(), agreement.getVersion());
+        if (DiplomaticTrade.checkRemote(serverPlayer, other) != null
+            || remote.checkRemoteItems() != null
+            || DiplomacySession.isUnderway(serverPlayer, other)) return false;
+        final DiplomacySession session
+            = new DiplomacySession(serverPlayer, other, getTimeout());
+        session.register();
+        serverPlayer.csDiplomacy(session, remote, cs);
+        return true;
+    }
+
+    /**
+     * Negotiate at a distance: a proposal, counter proposal, acceptance
+     * or refusal between two governors.  Only items that need no
+     * presence on the spot, and only between colonial players that
+     * have met.
+     *
+     * @param serverPlayer The {@code ServerPlayer} that negotiates.
+     * @param other The other {@code ServerPlayer}.
+     * @param agreement The {@code DiplomaticTrade} to consider.
+     * @return A {@code ChangeSet} encapsulating this action.
+     */
+    public ChangeSet remoteDiplomacy(ServerPlayer serverPlayer,
+                                     ServerPlayer other,
+                                     DiplomaticTrade agreement) {
+        final Player sender = agreement.getSender(),
+            recipient = agreement.getRecipient();
+        String err = DiplomaticTrade.checkRemote(serverPlayer, other);
+        if (err == null && !((sender == serverPlayer && recipient == other)
+                || (sender == other && recipient == serverPlayer))) {
+            err = "the parties do not match";
+        }
+        if (err == null) err = agreement.checkRemoteItems();
+        if (err != null) {
+            return serverPlayer.clientError("Diplomacy at a distance refused: "
+                + err);
+        }
+        DiplomacySession session = Session.lookup(DiplomacySession.class,
+            DiplomacySession.makeDiplomacySessionKey(serverPlayer, other));
+        if (session == null) {
+            if (agreement.getStatus() == TradeStatus.REJECT_TRADE) {
+                // A refusal that comes after the end: nothing to do.
+                logger.fine("Late refusal by " + serverPlayer.getName()
+                    + " to " + other.getName());
+                return null;
+            }
+            if (agreement.getStatus() != TradeStatus.PROPOSE_TRADE) {
+                return serverPlayer.clientError("No negotiation with "
+                    + other.getName() + " to answer");
+            }
+            session = new DiplomacySession(serverPlayer, other, getTimeout());
+            session.register();
+            logger.info("New diplomacy session at a distance: " + session);
+        } else if (!session.isRemote()) {
+            return serverPlayer.clientError("Already negotiating with "
+                + other.getName() + " on the spot");
+        }
+        ChangeSet cs = new ChangeSet();
+        serverPlayer.csDiplomacy(session, agreement, cs);
+        return cs;
+    }
+
+    /**
+     * End a trade agreement.  The other side minds a little.
+     *
+     * @param serverPlayer The {@code ServerPlayer} that ends it.
+     * @param other The other {@code ServerPlayer}.
+     * @return A {@code ChangeSet} encapsulating this action.
+     */
+    public ChangeSet endTradeAgreement(ServerPlayer serverPlayer,
+                                       ServerPlayer other) {
+        if (!serverPlayer.hasTradeAgreement(other)) {
+            return serverPlayer.clientError("No trade agreement with "
+                + other.getName());
+        }
+        ChangeSet cs = new ChangeSet();
+        serverPlayer.csSetTradeAgreement(other, false, null, cs);
+        cs.addMessage(serverPlayer, new ModelMessage(MessageType.FOREIGN_DIPLOMACY,
+                "model.diplomacy.tradeAgreement.endedByUs", other)
+            .addStringTemplate("%nation%", other.getNationLabel()));
+        cs.addMessage(other, new ModelMessage(MessageType.FOREIGN_DIPLOMACY,
+                "model.diplomacy.tradeAgreement.ended", serverPlayer)
+            .addStringTemplate("%nation%", serverPlayer.getNationLabel()));
+        other.csModifyTension(serverPlayer, Tension.TRADE_AGREEMENT_ENDED, cs);//+til
+        return cs;
+    }
+
+    /**
+     * Deliver the offers of peace that a player received.
+     *
+     * @param serverPlayer The {@code ServerPlayer} that starts its turn.
+     * @param cs A {@code ChangeSet} to update.
+     */
+    private void csDeliverPeaceOffers(ServerPlayer serverPlayer, ChangeSet cs) {
+        final List<DiplomaticTrade> offers;
+        synchronized (peaceOffers) {
+            offers = transform(peaceOffers, dt -> dt.getRecipient() == serverPlayer);
+            peaceOffers.removeAll(offers);
+        }
+        for (DiplomaticTrade dt : offers) {
+            final ServerPlayer sender = (ServerPlayer)dt.getSender();
+            // Drop what no longer makes sense by the time it arrives.
+            if (!sender.isDead() && all(dt.getItems(), TradeItem::isValid)
+                && !any(dt.getItems(), i ->
+                    i.getStance() == sender.getStance(serverPlayer))) {
+                csOfferPeace(sender, serverPlayer, dt, cs);
+            }
+        }
+    }
+
+    /**
      * Change colony owner.  Public for DebugUtils.
      *
      * @param colony The {@code ServerColony} to change.
@@ -287,6 +448,227 @@ public final class InGameController extends Controller {
         serverPlayer.invalidateCanSeeTiles();//+vis(serverPlayer)
         owner.invalidateCanSeeTiles();//+vis(owner)
         getGame().sendToAll(cs);
+    }
+
+    /**
+     * Split a colony off into a new colonial state of the same culture
+     * and mother country.  Public for DebugUtils and tests.
+     *
+     * @param colony The {@code ServerColony} that founds the new state.
+     * @return The new state.
+     */
+    public ServerPlayer debugCreateColonialState(ServerColony colony) {
+        ChangeSet cs = new ChangeSet();
+        ServerPlayer state = csCreateColonialState((ServerPlayer)colony.getOwner(),
+            java.util.List.of(colony), null, cs);
+        getGame().sendToAll(cs);
+        return state;
+    }
+
+    private boolean isPlayerName(String name, Player except) {
+        return getGame().getPlayers(p -> p != except && name.equals(p.getName()))
+            .findAny().isPresent();
+    }
+
+    /**
+     * Create a further colonial state with the same cultural origin
+     * (Nation) and mother country as an existing one.  The new state is
+     * a separate Player: its own name, Europe, market, monarch and
+     * treasury.  It knows what its origin knew, is at peace with its
+     * sibling states and its homeland, and inherits its origin's
+     * relations with everyone else.  The given colonies, with the units
+     * in and around them, are transferred to it.
+     *
+     * @param origin The existing colonial state.
+     * @param colonies The colonies of the origin that form the new state.
+     * @param cs A {@code ChangeSet} to update.
+     * @return The new state.
+     */
+    public ServerPlayer csCreateColonialState(ServerPlayer origin,
+                                              List<Colony> colonies,
+                                              net.sf.freecol.common.model.heraldry.NationalIdentity identity,
+                                              ChangeSet cs) {
+        if (origin == null || !origin.isColonial())
+            throw new IllegalArgumentException("Not a colonial state: " + origin);
+        final ServerGame game = getGame();
+        final Nation nation = origin.getNation();
+        final Player mother = origin.getMotherCountry();
+        final int n = game.getPlayersByNationId(nation.getId()).size() + 1;
+        final String numeral = net.sf.freecol.common.model.heraldry.NationalIdentity.numeral(n);
+        if (identity == null) identity = net.sf.freecol.common.model.heraldry.NationalIdentity
+            .proposeSibling(origin, null);
+
+        ServerPlayer state = getFreeColServer().makeAIPlayer(nation);
+        // Starting gold, immigration target, recruitables and market,
+        // as for a state created with the game.
+        state.randomizeGame(random);
+        // Unique name and label: login, saves and reports tell states apart.
+        String name = origin.getName() + " " + numeral;
+        for (int k = 2; isPlayerName(name, state); k++) {
+            name = origin.getName() + " " + numeral + " (" + k + ")";
+        }
+        state.setName(name);
+        state.setNationalIdentity(identity);
+        if (mother != null) state.setMotherCountry(mother);
+        state.setTax(origin.getTax());
+        state.setEntryTile(origin.getEntryTile());
+
+        // Knowledge and relations.
+        Set<Tile> known = new HashSet<>();
+        game.getMap().forEachTile(t -> t.isExploredBy(origin), t -> known.add(t));
+        state.exploreTiles(known);
+        List<Player> sisters = new ArrayList<>();
+        for (Player q : game.getLivePlayerList(state)) {
+            if (q.isUnknownEnemy()) continue;
+            if (Player.areSiblingStates(state, q)) {
+                // Sister states under one crown: permanently allied.
+                Player.makeContact(state, q);
+                state.setStance(q, Stance.ALLIANCE);
+                q.setStance(state, Stance.ALLIANCE);
+                sisters.add(q);
+            } else if (q == mother) {
+                Player.makeContact(state, q);
+            } else if (origin.hasContacted(q)) {
+                Player.makeContact(state, q);
+                Stance stance = origin.getStance(q);
+                state.setStance(q, stance);
+                q.setStance(state, stance);
+                state.setTension(q, new Tension(origin.getTension(q).getValue()));
+                q.setTension(state, new Tension(q.getTension(origin).getValue()));
+            }
+        }
+        // Announce the new state on its own first: clients parse a whole
+        // change set before handling it, so colonies or units owned by the
+        // state must not arrive in the same message as the state itself.
+        game.sendToAll(new ChangeSet().addPlayers(java.util.Collections.singletonList(state)));
+        for (Player q : sisters) {
+            cs.addStance(See.only(q), q, Stance.ALLIANCE, state);
+            cs.addStance(See.only(q), state, Stance.ALLIANCE, q);
+            cs.addStance(See.only(state), q, Stance.ALLIANCE, state);
+            cs.addStance(See.only(state), state, Stance.ALLIANCE, q);
+        }
+
+        for (Colony c : colonies) {
+            if (c.getOwner() != origin) continue;
+            ((ServerColony)c).csChangeOwner(state, false, null, cs);//-vis(both),-til
+            cs.add(See.perhaps(), c.getTile());
+        }
+        state.invalidateCanSeeTiles();//+vis(state)
+        origin.invalidateCanSeeTiles();//+vis(origin)
+        cs.addGlobalMessage(game, null,
+            new ModelMessage(MessageType.FOREIGN_DIPLOMACY,
+                             "model.player.newColonialState", state)
+                .addStringTemplate("%nation%", state.getNationLabel())
+                .addStringTemplate("%origin%", origin.getNationLabel()));
+        getFreeColServer().getAIMain().findNewObjects(true);
+        logger.info("New colonial state " + state.getId() + " (" + state.getName()
+            + ", " + nation.getSuffix() + ") split from " + origin.getId()
+            + " with " + colonies.size() + " colonies");
+        return state;
+    }
+
+    /**
+     * Split a colonial state: the given colonies form a new state of the
+     * same culture and mother country, with the given identity, and the
+     * origin may change its own identity at the same time.  Units on the
+     * map follow the owner of the nearest colony; units in Europe or at
+     * sea stay with the origin.  Single player, used by the Manage colony
+     * panel.
+     *
+     * @param origin The state being split.
+     * @param colonies The colonies of the new state.
+     * @param originIdentity The origin's identity afterwards.
+     * @param newIdentity The new state's identity.
+     * @return The new state.
+     * @exception IllegalArgumentException with a message key if the
+     *     request is invalid; nothing is changed then.
+     */
+    public ServerPlayer splitColonialState(ServerPlayer origin, List<Colony> colonies,
+            net.sf.freecol.common.model.heraldry.NationalIdentity originIdentity,
+            net.sf.freecol.common.model.heraldry.NationalIdentity newIdentity) {
+        return splitColonialState(origin, colonies, new ArrayList<Fort>(),
+                                  originIdentity, newIdentity);
+    }
+
+    /**
+     * Split a colonial state, with the forts that go to the new one
+     * (2026-12-14).  A fort goes with its land and the units in it.
+     *
+     * @param origin The colonial state that splits.
+     * @param colonies The colonies for the new state.
+     * @param forts The forts for the new state.
+     * @param originIdentity The identity of the origin.
+     * @param newIdentity The identity of the new state.
+     * @return The new state.
+     */
+    public ServerPlayer splitColonialState(ServerPlayer origin, List<Colony> colonies,
+            List<Fort> forts,
+            net.sf.freecol.common.model.heraldry.NationalIdentity originIdentity,
+            net.sf.freecol.common.model.heraldry.NationalIdentity newIdentity) {
+        synchronized (getGame()) {
+            if (origin == null || !origin.isColonial() || origin.isDead())
+                throw new IllegalArgumentException("nationalIdentity.notAllowed");
+            if (colonies.isEmpty() || !all(colonies, c -> c.getOwner() == origin)
+                || colonies.size() >= origin.getColonyList().size())
+                throw new IllegalArgumentException("manageColony.invalidSplit");
+            String error = originIdentity.validate(origin);
+            if (error == null) error = newIdentity.validate(origin);
+            if (error == null && originIdentity.clashes(newIdentity)) error = "manageColony.identityClash";
+            if (error != null) throw new IllegalArgumentException(error);
+
+            ChangeSet cs = new ChangeSet();
+            if (!originIdentity.equals(origin.getNationalIdentity())) {
+                origin.setNationalIdentity(originIdentity);
+                cs.add(See.all(), origin);
+            }
+            if (!all(forts, f -> f != null && f.getOwner() == origin)) {
+                throw new IllegalArgumentException("manageColony.invalidSplit");
+            }
+            ServerPlayer state = csCreateColonialState(origin, colonies, newIdentity, cs);
+
+            // The forts chosen for the new state go with their land and
+            // the units in them.
+            for (Fort fort : forts) {
+                final Tile ft = fort.getTile();
+                java.util.Set<Tile> owned = fort.getOwnedTiles();
+                for (Tile t : owned) t.cacheUnseen();//+til
+                fort.changeOwner(state);//-vis(both),-til
+                for (Unit u : ft.getUnitList()) {
+                    if (u.getOwner() == origin) {
+                        origin.csChangeOwner(u, state, null, null, cs);//-vis(both)
+                    }
+                }
+                cs.add(See.perhaps().always(origin), owned);
+                cs.add(See.perhaps().always(origin), ft);
+            }
+
+            // Units on the map follow the owner of the nearest colony.
+            List<Colony> all = new ArrayList<>(origin.getColonyList());
+            all.addAll(state.getColonyList());
+            int moved = 0;
+            for (Unit u : origin.getUnits().collect(java.util.stream.Collectors.toList())) {
+                if (u.isDisposed() || u.isOnCarrier() || !u.hasTile()
+                    || u.isInColony() || u.getTile().hasSettlement()) continue;
+                Colony nearest = null;
+                int best = Integer.MAX_VALUE;
+                for (Colony c : all) {
+                    int d = u.getTile().getDistanceTo(c.getTile());
+                    if (d < best) { best = d; nearest = c; }
+                }
+                if (nearest == null || nearest.getOwner() != state) continue;
+                Tile tile = u.getTile();
+                if (origin.csChangeOwner(u, state, null, null, cs)) {//-vis(both)
+                    cs.add(See.perhaps().always(origin), tile);
+                    moved++;
+                }
+            }
+            state.invalidateCanSeeTiles();//+vis(state)
+            origin.invalidateCanSeeTiles();//+vis(origin)
+            getGame().sendToAll(cs);
+            logger.info("Split " + origin.getId() + ": new state " + state.getId()
+                + " with " + colonies.size() + " colonies and " + moved + " units on the map");
+            return state;
+        }
     }
 
     /**
@@ -339,8 +721,8 @@ public final class InGameController extends Controller {
     // Internal utilities
 
     /**
-     * Create the Royal Expeditionary Force player corresponding to
-     * a given player that is about to rebel.
+     * Mobilize the permanent mother country's reserve for a rebelling player.
+     * The historical method name is retained for existing callers and mods.
      *
      * Public for the test suite.
      *
@@ -350,43 +732,307 @@ public final class InGameController extends Controller {
      * @return The REF player.
      */
     public ServerPlayer createREFPlayer(ServerPlayer serverPlayer) {
-        final Nation refNation = serverPlayer.getNation().getREFNation();
-        final Monarch monarch = serverPlayer.getMonarch();
-        final ServerPlayer refPlayer = getFreeColServer().makeAIPlayer(refNation);
+        getFreeColServer().ensureEuropeanStates();
+        final ServerPlayer refPlayer = (ServerPlayer)serverPlayer.getMotherCountry();
+        if (refPlayer == null) throw new IllegalStateException("No mother country for " + serverPlayer);
         final Europe europe = refPlayer.getEurope();
+        // Every rebel's seas, coasts and claimed land become known to
+        // the crown, not just those of the first rebel.
         final Predicate<Tile> exploredPred = t ->
             ((!t.isLand() || t.isCoastland() || t.getOwner() == serverPlayer)
                 && t.isExploredBy(serverPlayer));
-        // Inherit rebel player knowledge of the seas, coasts, claimed
-        // land but not full detailed scouting knowledge.
         Set<Tile> explore = new HashSet<>();
         getGame().getMap().forEachTile(exploredPred, t -> explore.add(t));
         refPlayer.exploreTiles(explore);
-
-        // Trigger initial placement routine
-        refPlayer.setEntryTile(null);
-        // Will change, setup only
         Player.makeContact(serverPlayer, refPlayer);
 
-        // Instantiate the REF in Europe
-        Force exf = monarch.getExpeditionaryForce();
-        if (exf.prepareToBoard(monarch.getNavalREFUnitType()) < 0) {
-            logger.warning("Unable to ensure space for the REF land units.");
-            // For now, do not fail completely
+        // A homeland at peace sends at least half of the starting force,
+        // whatever has been saved up since an earlier war.
+        final boolean atWar = refPlayer.isExpeditionMobilized();
+        if (!atWar) {
+            refPlayer.setEntryTile(null); // Trigger initial placement routine
+            ensureMinimumReserve(refPlayer);
         }
-        List<Unit> landUnits = refPlayer.createUnits(exf.getLandUnitsList(),
-            europe, null);//-vis: safe!map
-        List<Unit> navalUnits = refPlayer.createUnits(exf.getNavalUnitsList(),
-            europe, random);//-vis: safe!map
-        List<Unit> leftOver = refPlayer.loadShips(landUnits, navalUnits,
-            random);//-vis: safe!map
-        if (!leftOver.isEmpty()) {
-            // Should not happen, make this return null one day
-            logger.warning("Failed to board REF units: "
-                + join(" ", transform(leftOver, alwaysTrue(),
-                                      FreeColObject::getId)));
+
+        // Instantiate what the homeland has saved up, in Europe.
+        Force exf = refPlayer.getMilitaryReserve();
+        if (!exf.isEmpty()) {
+            if (exf.prepareToBoard(serverPlayer.getMonarch().getNavalREFUnitType()) < 0) {
+                logger.warning("Unable to ensure space for the REF land units.");
+                // For now, do not fail completely
+            }
+            List<Unit> landUnits = refPlayer.createUnits(exf.getLandUnitsList(),
+                europe, null);//-vis: safe!map
+            List<Unit> navalUnits = refPlayer.createUnits(exf.getNavalUnitsList(),
+                europe, random);//-vis: safe!map
+            List<Unit> leftOver = refPlayer.loadShips(landUnits, navalUnits,
+                random);//-vis: safe!map
+            if (!leftOver.isEmpty()) {
+                // Should not happen, make this return null one day
+                logger.warning("Failed to board REF units: "
+                    + join(" ", transform(leftOver, alwaysTrue(),
+                                          FreeColObject::getId)));
+            }
+            exf.clearLandUnits();
+            exf.clearNavalUnits();
+            if (atWar) {
+                // Reinforcements for a war already under way follow
+                // in waves, like the first expedition.
+                refPlayer.setExpeditionWaves(Math.max(refPlayer.getExpeditionWaves(),
+                    2 + randomInt(logger, "EF reinforcement waves", random, 2)));
+                logger.info("Homeland " + refPlayer.getSuffix() + " prepares "
+                    + (landUnits.size() + navalUnits.size())
+                    + " reinforcements against " + serverPlayer.getSuffix());
+            }
         }
+        refPlayer.setExpeditionMobilized(true);
         return refPlayer;
+    }
+
+    /** Turns of halved liberty production after a crushed rebellion. */
+    public static final int REBELLION_PENALTY_TURNS = 20;
+
+    /**
+     * Top up a homeland's reserve to half of the starting expeditionary
+     * force, so that a new rebellion never meets an empty homeland.
+     *
+     * @param mother The mother country.
+     */
+    public void ensureMinimumReserve(Player mother) {
+        final Specification spec = getGame().getSpecification();
+        final Force reserve = mother.getMilitaryReserve();
+        for (AbstractUnit base : spec.getUnitList(GameOptions.REF_FORCE)) {
+            final UnitType type = base.getType(spec);
+            final String role = base.getRoleId();
+            int have = 0;
+            for (AbstractUnit au : reserve.getUnitList()) {
+                if (au.getType(spec) == type && role.equals(au.getRoleId())) have += au.getNumber();
+            }
+            int minimum = (base.getNumber() + 1) / 2;
+            if (have < minimum) reserve.add(new AbstractUnit(type, role, minimum - have));
+        }
+    }
+
+    /**
+     * Is a unit part of the crown's own forces (regulars, artillery,
+     * men-of-war), as opposed to captured colonists, wagons or ships?
+     */
+    private static boolean isRoyalForce(Unit u, Set<UnitType> refTypes) {
+        if (refTypes.contains(u.getType()) || u.hasAbility(Ability.REF_UNIT)) return true;
+        return !u.isNaval() && !u.isPerson() && u.isOffensiveUnit();
+    }
+
+    /** The subject colony nearest to a tile, or null. */
+    private static Colony nearestSubjectColony(List<Player> subjects, Tile tile, Colony exclude) {
+        Colony best = null;
+        int bestDistance = Integer.MAX_VALUE;
+        for (Player p : subjects) {
+            for (Colony c : p.getColonyList()) {
+                if (c == exclude) continue;
+                int d = (tile == null) ? 0 : tile.getDistanceTo(c.getTile());
+                if (d < bestDistance) { best = c; bestDistance = d; }
+            }
+        }
+        return best;
+    }
+
+    /**
+     * The expeditionary force stands down once no rebel is left.
+     * Regulars, artillery and men-of-war return to the homeland reserve;
+     * other units (captured colonists, wagons, ships) and colonies the
+     * crown holds are handed to its colonies: a colony to the colony that
+     * owned it when the rebellion began or the crown took it, everything
+     * else to the owner of the nearest loyal colony.
+     *
+     * @param mother The mother country.
+     * @param cs A {@code ChangeSet} to update.
+     */
+    public void csStandDown(ServerPlayer mother, ChangeSet cs) {
+        final Game game = getGame();
+        final Specification spec = game.getSpecification();
+        final Set<UnitType> refTypes = new HashSet<>();
+        for (AbstractUnit au : spec.getUnitList(GameOptions.REF_FORCE)) refTypes.add(au.getType(spec));
+        final List<Player> subjects = mother.getColonialSubjects();
+        final Force reserve = mother.getMilitaryReserve();
+        final Set<Tile> touched = new HashSet<>();
+        int returned = 0, handed = 0, colonies = 0;
+
+        // 1. Regulars, artillery and men-of-war go home, cargo first.
+        List<Unit> units = mother.getUnits().collect(java.util.stream.Collectors.toList());
+        units.sort(Comparator.comparing(Unit::isCarrier));
+        for (Unit u : units) {
+            if (u.isDisposed() || !isRoyalForce(u, refTypes)) continue;
+            if (u.isCarrier()) {
+                for (Unit cargo : new ArrayList<>(u.getUnitList())) {
+                    if (!isRoyalForce(cargo, refTypes)) {
+                        Colony c = nearestSubjectColony(subjects, u.getTile(), null);
+                        cargo.setLocation((c != null) ? c.getTile() : mother.getEurope());//-vis
+                    }
+                }
+            }
+            reserve.add(new AbstractUnit(u.getType(), u.getRole().getId(), 1));
+            Tile t = u.getTile();
+            if (t != null) touched.add(t);
+            ((ServerUnit)u).csRemove(See.perhaps().always(mother), u.getLocation(), cs);//-vis
+            returned++;
+        }
+
+        // 2. Colonies held by the crown go back to their former owner.
+        for (Colony c : new ArrayList<>(mother.getColonyList())) {
+            Player origin = game.getFreeColGameObject(mother.getColonyOrigin(c), Player.class);
+            Player target = (origin != null && subjects.contains(origin)) ? origin : null;
+            if (target == null) {
+                Colony near = nearestSubjectColony(subjects, c.getTile(), c);
+                if (near != null) target = near.getOwner();
+            }
+            if (target == null) continue;
+            ((ServerColony)c).csChangeOwner(target, false, null, cs);//-vis(both),-til
+            touched.add(c.getTile());
+            cs.addMessage(target,
+                new ModelMessage(MessageType.FOREIGN_DIPLOMACY,
+                                 "model.player.colonyReturned", target, c)
+                    .addName("%colony%", c.getName())
+                    .addStringTemplate("%nation%", mother.getNationLabel()));
+            colonies++;
+        }
+
+        // 3. Everything else goes to the nearest loyal colony.
+        for (Unit u : mother.getUnits().collect(java.util.stream.Collectors.toList())) {
+            if (u.isDisposed() || u.isOnCarrier()) continue;
+            Tile from = u.getTile();
+            Colony c = nearestSubjectColony(subjects, from, null);
+            if (c == null) {
+                ((ServerUnit)u).csRemove(See.perhaps().always(mother), u.getLocation(), cs);//-vis
+                continue;
+            }
+            Player recipient = c.getOwner();
+            Location to = (!u.isNaval() || c.isConnectedPort()) ? c.getTile()
+                : recipient.getEurope();
+            if (to == null) to = c.getTile();
+            if (from != null) touched.add(from);
+            if (((ServerPlayer)mother).csChangeOwner(u, recipient, null, to, cs)) {//-vis(both)
+                u.setState(Unit.UnitState.ACTIVE);
+                u.setMovesLeft(0);
+                touched.add(c.getTile());
+                handed++;
+            }
+        }
+
+        mother.setExpeditionMobilized(false);
+        mother.setEntryTile(null);
+        mother.clearColonyOrigins();
+        mother.invalidateCanSeeTiles();//+vis(mother)
+        for (Player p : subjects) {
+            p.invalidateCanSeeTiles();//+vis(p)
+            cs.add(See.only(p), mother);
+        }
+        if (!touched.isEmpty()) cs.add(See.perhaps(), touched);
+        cs.addGlobalMessage(game, null,
+            new ModelMessage(MessageType.FOREIGN_DIPLOMACY,
+                             "model.player.expeditionStandsDown", mother)
+                .addStringTemplate("%nation%", mother.getNationLabel()));
+        logger.info("Homeland " + mother.getSuffix() + " stands down: "
+            + returned + " units back to reserve, " + handed
+            + " units and " + colonies + " colonies handed to its colonies.");
+    }
+
+    /**
+     * A rebellion has failed: the rebel lost its last port to the crown.
+     * It becomes a colony of its mother country again: colonial name and
+     * heraldry, Europe and market return, the crown hands back the
+     * colonies it took from this rebel, the foreign intervention force
+     * withdraws, and rebel sentiment is crushed for a while.
+     *
+     * @param rebel The failed rebel.
+     * @param mother Its mother country.
+     * @param cs A {@code ChangeSet} to update.
+     */
+    public void csRevertRebellion(ServerPlayer rebel, ServerPlayer mother, ChangeSet cs) {
+        final ServerGame game = getGame();
+        final Turn turn = game.getTurn();
+        final StringTemplate rebelName = rebel.getNationLabel();
+
+        // The foreign intervention force withdraws.
+        for (String id : rebel.getInterventionUnits()) {
+            Unit u = game.getFreeColGameObject(id, Unit.class);
+            if (u != null && !u.isDisposed() && u.getOwner() == rebel) {
+                ((ServerUnit)u).csRemove(See.perhaps().always(rebel), u.getLocation(), cs);//-vis
+            }
+        }
+        rebel.clearInterventionUnits();
+
+        // Back to colonial status.
+        rebel.removeAbilities(Ability.INDEPENDENCE_DECLARED);
+        rebel.removeAbilities(Ability.INDEPENDENT_NATION);
+        rebel.changePlayerType(PlayerType.COLONIAL);
+        rebel.restoreColonialIdentity();
+        if (rebel.getEurope() == null) {
+            ServerEurope europe = new ServerEurope(game, rebel);
+            rebel.setEurope(europe);
+            europe.initializeMigration(random);
+        }
+        rebel.initializeHighSeas();
+        rebel.reinitialiseMarket();
+        mother.csChangeStance(Stance.PEACE, rebel, true, cs);
+
+        // The crown hands back this rebel's colonies; their royal garrison
+        // leaves for Europe (the reserve once the war is over).
+        for (Colony c : new ArrayList<>(mother.getColonyList())) {
+            if (!rebel.getId().equals(mother.getColonyOrigin(c))) continue;
+            for (Unit u : new ArrayList<>(c.getTile().getUnitList())) {
+                if (u.getOwner() == mother) u.setLocation(mother.getEurope());//-vis
+            }
+            ((ServerColony)c).csChangeOwner(rebel, false, null, cs);//-vis(both),-til
+            cs.add(See.perhaps(), c.getTile());
+        }
+        // So do loyal sister states; their garrison goes home.
+        for (Player sister : mother.getColonialSubjects()) {
+            if (sister == rebel) continue;
+            for (Colony c : new ArrayList<>(sister.getColonyList())) {
+                if (!rebel.getId().equals(mother.getColonyOrigin(c))) continue;
+                Colony home = nearestSubjectColony(java.util.List.of(sister), c.getTile(), c);
+                for (Unit u : new ArrayList<>(c.getTile().getUnitList())) {
+                    if (u.getOwner() != sister) continue;
+                    if (home != null) u.setLocation(home.getTile());//-vis
+                    else if (sister.getEurope() != null) u.setLocation(sister.getEurope());//-vis
+                }
+                ((ServerColony)c).csChangeOwner(rebel, false, null, cs);//-vis(both),-til
+                cs.add(See.perhaps(), c.getTile());
+                if (home != null) cs.add(See.perhaps(), home.getTile());
+                sister.invalidateCanSeeTiles();//+vis(sister)
+            }
+        }
+        // Back among its sisters: allied with the loyal colonies, at war
+        // with rebels still in the field.
+        for (Player q : game.getLiveEuropeanPlayerList(rebel)) {
+            Stance bound = Player.boundStance(rebel, q);
+            if (bound != null && rebel.getStance(q) != bound) {
+                rebel.csChangeStance(bound, q, true, cs);
+            }
+        }
+
+        // Rebel sentiment is crushed.
+        rebel.setLibertyPenaltyUntil(turn.getNumber() + REBELLION_PENALTY_TURNS);
+        for (Colony c : rebel.getColonyList()) {
+            c.resetLiberty();
+            cs.add(See.only(rebel), c);
+        }
+        rebel.invalidateCanSeeTiles();//+vis(rebel)
+        mother.invalidateCanSeeTiles();//+vis(mother)
+
+        cs.addMessage(rebel,
+            new ModelMessage(MessageType.FOREIGN_DIPLOMACY,
+                             "model.player.rebellionCrushed", rebel)
+                .addStringTemplate("%nation%", mother.getNationLabel())
+                .addAmount("%turns%", REBELLION_PENALTY_TURNS));
+        cs.addGlobalMessage(game, rebel,
+            new ModelMessage(MessageType.FOREIGN_DIPLOMACY,
+                             "model.player.rebellionCrushed.other", rebel)
+                .addStringTemplate("%rebel%", rebelName)
+                .addStringTemplate("%nation%", mother.getNationLabel()));
+        cs.add(See.all(), rebel);
+        logger.info("Rebellion of " + rebel.getSuffix() + " crushed by "
+            + mother.getSuffix() + "; colonial status restored.");
     }
 
     /**
@@ -484,46 +1130,127 @@ public final class InGameController extends Controller {
     }
 
     /**
-     * Launch the REF.
+     * Launch the Expeditionary Force. Teleporting places the fleet at
+     * the landing sites chosen by its missions. Otherwise the fleet sails
+     * from Europe in three or four waves near the homeland's latitude.
      *
-     * @param serverPlayer The REF {@code ServerPlayer}.
-     * @param teleport If true, teleport the REF in.
+     * @param serverPlayer The mother country.
+     * @param teleport Whether the fleet appears immediately at its targets.
      * @param cs A {@code ChangeSet} to update.
      */
     private void csLaunchREF(ServerPlayer serverPlayer, boolean teleport,
                              ChangeSet cs) {
-        // Set the REF player entry location from the rebels.  Note
-        // that the REF units will have their own unit-specific entry
-        // locations set by their missions.  This just flags that the
-        // REF is initialized.
-        Player rebel = first(serverPlayer.getRebels());
-        if (rebel != null) {
-            serverPlayer.setEntryTile(rebel.getEntryTile());
+        if (teleport) {
+            Player rebel = first(serverPlayer.getRebels());
+            serverPlayer.setEntryTile(rebel == null ? null : rebel.getEntryTile());
+            csTeleportREF(serverPlayer, cs);
+            return;
         }
+        // A non-null entry tile also flags that the expedition is under way.
+        Tile entry = expeditionEntryTile(serverPlayer);
+        if (entry == null) {
+            Player rebel = first(serverPlayer.getRebels());
+            if (rebel != null) entry = rebel.getEntryTile();
+        }
+        serverPlayer.setEntryTile(entry);
+        serverPlayer.setExpeditionWaves(3 + randomInt(logger, "EF waves", random, 2));
+        csSendExpeditionWave(serverPlayer, cs);
+    }
 
-        if (teleport) { // Teleport in the units.
-            List<Unit> naval = transform(serverPlayer.getUnits(), Unit::isNaval);
-            Set<Tile> seen = new HashSet<>(naval.size());
-            for (Unit u : naval) {
-                Tile entry = u.getFullEntryLocation();
-                u.setLocation(entry);//-vis(serverPlayer)
-                u.setWorkLeft(-1);
-                u.setState(Unit.UnitState.ACTIVE);
-                if (seen.add(entry)) {
-                    cs.add(See.only(serverPlayer),
-                           serverPlayer.exploreForUnit(u));
-                    cs.add(See.perhaps().except(serverPlayer), entry);
-                }
-            }
-            serverPlayer.invalidateCanSeeTiles();//+vis(serverPlayer)
-        } else {
-            // Put navy on the high seas, with 1-turn sail time
-            for (Unit u : transform(serverPlayer.getUnits(), Unit::isNaval)) {
-                u.setWorkLeft(1);
-                u.setDestination(u.getFullEntryLocation());
-                u.setLocation(u.getOwner().getHighSeas());//-vis: safe!map
+    /** Place waiting ships at their mission entry tiles, including reinforcements. */
+    private void csTeleportREF(ServerPlayer mother, ChangeSet cs) {
+        Set<Tile> seen = new HashSet<>();
+        for (Unit ship : transform(mother.getUnits(),
+                u -> u.isNaval() && u.isInEurope())) {
+            Tile entry = ship.getFullEntryLocation();
+            if (entry == null) continue;
+            ship.setDestination(null);
+            ship.setLocation(entry);//-vis(mother)
+            ship.setWorkLeft(-1);
+            ship.setState(Unit.UnitState.ACTIVE);
+            if (seen.add(entry)) {
+                cs.add(See.only(mother), mother.exploreForUnit(ship));
+                cs.add(See.perhaps().except(mother), entry);
             }
         }
+        mother.setExpeditionWaves(0);
+        mother.invalidateCanSeeTiles();//+vis(mother)
+    }
+
+    /**
+     * Send the next wave of the Expeditionary Force from Europe.  The
+     * ships carrying troops go first; each wave takes an equal share of
+     * the ships still waiting and uses the configured sailing time.
+     *
+     * @param mother The mother country.
+     * @param cs A {@code ChangeSet} to update.
+     */
+    public void csSendExpeditionWave(ServerPlayer mother, ChangeSet cs) {
+        final int waves = mother.getExpeditionWaves();
+        if (waves <= 0) return;
+        List<Unit> ships = transform(mother.getUnits(),
+            u -> u.isNaval() && u.isInEurope());
+        if (ships.isEmpty()) {
+            mother.setExpeditionWaves(0);
+            return;
+        }
+        if (getGame().getSpecification().getBoolean(GameOptions.TELEPORT_REF)) {
+            REFAIPlayer refAI = (REFAIPlayer)getFreeColServer().getAIPlayer(mother);
+            if (all(ships, Unit::isEmpty) || refAI.initialize(true)) {
+                csTeleportREF(mother, cs);
+            }
+            return;
+        }
+        ships.sort(Comparator.comparingInt(Unit::getUnitCount).reversed());
+        final int n = (ships.size() + waves - 1) / waves;
+        final Tile entry = expeditionEntryTile(mother);
+        int troops = 0;
+        for (Unit u : ships.subList(0, n)) {
+            Tile e = (entry != null) ? entry : u.getFullEntryLocation();
+            if (e != null) {
+                u.setEntryLocation(e);
+                u.setDestination(e);
+            }
+            u.setWorkLeft(u.getSailTurns());
+            u.setState(Unit.UnitState.ACTIVE);
+            u.setLocation(mother.getHighSeas());//-vis: safe!map
+            troops += u.getUnitCount();
+        }
+        mother.setExpeditionWaves(waves - 1);
+        logger.info("Expeditionary wave of " + mother.getSuffix() + ": "
+            + n + " ships, " + troops + " troops, for " + entry
+            + ", " + (waves - 1) + " waves left");
+    }
+
+    /**
+     * Where an Expeditionary wave appears: on the high seas at the map
+     * edge, on the row of the homeland culture's defined latitude, moved
+     * a random one to several rows up or down.
+     *
+     * @param mother The mother country.
+     * @return A high seas tile, or null if none is found.
+     */
+    private Tile expeditionEntryTile(Player mother) {
+        final net.sf.freecol.common.model.Map map = getGame().getMap();
+        final Nation culture = mother.getCulture();
+        if (map == null || culture == null) return null;
+        final int height = map.getHeight(), width = map.getWidth();
+        final int base = Math.max(1, Math.min(height - 2,
+                map.getRow(culture.getPreferredLatitude())));
+        final int span = Math.max(2, height / 12);
+        int offset = 1 + randomInt(logger, "EF entry offset", random, span);
+        if (randomInt(logger, "EF entry side", random, 2) == 0) offset = -offset;
+        final boolean east = culture.getStartsOnEastCoast();
+        // Try the jittered row first, then rows ever closer to the base.
+        for (int k = 0; k <= Math.abs(offset); k++) {
+            int row = base + offset - Integer.signum(offset) * k;
+            if (row < 1 || row > height - 2) continue;
+            for (int i = 0; i < width; i++) {
+                Tile t = map.getTile(east ? width - 1 - i : i, row);
+                if (t != null && !t.isLand() && t.getHighSeasCount() == 0) return t;
+            }
+        }
+        return null;
     }
 
     /**
@@ -539,10 +1266,17 @@ public final class InGameController extends Controller {
                                     Player independent, ChangeSet cs) {
         serverPlayer.csChangeStance(Stance.PEACE, independent, true, cs);
         independent.changePlayerType(PlayerType.INDEPENDENT);
+        // The peace binds the crown's loyal colonies as well.
+        for (Player sub : serverPlayer.getColonialSubjects()) {
+            if (sub.atWarWith(independent)) {
+                ((ServerPlayer)sub).csChangeStance(Stance.PEACE, independent, true, cs);
+            }
+        }
         Game game = getGame();
         Turn turn = game.getTurn();
         independent.setTax(0);
         independent.reinitialiseMarket();
+        ((ServerPlayer)independent).ensureWorldMarket(random);
         HistoryEvent h = new HistoryEvent(turn,
             HistoryEvent.HistoryEventType.INDEPENDENCE, independent);
 
@@ -555,7 +1289,7 @@ public final class InGameController extends Controller {
         // here, and generate the bonus with a special case in
         // ServerPlayer.updateScore().
         int n = count(game.getLiveEuropeanPlayers(independent),
-                      p -> p.getPlayerType() == PlayerType.INDEPENDENT);
+                      p -> p.getPlayerType() == PlayerType.INDEPENDENT && !p.isIndependentAtStart());
         h.setScore(n);
         cs.addGlobalHistory(game, h);
         cs.addMessage(independent,
@@ -637,6 +1371,52 @@ public final class InGameController extends Controller {
      * @param action The monarch action.
      * @param cs A {@code ChangeSet} to update.
      */
+    /** A European treaty applies to the sovereigns and their still-loyal colonies. */
+    public void csEuropeanStance(ServerPlayer first, ServerPlayer second, Stance stance, ChangeSet cs) {
+        if (first == second || !first.isEuropean() || !second.isEuropean()
+                || stance == Stance.UNCONTACTED) throw new IllegalArgumentException("Invalid European treaty");
+        List<Player> left = new ArrayList<>();
+        List<Player> right = new ArrayList<>();
+        left.add(first); right.add(second);
+        if (first.isMetropole()) left.addAll(first.getColonialSubjects());
+        if (second.isMetropole()) right.addAll(second.getColonialSubjects());
+        for (Player a : left) for (Player b : right) {
+            ((ServerPlayer)a).csChangeStance(stance, b, true, false, cs);
+        }
+    }
+
+    private void csCrownStance(ServerPlayer colony, Player other, Stance stance, ChangeSet cs) {
+        Player mother = colony.getMotherCountry();
+        Player otherSovereign = other.isColonial() ? other.getMotherCountry() : other;
+        if (mother != null && otherSovereign != null && mother != otherSovereign) {
+            csEuropeanStance((ServerPlayer)mother, (ServerPlayer)otherSovereign, stance, cs);
+        } else {
+            colony.csChangeStance(stance, other, true, cs);
+        }
+    }
+
+    /**
+     * A crown's declaration of war or peace binds all its colonies
+     * (csEuropeanStance); announce it to the sister colonies of the
+     * colony the monarch acted through as well.
+     *
+     * @param serverPlayer The colony the monarch acted through.
+     * @param action The informational monarch action.
+     * @param template The announcement.
+     * @param monarchKey The monarch portrait key.
+     * @param cs A {@code ChangeSet} to update.
+     */
+    private void csAnnounceToSisters(ServerPlayer serverPlayer, MonarchAction action,
+                                     StringTemplate template, String monarchKey,
+                                     ChangeSet cs) {
+        final Player mother = serverPlayer.getMotherCountry();
+        if (mother == null) return;
+        for (Player p : mother.getColonialSubjects()) {
+            if (p == serverPlayer || !Player.areSiblingStates(serverPlayer, p)) continue;
+            cs.add(See.only(p), new MonarchActionMessage(action, template, monarchKey));
+        }
+    }
+
     private void csMonarchAction(final ServerPlayer serverPlayer,
                                  MonarchAction action, ChangeSet cs) {
         final Monarch monarch = serverPlayer.getMonarch();
@@ -647,7 +1427,8 @@ public final class InGameController extends Controller {
         String messageId = action.getTextKey();
         StringTemplate template;
         MonarchActionMessage message;
-        String monarchKey = serverPlayer.getNationId();
+        // The portrait is that of the sovereign's crown.
+        String monarchKey = serverPlayer.getSovereignCultureId();
 
         switch (action) {
         case NO_ACTION:
@@ -704,6 +1485,8 @@ public final class InGameController extends Controller {
                 .addAmount("%number%", refAdditions.getNumber())
                 .addNamed("%unit%", refAdditions.getType(spec));
             cs.add(See.only(serverPlayer), monarch);
+            if (serverPlayer.getMotherCountry() != null)
+                cs.add(See.only(serverPlayer), serverPlayer.getMotherCountry());
             cs.add(See.only(serverPlayer),
                    new MonarchActionMessage(action, template, monarchKey));
             break;
@@ -712,12 +1495,16 @@ public final class InGameController extends Controller {
             if (friends.isEmpty()) break;
             Player friend = getRandomMember(logger, "Choose friend",
                                             friends, random);
-            serverPlayer.csChangeStance(Stance.PEACE, friend, true, cs);
+            csCrownStance(serverPlayer, friend, Stance.PEACE, cs);
             cs.add(See.only(serverPlayer),
                    new MonarchActionMessage(action, StringTemplate
                        .template(messageId)
                        .addStringTemplate("%nation%", friend.getNationLabel()),
                        monarchKey));
+            csAnnounceToSisters(serverPlayer, action, StringTemplate
+                .template(messageId)
+                .addStringTemplate("%nation%", friend.getNationLabel()),
+                monarchKey, cs);
             break;
         case DECLARE_WAR:
             List<Player> enemies = monarch.collectPotentialEnemies();
@@ -741,7 +1528,7 @@ public final class InGameController extends Controller {
                     + " " + warGold + " gold + " + Messages.message(AbstractUnit
                         .getListLabel(", ", warSupport)));
             }
-            serverPlayer.csChangeStance(Stance.WAR, enemy, true, cs);
+            csCrownStance(serverPlayer, enemy, Stance.WAR, cs);
             cs.add(See.only(serverPlayer),
                    new MonarchActionMessage(action, StringTemplate
                        .template((warSupport.isEmpty()) ? messageId
@@ -751,6 +1538,12 @@ public final class InGameController extends Controller {
                            AbstractUnit.getListLabel(", ", warSupport))
                        .addAmount("%gold%", warGold),
                        monarchKey));
+            // The war support goes to the colony the crown chose; every
+            // colony of the crown is told of the war.
+            csAnnounceToSisters(serverPlayer, action, StringTemplate
+                .template(messageId)
+                .addStringTemplate("%nation%", enemy.getNationLabel()),
+                monarchKey, cs);
             break;
         case SUPPORT_LAND: case SUPPORT_SEA:
             boolean sea = action == MonarchAction.SUPPORT_SEA;
@@ -819,8 +1612,20 @@ public final class InGameController extends Controller {
                     .addName("%colony%", settlement.getName()));
         }
 
+        // A settlement with a wall (any level) leaves a small fort
+        // behind (2026-12-13); without a wall it is simply abandoned.
+        final Building wall = (settlement instanceof Colony)
+            ? ((Colony)settlement).getStockade() : null;
+        final Tile tile = settlement.getTile();
+        final String name = settlement.getName();
+
         // Comprehensive dispose.
         serverPlayer.csDisposeSettlement(settlement, cs);//+vis
+
+        if (wall != null) {
+            serverPlayer.csPlaceFort(tile, name, Fort.SMALL,
+                "model.fort.fromSettlement", cs);
+        }
 
         // FIXME: Player.settlements is still being fixed on the client side.
         getGame().sendToOthers(serverPlayer, cs);
@@ -933,9 +1738,59 @@ public final class InGameController extends Controller {
      */
     public ChangeSet buildSettlement(ServerPlayer serverPlayer, Unit unit,
                                      String name) {
+        return buildSettlement(serverPlayer, unit, name, null, new ChangeSet());
+    }
+
+    /**
+     * Found a colony in a fort of our own (2026-12-13): the colony takes
+     * the fort's name and land.  A large fort leaves it a stockade, a
+     * small fort no wall.
+     *
+     * +til: Resolves many tile appearance changes.
+     *
+     * @param serverPlayer The {@code ServerPlayer} that is building.
+     * @param unit The {@code Unit} that is building.
+     * @param fort The {@code Fort} it stands in.
+     * @return A {@code ChangeSet} encapsulating this action.
+     */
+    public ChangeSet buildSettlementInFort(ServerPlayer serverPlayer,
+                                           Unit unit, Fort fort) {
+        final Specification spec = getGame().getSpecification();
+        final Tile tile = fort.getTile();
+        final String name = fort.getName();
+        // A step down, so it can not be exploited: a large fort leaves
+        // a stockade, a small fort no wall.
+        final BuildingType wall = (fort.isLarge())
+            ? spec.getBuildingType("model.building.stockade") : null;
+        ChangeSet cs = new ChangeSet();
+        // Take the fort off the map; its land stays ours, unattached,
+        // for the colony to claim.
+        Set<Tile> owned = fort.getOwnedTiles();
+        for (Tile t : owned) t.cacheUnseen();//+til
+        tile.setSettlement(null);//-til
+        serverPlayer.removeSettlement(fort);
+        for (Tile t : owned) t.changeOwnership(serverPlayer, null);//-til
+        cs.addRemove(See.perhaps().always(serverPlayer), tile, fort);
+        fort.dispose();
+        return buildSettlement(serverPlayer, unit, name, wall, cs);
+    }
+
+    /**
+     * Build a settlement, with an optional wall from the start.
+     *
+     * @param serverPlayer The {@code ServerPlayer} that is building.
+     * @param unit The {@code Unit} that is building.
+     * @param name The new settlement name.
+     * @param wall An optional stockade-type {@code BuildingType} the new
+     *     colony has at once.
+     * @param cs A {@code ChangeSet} to update.
+     * @return The {@code ChangeSet}.
+     */
+    private ChangeSet buildSettlement(ServerPlayer serverPlayer, Unit unit,
+                                      String name, BuildingType wall,
+                                      ChangeSet cs) {
         final ServerGame game = getGame();
         final Specification spec = game.getSpecification();
-        ChangeSet cs = new ChangeSet();
 
         // Build settlement
         Tile tile = unit.getTile();
@@ -971,11 +1826,31 @@ public final class InGameController extends Controller {
 
             // Place settlement
             serverPlayer.addSettlement(settlement);
-            boolean claimAllTiles = spec.getBoolean(GameOptions.CLAIM_ALL_TILES);
-            settlement.placeSettlement(claimAllTiles);//-vis(serverPlayer,?),-til
+            // A new colony always claims the free tiles around it.
+            settlement.placeSettlement(true);//-vis(serverPlayer,?),-til
+            // Founded in a fort: the wall is there already.
+            if (wall != null) {
+                Colony colony = (Colony)settlement;
+                Building old = colony.getStockade();
+                if (old == null) {
+                    colony.addBuilding(new ServerBuilding(game, colony, wall));
+                } else if (old.getType() != wall) {
+                    old.upgrade();
+                }
+            }
             cs.addHistory(serverPlayer, new HistoryEvent(game.getTurn(),
                     HistoryEvent.HistoryEventType.FOUND_COLONY, serverPlayer)
                 .addName("%colony%", settlement.getName()));
+            // The name is used up for every player, also once the colony is gone.
+            if (game.addUsedSettlementName(settlement.getName())) {
+                cs.addPartial(See.all(), game, "usedSettlementNames",
+                              game.getUsedSettlementNames());
+            }
+            // The first settlement: an event screen.
+            if (serverPlayer.getColonyList().size() == 1) {
+                serverPlayer.csShowEvent("firstSettlement",
+                                         settlement.getName(), cs);
+            }
 
             // Remove equipment from founder in case role confuses
             // placement.
@@ -995,6 +1870,10 @@ public final class InGameController extends Controller {
 
             settlement = new ServerIndianSettlement(game, serverPlayer, name,
                                                     tile, false, skill, null);
+            // A new native settlement starts at the nation's usual size.
+            ((IndianSettlement)settlement).setSettlementSize(
+                Nation.FEWER_LARGER.equals(serverPlayer.getNation().getSettlementPattern())
+                    ? IndianSettlement.MEDIUM : IndianSettlement.SMALL);
             for (Tile t : tile.getSurroundingTiles(settlement.getRadius())) {
                 t.cacheUnseen();//+til
             }
@@ -1377,17 +2256,140 @@ public final class InGameController extends Controller {
      * @param countryName The new name for its residents.
      * @return A {@code ChangeSet} containing the response.
      */
+    public ChangeSet changeNationalIdentity(ServerPlayer player,
+            net.sf.freecol.common.model.heraldry.NationalIdentity identity, String catalog) {
+        synchronized (getGame()) {
+            String error = validateIdentityRequest(player, identity, catalog);
+            if (error != null) return player.clientError(StringTemplate.key(error));
+            player.setNationalIdentity(identity);
+            ChangeSet changes = new ChangeSet();
+            changes.add(See.all(), player);
+            getGame().sendToOthers(player, changes);
+            return changes;
+        }
+    }
+
+    private String validateIdentityRequest(ServerPlayer player,
+            net.sf.freecol.common.model.heraldry.NationalIdentity identity, String catalog) {
+        if (player == null || player.isAI() || player.getDead() || !getGame().getLivePlayerList().contains(player))
+            return "nationalIdentity.notAllowed";
+        if (!getGame().getSpecification().getHeraldryLibrary().fingerprint().equals(catalog))
+            return "nationalIdentity.catalogMismatch";
+        return identity.validate(player);
+    }
+
+    public ChangeSet declareIndependence(ServerPlayer player,
+            net.sf.freecol.common.model.heraldry.NationalIdentity identity, String catalog) {
+        synchronized (getGame()) {
+            String error = validateIdentityRequest(player, identity, catalog);
+            if (error != null) return player.clientError(StringTemplate.key(error));
+            if (player.checkDeclareIndependence() != null) return player.clientError("Declaration blocked");
+            return declareIndependence(player, identity.nationName, identity.countryName, identity);
+        }
+    }
+
     public ChangeSet declareIndependence(final ServerPlayer serverPlayer,
                                          String nationName, String countryName) {
+        return declareIndependence(serverPlayer, nationName, countryName, null);
+    }
+
+    private ChangeSet declareIndependence(final ServerPlayer serverPlayer,
+            String nationName, String countryName,
+            net.sf.freecol.common.model.heraldry.NationalIdentity identity) {
         final ServerGame game = getGame();
         final Specification spec = game.getSpecification();
         ChangeSet cs = new ChangeSet();
+
+        getFreeColServer().ensureEuropeanStates();
+
+        // Remember who owned which colony, so a failed rebellion can be
+        // reverted.
+        Player motherNow = serverPlayer.getMotherCountry();
+        List<ServerPlayer> joining = new ArrayList<>();
+        List<ServerPlayer> loyal = new ArrayList<>();
+        if (motherNow != null) {
+            for (Player sub : motherNow.getColonialSubjects()) {
+                for (Colony c : sub.getColonyList()) motherNow.recordColonyOrigin(c, sub);
+                // Sister states choose a side: those whose people could
+                // declare themselves join the rebellion, the rest stay
+                // loyal to the crown.
+                if (sub == serverPlayer || !Player.areSiblingStates(serverPlayer, sub)) continue;
+                if (sub.checkDeclareIndependence() == null) {
+                    joining.add((ServerPlayer)sub);
+                } else {
+                    loyal.add((ServerPlayer)sub);
+                }
+            }
+        }
+
+        ServerPlayer refPlayer = csRebel(serverPlayer, nationName, countryName, identity, cs);
+        for (ServerPlayer p : joining) {
+            var own = p.getNationalIdentity();
+            csRebel(p, own.nationName, own.countryName, null, cs);
+        }
+        cs.addPlayers(Collections.singletonList(refPlayer));
+
+        // Fellow rebels are allies; loyal sister states fight them.
+        List<ServerPlayer> rebels = new ArrayList<>();
+        rebels.add(serverPlayer);
+        rebels.addAll(joining);
+        for (int i = 0; i < rebels.size(); i++) {
+            for (int j = i + 1; j < rebels.size(); j++) {
+                rebels.get(i).csChangeStance(Stance.ALLIANCE, rebels.get(j), true, cs);
+            }
+            for (ServerPlayer l : loyal) l.csChangeStance(Stance.WAR, rebels.get(i), true, cs);
+        }
+        for (ServerPlayer p : joining) {
+            cs.addGlobalMessage(game, null,
+                new ModelMessage(MessageType.FOREIGN_DIPLOMACY,
+                                 "declareIndependence.sisterJoins", p)
+                    .addStringTemplate("%nation%", p.getNationLabel())
+                    .addStringTemplate("%rebel%", serverPlayer.getNationLabel()));
+        }
+        for (ServerPlayer l : loyal) {
+            cs.addGlobalMessage(game, null,
+                new ModelMessage(MessageType.FOREIGN_DIPLOMACY,
+                                 "declareIndependence.sisterLoyal", l)
+                    .addStringTemplate("%nation%", l.getNationLabel())
+                    .addStringTemplate("%rebel%", serverPlayer.getNationLabel())
+                    .add("%ruler%", l.getSovereignRulerNameKey()));
+        }
+        if (!joining.isEmpty() || !loyal.isEmpty()) {
+            logger.info("Declaration of " + serverPlayer.getName() + ": joined by "
+                + join(", ", transform(joining, alwaysTrue(), Player::getName))
+                + "; loyal: " + join(", ", transform(loyal, alwaysTrue(), Player::getName)));
+        }
+
+        game.sendToOthers(serverPlayer, cs);
+        return cs;
+    }
+
+    /**
+     * One state crosses the Rubicon: it becomes a rebel, loses Europe,
+     * musters its continental army and goes to war with its homeland.
+     *
+     * @param serverPlayer The rebelling state.
+     * @param nationName Its new nation name.
+     * @param countryName Its new country name.
+     * @param identity Its new identity, or null to keep the present one.
+     * @param cs A {@code ChangeSet} to update.
+     * @return The homeland now at war with it.
+     */
+    private ServerPlayer csRebel(final ServerPlayer serverPlayer,
+            String nationName, String countryName,
+            net.sf.freecol.common.model.heraldry.NationalIdentity identity,
+            ChangeSet cs) {
+        final ServerGame game = getGame();
+        final Specification spec = game.getSpecification();
+        // Remember the colonial name and heraldry for a failed rebellion.
+        serverPlayer.recordColonialIdentity();
 
         // Cross the Rubicon
         StringTemplate oldNation = serverPlayer.getNationLabel();
         serverPlayer.setIndependentNationName(nationName);
         serverPlayer.setNewLandName(countryName);
         serverPlayer.changePlayerType(PlayerType.REBEL);
+        if (identity != null) serverPlayer.setNationalIdentity(identity);
 
         // Do not add history event to cs as we are going to update the
         // entire player.  Likewise clear model messages.
@@ -1427,9 +2429,9 @@ public final class InGameController extends Controller {
         serverPlayer.csLoseLocation(europe, cs);
         serverPlayer.reinitialiseMarket();
 
-        // Create the REF.
+        // Mobilize the existing mother country's reserve.
         ServerPlayer refPlayer = createREFPlayer(serverPlayer);
-        cs.addPlayers(Collections.singletonList(refPlayer));
+        cs.add(See.only(serverPlayer), refPlayer);
         // Update the intervention force
         final Monarch monarch = serverPlayer.getMonarch();
         monarch.updateInterventionForce();
@@ -1497,7 +2499,7 @@ public final class InGameController extends Controller {
                 new ModelMessage(MessageType.FOREIGN_DIPLOMACY,
                                  "declareIndependence.nativeSupport", good)
                     .addStringTemplate("%nation%", good.getNationLabel())
-                    .add("%ruler%", serverPlayer.getRulerNameKey()));
+                    .add("%ruler%", serverPlayer.getSovereignRulerNameKey()));
             int delta;
             switch (good.getStance(serverPlayer)) {
             case ALLIANCE: case PEACE: default:
@@ -1580,7 +2582,7 @@ public final class InGameController extends Controller {
                              serverPlayer)
                 .addStringTemplate("%oldNation%", oldNation)
                 .addStringTemplate("%newNation%", serverPlayer.getNationLabel())
-                .add("%ruler%", serverPlayer.getRulerNameKey()));
+                .add("%ruler%", serverPlayer.getSovereignRulerNameKey()));
         cs.add(See.only(serverPlayer), serverPlayer);
         serverPlayer.invalidateCanSeeTiles();//+vis(serverPlayer)
 
@@ -1588,9 +2590,7 @@ public final class InGameController extends Controller {
         cs.addRemove(See.only(serverPlayer), null, europe);//-vis: not on map
         europe.dispose();
         // Do not clean up the Monarch, it contains the intervention force
-
-        game.sendToOthers(serverPlayer, cs);
-        return cs;
+        return refPlayer;
     }
 
 
@@ -1719,7 +2719,7 @@ public final class InGameController extends Controller {
         Player indianPlayer = is.getOwner();
         int gold = 0;
         int year = getGame().getTurn().getNumber();
-        RandomRange gifts = is.getType().getGifts();
+        RandomRange gifts = is.getGifts();
         if (is.getLastTribute() + TURNS_PER_TRIBUTE < year
             && gifts != null) {
             switch (indianPlayer.getTension(serverPlayer).getLevel()) {
@@ -1845,6 +2845,13 @@ public final class InGameController extends Controller {
      */
     public ChangeSet diplomacy(ServerPlayer serverPlayer, Unit ourUnit,
                                Colony otherColony, DiplomaticTrade agreement) {
+        // Sister states trade goods, gold and units by wagon train or
+        // ship, but conduct no diplomacy.
+        if (Player.areSiblingStates(serverPlayer, otherColony.getOwner())
+            && !isSisterTrade(agreement)) {
+            return serverPlayer.clientError("No diplomacy between sister states: "
+                + serverPlayer.getId() + "/" + otherColony.getOwner().getId());
+        }
         ChangeSet cs = new ChangeSet();
         TradeStatus status = agreement.getStatus();
         DiplomacySession session
@@ -1868,6 +2875,15 @@ public final class InGameController extends Controller {
         return cs;
     }
 
+    /** Is an agreement plain trade (goods, gold, units), allowed between sister states? */
+    private static boolean isSisterTrade(DiplomaticTrade agreement) {
+        return agreement != null
+            && agreement.getContext() == DiplomaticTrade.TradeContext.TRADE
+            && all(agreement.getItems(), ti -> ti instanceof net.sf.freecol.common.model.GoodsTradeItem
+                || ti instanceof net.sf.freecol.common.model.GoldTradeItem
+                || ti instanceof net.sf.freecol.common.model.UnitTradeItem);
+    }
+
     /**
      * Diplomacy.
      *
@@ -1879,6 +2895,11 @@ public final class InGameController extends Controller {
      */
     public ChangeSet diplomacy(ServerPlayer serverPlayer, Colony ourColony,
                                Unit otherUnit, DiplomaticTrade agreement) {
+        if (Player.areSiblingStates(serverPlayer, otherUnit.getOwner())
+            && !isSisterTrade(agreement)) {
+            return serverPlayer.clientError("No diplomacy between sister states: "
+                + serverPlayer.getId() + "/" + otherUnit.getOwner().getId());
+        }
         ChangeSet cs = new ChangeSet();
         DiplomacySession session
             = Session.lookup(DiplomacySession.class,
@@ -2079,8 +3100,24 @@ public final class InGameController extends Controller {
                 for (Player p : current.getRebels()) {
                     csGiveIndependence(current, p, cs);
                 }
+                // Losing an overseas expedition does not destroy its homeland.
+                if (current.isMetropole()) {
+                    csStandDown(current, cs);
+                    break;
+                }
                 // Fall through
             case IS_DEAD:
+                // A rebel beaten by its living homeland becomes a colony again.
+                if (current.isRebel()) {
+                    Player mother = current.getMotherCountry();
+                    if (mother != null && mother.isMetropole() && !mother.isDead()) {
+                        csRevertRebellion(current, (ServerPlayer)mother, cs);
+                        if (mother.getRebels().isEmpty()) {
+                            csStandDown((ServerPlayer)mother, cs);
+                        }
+                        break;
+                    }
+                }
                 current.csWithdraw(cs, null, null);
                 logger.info("For " + serverPlayer.getSuffix()
                     + ", " + current.getNation() + " has withdrawn.");
@@ -2098,6 +3135,14 @@ public final class InGameController extends Controller {
             }
             // Do not proceed with a dead players turn
             if (current.isDead()) continue;
+            // An expedition left with nobody to fight stands down.
+            if (current.isMetropole() && current.isExpeditionMobilized()
+                && current.getRebels().isEmpty()) {
+                csStandDown(current, cs);
+                serverGame.sendToAll(cs);
+                cs.clear();
+                continue;
+            }
 
             // Are there humans left?
             // FIXME: see if this can be relaxed so we can run large
@@ -2120,10 +3165,7 @@ public final class InGameController extends Controller {
             }
 
             // Has the current player won?
-            // Do not end single player games where an AI has won,
-            // that would stop revenge mode.
-            if (winner == current
-                && !(freeColServer.getSinglePlayer() && winner.isAI())) {
+            if (winner == current) {
                 boolean highScore = !winner.isAI()
                     && HighScore.newHighScore(winner);
                 cs.add(See.all(), new GameEndedMessage(winner, highScore));
@@ -2134,7 +3176,7 @@ public final class InGameController extends Controller {
             // Do "new turn"-like actions that need to wait until right
             // before the player is about to move.
             serverGame.setCurrentPlayer(current);
-            if (current.isREF() && current.getEntryTile() == null) {
+            if (current.isREF() && !current.getRebels().isEmpty() && current.getEntryTile() == null) {
                 // Initialize this newly created REF
                 // If the teleportREF option is enabled, teleport it in.
                 REFAIPlayer refAIPlayer = (REFAIPlayer)freeColServer
@@ -2146,6 +3188,9 @@ public final class InGameController extends Controller {
                 } else {
                     logger.severe("REF failed to initialize.");
                 }
+            } else if (current.isMetropole() && current.getExpeditionWaves() > 0) {
+                // The next Expeditionary wave leaves Europe.
+                csSendExpeditionWave(current, cs);
             }
             current.csStartTurn(random, cs);
 
@@ -2175,6 +3220,8 @@ public final class InGameController extends Controller {
                 }
             }
 
+            csDeliverPeaceOffers(current, cs);
+
             // Prepare to update, with current player last so that it
             // does not immediately start moving and cause further
             // changes which conflict with these updates.
@@ -2195,73 +3242,6 @@ public final class InGameController extends Controller {
             serverGame.sendToList(players, cs);
             return cs;
         }
-    }
-
-
-    /**
-     * Enters revenge mode against those evil AIs.
-     *
-     * @param serverPlayer The {@code ServerPlayer} entering revenge mode.
-     * @return A {@code ChangeSet} encapsulating this action.
-     */
-    public ChangeSet enterRevengeMode(ServerPlayer serverPlayer) {
-        if (!getFreeColServer().getSinglePlayer()) {
-            return serverPlayer.clientError("Can not enter revenge mode,"
-                + " as this is not a single player game.");
-        }
-        Game game = getGame();
-        List<UnitType> undeads = game.getSpecification()
-            .getUnitTypesWithAbility(Ability.UNDEAD);
-        List<UnitType> navalUnits = new ArrayList<>();
-        List<UnitType> landUnits = new ArrayList<>();
-        for (UnitType undead : undeads) {
-            if (undead.hasAbility(Ability.NAVAL_UNIT)) {
-                navalUnits.add(undead);
-            } else if (undead.hasAbility(Ability.MULTIPLE_ATTACKS)) {
-                landUnits.add(undead);
-            }
-        }
-        if (navalUnits.isEmpty() || landUnits.isEmpty()) {
-            return serverPlayer.clientError("Can not enter revenge mode,"
-                + " because we can not find the undead units.");
-        }
-
-        ChangeSet cs = new ChangeSet();
-        UnitType navalType = getRandomMember(logger, "Choose undead navy",
-                                             navalUnits, random);
-        Tile start = serverPlayer.getEntryTile()
-            .getSafeTile(serverPlayer, random);
-        Unit theFlyingDutchman
-            = new ServerUnit(game, start, serverPlayer,
-                             navalType);//-vis(serverPlayer)
-        UnitType landType = getRandomMember(logger, "Choose undead army",
-                                            landUnits, random);
-        Unit undead = new ServerUnit(game, theFlyingDutchman,
-                                     serverPlayer, landType);//-vis
-        assert undead != null;
-        cs.add(See.only(serverPlayer),
-                        serverPlayer.exploreForUnit(theFlyingDutchman));
-        serverPlayer.setDead(false);
-        serverPlayer.changePlayerType(PlayerType.UNDEAD);
-        serverPlayer.addAbility(new Ability(Ability.UNDEAD));
-        serverPlayer.invalidateCanSeeTiles();//+vis(serverPlayer)
-
-        // No one likes the undead.
-        for (Player p : transform(game.getLivePlayers(serverPlayer),
-                                  p2 -> serverPlayer.hasContacted(p2))) {
-            serverPlayer.csChangeStance(Stance.WAR, p, true, cs);
-        }
-
-        // Revenge begins
-        game.setCurrentPlayer(serverPlayer);
-        cs.add(See.all(), new SetCurrentPlayerMessage(serverPlayer));
-
-        // Others can tell something has happened to the player,
-        // and possibly see the units.
-        cs.add(See.all(), serverPlayer);
-        cs.add(See.perhaps(), start);
-        getGame().sendToOthers(serverPlayer, cs);
-        return cs;
     }
 
 
@@ -2819,6 +3799,11 @@ public final class InGameController extends Controller {
     public ChangeSet moveTo(ServerPlayer serverPlayer, Unit unit,
                             Location destination) {
         ChangeSet cs = new ChangeSet();
+        // Expeditionary ships leave Europe only with their wave.
+        if (serverPlayer.isMetropole() && serverPlayer.getExpeditionWaves() > 0
+            && unit.isInEurope() && !(destination instanceof Europe)) {
+            return cs;
+        }
         HighSeas highSeas = serverPlayer.getHighSeas();
         Location current = unit.getDestination();
         List<Location> destinations = highSeas.getDestinations();
@@ -3021,6 +4006,16 @@ public final class InGameController extends Controller {
         cs.add(See.only(otherPlayer), colony);
         logger.info("Gift delivered by unit: " + unit.getId()
             + " to colony " + colony.getName() + ": " + goods);
+
+        // A happy chief sends word of the land around his village.
+        final IndianSettlement home = unit.getHomeIndianSettlement();
+        if (home != null && otherPlayer.isEuropean()
+            && home.getAlarm(otherPlayer) != null
+            && home.getAlarm(otherPlayer).getLevel() == Tension.Level.HAPPY) {
+            ((ServerPlayer)otherPlayer).csLearnMap(serverPlayer,
+                home.getTile().getSurroundingTiles(0, IndianSettlement.TALES_RADIUS),
+                "model.diplomacy.nativeMap", cs);
+        }
 
         // Others might see unit capacity?
         getGame().sendToOthers(serverPlayer, cs);
@@ -3413,7 +4408,16 @@ public final class InGameController extends Controller {
         ChangeSet cs = new ChangeSet();
 
         if (object instanceof Settlement) {
-            ((Settlement)object).getTile().cacheUnseen();//+til
+            Settlement settlement = (Settlement)object;
+            if (!serverPlayer.owns(settlement))
+                return serverPlayer.clientError("Not our settlement: " + settlement.getId());
+            if (!getGame().isSettlementNameAvailable(newName, settlement))
+                return serverPlayer.clientError(StringTemplate.template("nameColony.notUniqueWorld")
+                    .addName("%name%", newName == null ? "" : newName));
+            settlement.getTile().cacheUnseen();//+til
+            getGame().addUsedSettlementName(settlement.getName());
+            getGame().addUsedSettlementName(newName);
+            cs.addPartial(See.all(), getGame(), "usedSettlementNames", getGame().getUsedSettlementNames());
         }
         object.setName(newName);//-til?
         FreeColGameObject fcgo = (FreeColGameObject)object;
@@ -3484,9 +4488,16 @@ public final class InGameController extends Controller {
         boolean tileDirty = is.setVisited(serverPlayer);
         String result;
 
-        // Hateful natives kill the scout right away.
+        // Hateful natives kill the scout right away; otherwise the risk
+        // grows with their displeasure (see scoutDeathChance).
         Tension tension = is.getAlarm(serverPlayer);
-        if (tension.getLevel() == Tension.Level.HATEFUL) {
+        final int deathChance = scoutDeathChance(sUnit, tension.getLevel());
+        if (deathChance >= 100 || (deathChance > 0
+                && randomInt(logger, "Scout killed", random, 100) < deathChance)) {
+            // The natives keep the scout's horses.
+            if (keepScoutHorses(sUnit, is) > 0) {
+                cs.add(See.only((ServerPlayer)is.getOwner()), is);
+            }
             Location loc = sUnit.getLocation();
             cs.add(See.perhaps().always(serverPlayer), (FreeColGameObject)loc);
             sUnit.csRemove(See.perhaps().always(serverPlayer),
@@ -3513,7 +4524,7 @@ public final class InGameController extends Controller {
                 result = "expert";
             } else {
                 // Choose tales 1/3 of the time, or if there are no beads.
-                RandomRange gifts = is.getType().getGifts();
+                RandomRange gifts = is.getGifts();
                 int gold = (gifts == null) ? 0
                     : gifts.getAmount("Base beads amount", random, true);
                 if (gold <= 0 || rnd <= 3) {
@@ -3594,6 +4605,8 @@ public final class InGameController extends Controller {
             serverPlayer.csFlushMarket(type, cs);
             cs.addPartial(See.only(serverPlayer), serverPlayer,
                 "gold", String.valueOf(serverPlayer.getGold()));
+            // The first cargo sold in Europe: an event screen.
+            serverPlayer.csShowEvent("firstCargo", null, cs);
             logger.finest(carrier + " sold " + amount + "(" + sellAmount + ")"
                 + " " + type.getSuffix()
                 + " in Europe for " + (serverPlayer.getGold() - gold));
@@ -3760,6 +4773,105 @@ public final class InGameController extends Controller {
     }
 
 
+    /** Chance (percent) that a scout infiltrating a foreign colony is caught. */
+    public static final int SPY_CAPTURE_PERCENT = 20;
+    /** The same for a seasoned (expert) scout. */
+    public static final int SPY_CAPTURE_EXPERT_PERCENT = 10;
+    /** Extra chance (percent) while at war with the colony's owner. */
+    public static final int SPY_CAPTURE_WAR_PERCENT = 10;
+
+    /**
+     * The chance (percent) that a scout infiltrating a colony is caught.
+     * Zero in a sister colony under the same crown and in an ally's colony.
+     *
+     * @param unit The scout.
+     * @param owner The colony owner.
+     * @return The capture chance in percent.
+     */
+    public static int spyCaptureChance(Unit unit, Player owner) {
+        if (!owner.isEuropean() || Player.areSiblingStates(unit.getOwner(), owner)
+            || owner.getStance(unit.getOwner()) == Stance.ALLIANCE) return 0;
+        int chance = unit.hasAbility(Ability.EXPERT_SCOUT)
+            ? SPY_CAPTURE_EXPERT_PERCENT : SPY_CAPTURE_PERCENT;
+        if (unit.getOwner().atWarWith(owner)) chance += SPY_CAPTURE_WAR_PERCENT;
+        return chance;
+    }
+
+    /**
+     * The chance (percent) that a scout speaking to a native chief is
+     * killed, by the settlement's mood towards the scout's owner.  Hateful
+     * natives kill 90% of scouts (75% of seasoned ones); a seasoned scout
+     * halves the other risks.
+     *
+     * @param unit The scout.
+     * @param level The settlement's alarm level towards its owner.
+     * @return The death chance in percent.
+     */
+    public static int scoutDeathChance(Unit unit, Tension.Level level) {
+        final int base;
+        switch (level) {
+        case HATEFUL:    return unit.hasAbility(Ability.EXPERT_SCOUT) ? 75 : 90;
+        case ANGRY:      base = 30; break;
+        case DISPLEASED: base = 15; break;
+        case CONTENT:    base = 5; break;
+        case HAPPY: default: base = 0; break;
+        }
+        return unit.hasAbility(Ability.EXPERT_SCOUT) ? base / 2 : base;
+    }
+
+    /**
+     * A lost scout's mount goes to the settlement that caught it.
+     *
+     * @param unit The scout.
+     * @param settlement The settlement keeping the horses.
+     * @return The number of horses kept.
+     */
+    private static int keepScoutHorses(Unit unit, Settlement settlement) {
+        int horses = 0;
+        for (AbstractGoods ag : unit.getRole().getRequiredGoodsList(unit.getRoleCount())) {
+            if (!ag.getType().isBreedable()) continue;
+            settlement.addGoods(ag.getType(), ag.getAmount());
+            horses += ag.getAmount();
+        }
+        return horses;
+    }
+
+    /**
+     * A scout is caught infiltrating a foreign colony: it is lost, and its
+     * horses go to the colony stables.
+     *
+     * @param serverPlayer The scout's owner.
+     * @param unit The scout.
+     * @param colony The colony it tried to infiltrate.
+     * @param cs A {@code ChangeSet} to update.
+     */
+    private void csCaptureSpy(ServerPlayer serverPlayer, Unit unit,
+                              Colony colony, ChangeSet cs) {
+        final Player owner = colony.getOwner();
+        final StringTemplate unitLabel = unit.getLabel(Unit.UnitLabelType.NATIONAL);
+        final int horses = keepScoutHorses(unit, colony);
+        Tile tile = unit.getTile();
+        ((ServerUnit)unit).csRemove(See.perhaps().always(serverPlayer),
+                                    unit.getLocation(), cs);//-vis(serverPlayer)
+        serverPlayer.invalidateCanSeeTiles();//+vis(serverPlayer)
+        if (tile != null) cs.add(See.perhaps(), tile);
+        cs.add(See.only(owner), colony);
+        cs.addMessage(serverPlayer,
+            new ModelMessage(MessageType.UNIT_LOST,
+                             "model.unit.spyCaptured", serverPlayer, colony.getTile())
+                .addStringTemplate("%unit%", unitLabel)
+                .addName("%colony%", colony.getName())
+                .addStringTemplate("%nation%", owner.getNationLabel()));
+        cs.addMessage(owner,
+            new ModelMessage(MessageType.FOREIGN_DIPLOMACY,
+                             "model.unit.spyCapturedOther", owner, colony)
+                .addStringTemplate("%nation%", serverPlayer.getNationLabel())
+                .addName("%colony%", colony.getName())
+                .addAmount("%amount%", horses));
+        logger.info("Spy " + unit.getId() + " of " + serverPlayer.getName()
+            + " caught at " + colony.getName() + "; " + horses + " horses kept.");
+    }
+
     /**
      * Spy on a settlement.
      *
@@ -3771,6 +4883,20 @@ public final class InGameController extends Controller {
     public ChangeSet spySettlement(ServerPlayer serverPlayer, Unit unit,
                                    Settlement settlement) {
         ChangeSet cs = new ChangeSet();
+
+        // As in the original game, scouts infiltrating a foreign colony
+        // may be caught: the scout is lost, the colony keeps the horses.
+        // Never in a sister colony under the same crown.
+        final Player owner = settlement.getOwner();
+        if (settlement instanceof Colony && owner.isEuropean()
+            && !Player.areSiblingStates(serverPlayer, owner)) {
+            final int chance = spyCaptureChance(unit, owner);
+            if (randomInt(logger, "Spy capture", random, 100) < chance) {
+                csCaptureSpy(serverPlayer, unit, (Colony)settlement, cs);
+                getGame().sendToOthers(serverPlayer, cs);
+                return cs;
+            }
+        }
 
         logger.info("Spy settlement for " + unit.getId()
             + " at " + settlement.getId() + "(" + settlement.getName() + ")");
@@ -3809,7 +4935,7 @@ public final class InGameController extends Controller {
 
         final Game game = getGame();
         final Specification spec = game.getSpecification();
-        Role role = (spec.getBoolean(GameOptions.EQUIP_EUROPEAN_RECRUITS))
+        Role role = (serverPlayer.hasWorldMarket() || spec.getBoolean(GameOptions.EQUIP_EUROPEAN_RECRUITS))
             ? type.getDefaultRole()
             : spec.getDefaultRole();
         Unit unit = new ServerUnit(game, europe, serverPlayer, type,
@@ -3823,6 +4949,37 @@ public final class InGameController extends Controller {
         cs.addPartial(See.only(serverPlayer), serverPlayer,
             "gold", String.valueOf(serverPlayer.getGold()));
         cs.add(See.only(serverPlayer), europe);
+        return cs;
+    }
+
+    /** Authenticated purchase/sale at a colony's permanent ship market. */
+    public ChangeSet tradeShip(ServerPlayer player, Colony colony, UnitType type, Unit ship) {
+        if (colony == null || colony.getOwner() != player
+                || !net.sf.freecol.common.model.ShipMarket.available(colony))
+            return player.clientError("No owned ship market here");
+        if (!colony.isConnectedPort()) return player.clientError("Ship trade requires a port connected to the sea");
+        if ((type == null) == (ship == null)) return player.clientError("Choose one purchase or sale");
+        ChangeSet cs = new ChangeSet();
+        if (type != null) {
+            int price = net.sf.freecol.common.model.ShipMarket.buyPrice(player,type);
+            if (!type.isNaval() || !type.isAvailableTo(player) || price <= 0 || !player.checkGold(price))
+                return player.clientError("Ship unavailable or insufficient gold");
+            Unit bought = new ServerUnit(getGame(),colony.getTile(),player,type);
+            bought.setName(player.getNameForUnit(type,random));
+            player.modifyGold(-price);
+            player.invalidateCanSeeTiles();
+            cs.add(See.perhaps().always(player),colony.getTile());
+        } else {
+            if (ship.getOwner() != player || !ship.isNaval() || ship.getTile() != colony.getTile()
+                    || ship.isOnCarrier() || ship.getUnitCount() != 0 || ship.hasGoodsCargo())
+                return player.clientError("Only an owned empty ship docked here can be sold");
+            int price = net.sf.freecol.common.model.ShipMarket.sellPrice(ship);
+            if (price <= 0) return player.clientError("This ship cannot be sold");
+            player.modifyGold(price);
+            ((ServerUnit)ship).csRemove(See.perhaps().always(player),colony.getTile(),cs);
+        }
+        cs.addPartial(See.only(player),player,"gold",String.valueOf(player.getGold()));
+        getGame().sendToOthers(player,cs);
         return cs;
     }
 

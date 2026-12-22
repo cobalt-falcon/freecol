@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- One rules type per file; see data/base/how-to.md, "Rules folders". -->
+<building-types>
+  <building-type id="model.building.fort"
+                 extends="model.building.stockade"
+                 upgrades-from="model.building.stockade"
+                 upkeep="10">
+    <required-goods id="model.goods.hammers"
+                    value="120"/>
+    <required-goods id="model.goods.tools"
+                    value="100"/>
+    <modifier id="model.modifier.defence" delete="true" />
+    <modifier id="model.modifier.defence" index="50"
+              type="percentage" value="150"/>
+    <ability id="model.ability.bombardShips"
+             value="true"/>
+  </building-type>
+</building-types>

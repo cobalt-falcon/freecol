@@ -97,6 +97,14 @@ public class SerializationTest extends FreeColTestCase {
         ServerTestHelper.newTurn();
         ServerTestHelper.newTurn();
 
+        // A large fort must validate too (2026-12-13).
+        net.sf.freecol.server.model.ServerPlayer sp
+            = (net.sf.freecol.server.model.ServerPlayer)player;
+        Fort fort = sp.csBuildFort(game.getMap().getTile(14, 4),
+            new java.util.Random(1), new net.sf.freecol.common.networking.ChangeSet());
+        sp.csUpgradeFort(fort, new net.sf.freecol.common.networking.ChangeSet());
+        assertTrue(game.serialize().contains("<fort "));
+
         String serialized = null;
         try {
             Validator validator = buildValidator("schema/data/data-game.xsd");
@@ -196,6 +204,44 @@ public class SerializationTest extends FreeColTestCase {
             assertEquals(increment1, increment2);
         } catch (Exception e) {
             fail(e.getMessage());
+        }
+    }
+
+    public void testCustomizedGameOptionsSurvivePreparationAndReload() throws Exception {
+        String[] toggles = {
+            GameOptions.TELEPORT_REF, GameOptions.VICTORY_DEFEAT_REF,
+            GameOptions.VICTORY_DEFEAT_EUROPEANS, GameOptions.VICTORY_DEFEAT_HUMANS,
+            GameOptions.FOG_OF_WAR, GameOptions.EXPLORATION_POINTS,
+            GameOptions.AMPHIBIOUS_MOVES, GameOptions.EMPTY_TRADERS,
+            GameOptions.ENHANCED_MISSIONARIES, GameOptions.BELL_ACCUMULATION_CAPPED,
+            GameOptions.CAPTURE_UNITS_UNDER_REPAIR, GameOptions.CUSTOM_IGNORE_BOYCOTT,
+            GameOptions.DISEMBARK_IN_COLONY, GameOptions.EXPERTS_HAVE_CONNECTIONS,
+            GameOptions.FOUND_COLONY_DURING_REBELLION, GameOptions.SAVE_PRODUCTION_OVERFLOW,
+            GameOptions.ALLOW_STUDENT_SELECTION
+        };
+        for (String rules : new String[] { "classic", "freecol" }) {
+            for (boolean enabled : new boolean[] { false, true }) {
+                Specification original = FreeColRules.getFreeColRulesFile(rules).getSpecification();
+                for (String key : toggles) original.getGameOptions().setBoolean(key, enabled);
+                original.getGameOptions().setInteger(GameOptions.TURNS_TO_SAIL, 7);
+                OptionGroup custom = original.getDifficultyOptionGroup("model.difficulty.custom");
+                custom.getOptionGroup("model.difficulty.immigration")
+                    .setInteger(GameOptions.CROSSES_INCREMENT, 9);
+                original.prepare(null, custom);
+                StringWriter xml = new StringWriter();
+                try (FreeColXMLWriter writer = new FreeColXMLWriter(xml,
+                        FreeColXMLWriter.WriteScope.toSave())) {
+                    original.toXML(writer);
+                }
+                Specification restored = new Specification(new ByteArrayInputStream(
+                    xml.toString().getBytes(java.nio.charset.StandardCharsets.UTF_8)));
+                for (String key : toggles) {
+                    assertEquals(rules + ": prepared " + key, enabled, original.getBoolean(key));
+                    assertEquals(rules + ": reloaded " + key, enabled, restored.getBoolean(key));
+                }
+                assertEquals(7, restored.getInteger(GameOptions.TURNS_TO_SAIL));
+                assertEquals(9, restored.getInteger(GameOptions.CROSSES_INCREMENT));
+            }
         }
     }
 

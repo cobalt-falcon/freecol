@@ -22,13 +22,20 @@ package net.sf.freecol.client.gui.plaf;
 import javax.swing.JComponent;
 import javax.swing.ListCellRenderer;
 import javax.swing.plaf.ComponentUI;
-import javax.swing.plaf.metal.MetalComboBoxUI;
+import javax.swing.plaf.basic.BasicComboBoxUI;
+import javax.swing.JButton;
+import javax.swing.SwingConstants;
 
 
 /**
  * Sets the default opaque attribute to <i>false</i>.
  */
-public class FreeColComboBoxUI extends MetalComboBoxUI {
+public class FreeColComboBoxUI extends BasicComboBoxUI {
+
+    @Override
+    protected JButton createArrowButton() {
+        return new FreeColArrowButton(SwingConstants.SOUTH);
+    }
 
     public static ComponentUI createUI(@SuppressWarnings("unused") JComponent c) {
         return new FreeColComboBoxUI();

@@ -21,15 +21,19 @@ package net.sf.freecol.common.util;
 
 import java.awt.color.ColorSpace;
 import java.awt.AlphaComposite;
+import java.awt.Color;
 import java.awt.Dimension;
 import java.awt.Rectangle;
 import java.awt.Graphics;
 import java.awt.Graphics2D;
 import java.awt.GraphicsConfiguration;
 import java.awt.GraphicsEnvironment;
+
 import java.awt.Image;
-import java.awt.image.ColorConvertOp;
 import java.awt.image.BufferedImage;
+import java.awt.image.ColorConvertOp;
+import java.awt.image.ConvolveOp;
+import java.awt.image.Kernel;
 import java.awt.image.RescaleOp;
 import java.awt.Insets;
 import java.awt.Paint;
@@ -124,6 +128,94 @@ public class ImageUtils {
         g2d.drawImage(image, 0, 0, w, h, null);
         g2d.dispose();
         return result;
+    }
+
+    /**
+     * Downscaling (2026-12-14): an image made much smaller in one step
+     * samples only a few source pixels and looks grainy ("snowy").  Halve
+     * it step by step instead, each step averaging 2x2 pixels, and do the
+     * last step bicubic.  Upscaling and small changes are bicubic.
+     *
+     * @param image The source {@code Image}.
+     * @param width The wanted width.
+     * @param height The wanted height.
+     * @return A new {@code BufferedImage} of that size.
+     */
+    public static BufferedImage createQualityScaledImage(Image image,
+                                                         int width, int height) {
+        if (image == null || width <= 0 || height <= 0) return null;
+        Image cur = image;
+        int w = image.getWidth(null), h = image.getHeight(null);
+        while (w / 2 >= width && h / 2 >= height) {
+            final int nw = Math.max(width, w / 2), nh = Math.max(height, h / 2);
+            BufferedImage half = new BufferedImage(nw, nh,
+                BufferedImage.TYPE_INT_ARGB_PRE);
+            Graphics2D g = half.createGraphics();
+            g.setRenderingHint(RenderingHints.KEY_INTERPOLATION,
+                               RenderingHints.VALUE_INTERPOLATION_BILINEAR);
+            g.setRenderingHint(RenderingHints.KEY_RENDERING,
+                               RenderingHints.VALUE_RENDER_QUALITY);
+            g.setRenderingHint(RenderingHints.KEY_ALPHA_INTERPOLATION,
+                               RenderingHints.VALUE_ALPHA_INTERPOLATION_QUALITY);
+            g.drawImage(cur, 0, 0, nw, nh, null);
+            g.dispose();
+            cur = half;
+            w = nw;
+            h = nh;
+        }
+        final BufferedImage result = createBufferedImage(width, height);
+        final Graphics2D g2d = result.createGraphics();
+        g2d.setRenderingHint(RenderingHints.KEY_INTERPOLATION,
+                             RenderingHints.VALUE_INTERPOLATION_BICUBIC);
+        g2d.setRenderingHint(RenderingHints.KEY_RENDERING,
+                             RenderingHints.VALUE_RENDER_QUALITY);
+        g2d.setRenderingHint(RenderingHints.KEY_ALPHA_INTERPOLATION,
+                             RenderingHints.VALUE_ALPHA_INTERPOLATION_QUALITY);
+        g2d.drawImage(cur, 0, 0, width, height, null);
+        g2d.dispose();
+        return result;
+    }
+
+    /** Quality-scaled copies, per source image and size. */
+    private static final java.util.Map<Image, java.util.Map<Long, BufferedImage>> scaledCache
+        = java.util.Collections.synchronizedMap(new java.util.WeakHashMap<>());
+
+    /**
+     * Draw an image scaled to a box, smoothly: when it shrinks a lot, a
+     * quality-scaled copy (made once and kept while the source lives) is
+     * drawn instead of letting the graphics scale it in one step.
+     *
+     * @param g The {@code Graphics2D} to draw on.
+     * @param image The {@code Image} to draw.
+     * @param x The left edge.
+     * @param y The top edge.
+     * @param width The drawn width.
+     * @param height The drawn height.
+     */
+    public static void drawScaled(Graphics2D g, Image image, int x, int y,
+                                  int width, int height) {
+        if (image == null || width <= 0 || height <= 0) return;
+        final int iw = image.getWidth(null), ih = image.getHeight(null);
+        if (iw <= 0 || ih <= 0) return;
+        if (iw < width * 3 / 2 && ih < height * 3 / 2) {
+            Object old = g.getRenderingHint(RenderingHints.KEY_INTERPOLATION);
+            g.setRenderingHint(RenderingHints.KEY_INTERPOLATION,
+                               RenderingHints.VALUE_INTERPOLATION_BICUBIC);
+            g.drawImage(image, x, y, width, height, null);
+            if (old != null) g.setRenderingHint(RenderingHints.KEY_INTERPOLATION, old);
+            return;
+        }
+        final long key = ((long)width << 32) | (height & 0xffffffffL);
+        java.util.Map<Long, BufferedImage> sizes = scaledCache
+            .computeIfAbsent(image, k -> java.util.Collections
+                .synchronizedMap(new java.util.HashMap<>()));
+        BufferedImage scaled = sizes.get(key);
+        if (scaled == null) {
+            if (sizes.size() > 8) sizes.clear(); // A window being resized
+            scaled = createQualityScaledImage(image, width, height);
+            sizes.put(key, scaled);
+        }
+        g.drawImage(scaled, x, y, null);
     }
 
     /**
@@ -348,4 +440,52 @@ public class ImageUtils {
         g2d.dispose();
         return result;
     }
+    
+    public static BufferedImage createShadowedImage(BufferedImage image, int radius, float opacity) {
+
+        if (radius <= 0) return image;
+
+        int padding = radius + 1;
+        int width = image.getWidth() + 2 * padding;
+        int height = image.getHeight() + 2 * padding;
+
+        BufferedImage shadow = new BufferedImage(
+                width, height, BufferedImage.TYPE_INT_ARGB);
+
+        Graphics2D g = shadow.createGraphics();
+        g.drawImage(image, padding, padding, null);
+        g.setComposite(AlphaComposite.SrcIn.derive(opacity));
+        g.setColor(Color.BLACK);
+        g.fillRect(0, 0, width, height);
+        g.dispose();
+
+        // Gaussian blur.
+        int size = 2 * radius + 1;
+        float[] weights = new float[size * size];
+        double sigma = radius / 2.0;
+        float sum = 0;
+
+        for (int y = -radius; y <= radius; y++) {
+            for (int x = -radius; x <= radius; x++) {
+                float weight = (float) Math.exp(
+                        -(x * x + y * y) / (2 * sigma * sigma));
+                weights[(y + radius) * size + x + radius] = weight;
+                sum += weight;
+            }
+        }
+
+        for (int i = 0; i < weights.length; i++) {
+            weights[i] /= sum;
+        }
+
+        BufferedImage result = new ConvolveOp(
+                new Kernel(size, size, weights)).filter(shadow, null);
+
+        g = result.createGraphics();
+        g.drawImage(image, padding, padding, null);
+        g.dispose();
+
+        return result;
+    }
+
 }

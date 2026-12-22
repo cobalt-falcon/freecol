@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- One rules type per file; see data/base/how-to.md, "Rules folders". -->
+<goods-types>
+  <goods-type id="model.goods.food" is-farmed="true"
+              ignore-limit="true" is-food="true"
+              production-weight="5.0">
+    <market initial-amount="10000" initial-price="1" price-difference="8" />
+  </goods-type>
+</goods-types>

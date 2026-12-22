@@ -39,6 +39,7 @@ import static net.sf.freecol.common.util.StringUtils.lastPart;
 import java.util.Collections;
 import java.util.Comparator;
 import java.util.HashSet;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Set;
 import java.util.function.Function;
@@ -229,6 +230,9 @@ public class Unit extends GoodsLocation
     /** Current unit state. */
     protected UnitState state = UnitState.ACTIVE;
 
+    /** Last horizontal facing on the map, or null for the sprite's default. */
+    private Direction facing;
+
     /** Current unit role. */
     protected Role role;
 
@@ -349,8 +353,8 @@ public class Unit extends GoodsLocation
     private final void initialize() {
         Player owner = getOwner();
         if (owner != null && isPerson()) {
-            setNationality(owner.getNationId());
-            setEthnicity(owner.getNationId());
+            setNationality(owner.getCultureId());
+            setEthnicity(owner.getCultureId());
         }
     }
 
@@ -643,15 +647,6 @@ public class Unit extends GoodsLocation
     }
 
     /**
-     * Checks if this unit is an undead.
-     *
-     * @return True if the unit is undead.
-     */
-    public boolean isUndead() {
-        return hasAbility(Ability.UNDEAD);
-    }
-
-    /**
      * Can this unit carry treasure (like a treasure train)?
      *
      * @return True if this {@code Unit} can carry treasure.
@@ -716,6 +711,25 @@ public class Unit extends GoodsLocation
      */
     public UnitState getState() {
         return state;
+    }
+
+    public Direction getFacing() {
+        return facing;
+    }
+
+    /** North/south steps and relocations retain the last horizontal facing. */
+    public Direction getFacingAfterMove(Tile from, Tile to) {
+        Direction direction = from == null ? null : from.getDirection(to);
+        if (direction == null) return facing;
+        switch (direction) {
+        case E: case NE: case SE: return Direction.E;
+        case W: case NW: case SW: return Direction.W;
+        default: return facing;
+        }
+    }
+
+    protected void updateFacing(Tile from, Tile to) {
+        facing = getFacingAfterMove(from, to);
     }
 
     /**
@@ -2081,6 +2095,8 @@ public class Unit extends GoodsLocation
     /**
      * Finds the closest {@code Location} to this tile where
      * this ship can be repaired, excluding the current colony.
+     * A drydock of an ally (or a sister colony) serves as well as
+     * one of our own.
      *
      * @return The closest {@code Location} where a ship can be
      *     repaired.
@@ -2090,7 +2106,14 @@ public class Unit extends GoodsLocation
         final Colony notHere = getTile().getColony();
         final Predicate<Colony> repairPred = c ->
             c != notHere && c.hasAbility(Ability.REPAIR_UNITS);
-        Location loc = getClosestColony(transform(player.getColonies(), repairPred));
+        final List<Colony> candidates = new ArrayList<>(player.getColonyList());
+        for (Player p : getGame().getLiveEuropeanPlayerList(player)) {
+            if (player.getStance(p) == Stance.ALLIANCE
+                && p.getStance(player) == Stance.ALLIANCE) {
+                candidates.addAll(p.getColonyList());
+            }
+        }
+        Location loc = getClosestColony(transform(candidates, repairPred));
         return (loc != null) ? loc : player.getEurope();
     }
 
@@ -2136,6 +2159,7 @@ public class Unit extends GoodsLocation
         MOVE_NO_ACCESS_CONTACT("Attempt to interact with natives before contact"),
         MOVE_NO_ACCESS_MISSION_BAN("Attempt to use missionary at banned settlement"),
         MOVE_NO_ACCESS_SETTLEMENT("Attempt to move into foreign settlement"),
+        MOVE_NO_ACCESS_SISTER("Attempt to attack, trade or negotiate with a sister state"),
         MOVE_NO_ACCESS_SKILL("Attempt to learn skill with incapable unit"),
         MOVE_NO_ACCESS_TRADE("Attempt to trade without authority"),
         MOVE_NO_ACCESS_WAR("Attempt to trade while at war"),
@@ -2364,7 +2388,14 @@ public class Unit extends GoodsLocation
             if (settlement == null) {
                 return MoveType.MOVE_NO_ACCESS_LAND;
             } else if (settlement.getOwner() == getOwner()) {
-                return MoveType.MOVE;
+                return MoveType.MOVE; // Also: ships dock at our own forts.
+            } else if (settlement instanceof Fort) {
+                return MoveType.MOVE_NO_ACCESS_SETTLEMENT;
+            } else if (Player.areSiblingStates(getOwner(), settlement.getOwner())) {
+                // Sisters trade freely, but do not otherwise interact.
+                return (isTradingUnit())
+                    ? MoveType.ENTER_SETTLEMENT_WITH_CARRIER_AND_GOODS
+                    : MoveType.MOVE_NO_ACCESS_SISTER;
             } else if (isTradingUnit()) {
                 return getTradeMoveType(settlement);
             } else {
@@ -2373,6 +2404,8 @@ public class Unit extends GoodsLocation
         } else { // target at sea
             Unit defender = target.getFirstUnit();
             if (defender != null && !getOwner().owns(defender)) {
+                if (Player.areSiblingStates(getOwner(), defender.getOwner()))
+                    return MoveType.MOVE_NO_ACCESS_SISTER;
                 return (isOffensiveUnit())
                     ? MoveType.ATTACK_UNIT
                     : MoveType.MOVE_NO_ATTACK_CIVILIAN;
@@ -2402,7 +2435,9 @@ public class Unit extends GoodsLocation
             Settlement settlement = target.getSettlement();
             if (settlement == null) {
                 if (defender != null && owner != defender.getOwner()) {
-                    if (defender.isNaval()) {
+                    if (Player.areSiblingStates(owner, defender.getOwner())) {
+                        return MoveType.MOVE_NO_ACCESS_SISTER;
+                    } else if (defender.isNaval()) {
                         return MoveType.ATTACK_UNIT;
                     } else if (!isOffensiveUnit()) {
                         return MoveType.MOVE_NO_ATTACK_CIVILIAN;
@@ -2419,6 +2454,32 @@ public class Unit extends GoodsLocation
                 }
             } else if (owner == settlement.getOwner()) {
                 return MoveType.MOVE;
+            } else if (settlement instanceof Fort) {
+                // Nobody enters a fort of a player at peace or allied.
+                // At war a military unit attacks the units in it, or
+                // moves into an empty fort and so takes it.
+                if (!isOffensiveUnit() || !owner.atWarWith(settlement.getOwner())) {
+                    return (Player.areSiblingStates(owner, settlement.getOwner()))
+                        ? MoveType.MOVE_NO_ACCESS_SISTER
+                        : MoveType.MOVE_NO_ACCESS_SETTLEMENT;
+                }
+                // Any land unit in it defends, not only the first one
+                // listed (ships docked there do not).
+                return (!allowMoveFrom(from)) ? MoveType.MOVE_NO_ATTACK_MARINE
+                    : (any(target.getUnits(), u -> !u.isNaval()))
+                    ? MoveType.ATTACK_UNIT
+                    : MoveType.MOVE;
+            } else if (Player.areSiblingStates(owner, settlement.getOwner())) {
+                // Sisters trade freely and scouts may look around, but
+                // there is no fighting or negotiating.
+                return (isTradingUnit())
+                    ? MoveType.ENTER_SETTLEMENT_WITH_CARRIER_AND_GOODS
+                    : (settlement instanceof Colony && isColonist()
+                        && hasAbility(Ability.SPY_ON_COLONY))
+                    ? ((allowMoveFrom(from))
+                        ? MoveType.ENTER_FOREIGN_COLONY_WITH_SCOUT
+                        : MoveType.MOVE_NO_ACCESS_WATER)
+                    : MoveType.MOVE_NO_ACCESS_SISTER;
             } else if (isTradingUnit()) {
                 return getTradeMoveType(settlement);
             } else if (isColonist()) {
@@ -2471,9 +2532,11 @@ public class Unit extends GoodsLocation
     private MoveType getTradeMoveType(Settlement settlement) {
         final Player owner = this.getOwner();
         if (settlement instanceof Colony) {
-            return (owner.atWarWith(settlement.getOwner()))
+            return (owner.atWarWith(settlement.getOwner())
+                && !Player.tradesDespiteWar(owner, settlement.getOwner()))
                 ? MoveType.MOVE_NO_ACCESS_WAR
-                : (!hasAbility(Ability.TRADE_WITH_FOREIGN_COLONIES))
+                : (!hasAbility(Ability.TRADE_WITH_FOREIGN_COLONIES)
+                    && !owner.canTradeWithColoniesOf(settlement.getOwner()))
                 ? MoveType.MOVE_NO_ACCESS_TRADE
                 : MoveType.ENTER_SETTLEMENT_WITH_CARRIER_AND_GOODS;
         } else if (settlement instanceof IndianSettlement) {
@@ -2651,6 +2714,38 @@ public class Unit extends GoodsLocation
         return hasTile() && this.type.canBuildColony() && getMovesLeft() > 0
             && (!getOwner().isRebel()
                 || spec.getBoolean(GameOptions.FOUND_COLONY_DURING_REBELLION));
+    }
+
+    /**
+     * Can this unit claim the land it stands on, explicitly?  A pioneer
+     * with moves left may claim land that is not ours: free land, land a
+     * European holds without a settlement, or native land (bought or
+     * taken).  Land of another European settlement is not for claiming,
+     * nor loose land of an ally; loose land of a player at peace only
+     * by declaring war (the client asks).
+     *
+     * @return True if this unit can claim its tile now.
+     */
+    public boolean canClaimLand() {
+        if (!hasTile() || getMovesLeft() <= 0
+            || !hasAbility(Ability.IMPROVE_TERRAIN)) return false;
+        final Tile tile = getTile();
+        final Player owner = getOwner();
+        return tile.isLand() && !tile.hasSettlement() && !owner.owns(tile)
+            && owner.canOwnTile(tile) && owner.getLandPrice(tile) >= 0
+            && owner.looseLandReason(tile) != Player.NoClaimReason.ALLY;
+    }
+
+    /**
+     * Can this unit destroy the fort it stands in?  A military unit of
+     * the fort's owner, with moves left.
+     *
+     * @return True if this unit can destroy its fort now.
+     */
+    public boolean canDestroyFort() {
+        return hasTile() && getMovesLeft() > 0 && isOffensiveUnit()
+            && !isNaval() && getTile().getSettlement() instanceof Fort
+            && getOwner().owns(getTile().getSettlement());
     }
 
     /**
@@ -4629,6 +4724,7 @@ public class Unit extends GoodsLocation
         this.owner = game.updateRef(o.getOwner());
         this.type = o.getType();
         this.state = o.getState();
+        this.facing = o.facing;
         this.role = o.getRole();
         this.roleCount = o.getRoleCount();
         this.location = game.updateLocationRef(o.getLocation());
@@ -4677,6 +4773,7 @@ public class Unit extends GoodsLocation
     private static final String ETHNICITY_TAG = "ethnicity";
     private static final String EXPERIENCE_TAG = "experience";
     private static final String EXPERIENCE_TYPE_TAG = "experienceType";
+    private static final String FACING_TAG = "facing";
     private static final String HIT_POINTS_TAG = "hitPoints";
     private static final String INDIAN_SETTLEMENT_TAG = "indianSettlement";
     private static final String LOCATION_TAG = "location";
@@ -4718,6 +4815,8 @@ public class Unit extends GoodsLocation
         xw.writeAttribute(MOVES_LEFT_TAG, movesLeft);
 
         xw.writeAttribute(STATE_TAG, state);
+
+        if (facing != null) xw.writeAttribute(FACING_TAG, facing);
 
         xw.writeAttribute(ROLE_TAG, role);
 
@@ -4825,6 +4924,7 @@ public class Unit extends GoodsLocation
                                UnitType.class, (UnitType)null);
 
         state = xr.getAttribute(STATE_TAG, UnitState.class, UnitState.ACTIVE);
+        facing = xr.getAttribute(FACING_TAG, Direction.class, null);
 
         role = xr.getType(spec, ROLE_TAG, Role.class, spec.getDefaultRole());
 

@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- One rules type per file; see data/base/how-to.md, "Rules folders". -->
+<european-nation-types>
+  <!-- this was the French player -->
+  <european-nation-type id="model.nationType.cooperation"
+                        extends="model.nationType.default">
+    <unit id="pioneer" type="model.unit.hardyPioneer"
+          role="model.role.pioneer"/>
+    <modifier id="model.modifier.nativeAlarmModifier"
+              type="percentage" value="-50"/>
+  </european-nation-type>
+</european-nation-types>

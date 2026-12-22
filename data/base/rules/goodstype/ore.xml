@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- One rules type per file; see data/base/how-to.md, "Rules folders". -->
+<goods-types>
+  <goods-type id="model.goods.ore" is-farmed="true"
+              production-weight="3.0"
+              low-production-threshold="4" zero-production-factor="0.5">
+    <market initial-amount="2000" initial-price="4" price-difference="3" />
+  </goods-type>
+</goods-types>

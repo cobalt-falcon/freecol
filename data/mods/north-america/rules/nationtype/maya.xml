@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<indian-nation-types>
+  <indian-nation-type id="model.nationType.maya" extends="model.nationType.aztec"
+      number-of-settlements="low" aggression="average">
+    <skill id="model.unit.masterCottonPlanter" probability="15"/>
+    <region id="model.region.south"/>
+  </indian-nation-type>
+</indian-nation-types>

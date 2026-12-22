@@ -9,7 +9,7 @@
  * method. Each action is identified by a short ID, such as
  * "quitAction". In order to provide localization, you must also add a
  * line to the localization file
- * "data/strings/FreeColMessages.properties" using the ID of the action
+ * "data/base/strings/FreeColMessages.properties" using the ID of the action
  * plus ".name" as key.</p>
  *
  * <p>You can also add a line with the ID of the action plus ".accelerator"

@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- One rules type per file; see data/base/how-to.md, "Rules folders". -->
+<indian-nation-types>
+  <indian-nation-type id="model.nationType.apache" extends="camp"
+                      number-of-settlements="average" aggression="high">
+    <skill id="model.unit.masterCottonPlanter" probability="20"/>
+    <skill id="model.unit.expertFarmer" probability="10"/>
+    <skill id="model.unit.masterSugarPlanter" probability="3"/>
+    <skill id="model.unit.masterTobaccoPlanter" probability="3"/>
+    <region id="model.region.center" />
+  </indian-nation-type>
+</indian-nation-types>

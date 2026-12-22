@@ -19,23 +19,34 @@
 
 package net.sf.freecol.client.gui.dialog;
 
+import static net.sf.freecol.common.util.CollectionUtils.removeInPlace;
+import static net.sf.freecol.common.util.CollectionUtils.any;
 import static net.sf.freecol.common.util.CollectionUtils.alwaysTrue;
 import static net.sf.freecol.common.util.CollectionUtils.transform;
 
+import java.awt.Color;
 import java.awt.Component;
+import java.awt.Container;
 import java.awt.Cursor;
 import java.awt.Dimension;
-import java.awt.Font;
+import java.awt.Graphics;
+import java.awt.Graphics2D;
+import java.awt.RenderingHints;
+import java.awt.Insets;
+import java.awt.image.BufferedImage;
 import java.awt.event.ActionEvent;
 import java.awt.event.ActionListener;
 import java.util.ArrayList;
+import java.util.Collections;
+import java.util.concurrent.ThreadLocalRandom;
 import java.util.List;
 import java.util.function.Predicate;
 import java.util.logging.Logger;
 
 import javax.swing.AbstractAction;
+import javax.swing.BorderFactory;
+import javax.swing.JComponent;
 import javax.swing.DefaultComboBoxModel;
-import javax.swing.ImageIcon;
 import javax.swing.JButton;
 import javax.swing.JComboBox;
 import javax.swing.JFrame;
@@ -43,20 +54,29 @@ import javax.swing.JLabel;
 import javax.swing.JList;
 import javax.swing.JPanel;
 import javax.swing.JScrollPane;
+import javax.swing.JFormattedTextField;
+import javax.swing.SwingConstants;
 import javax.swing.JSpinner;
 import javax.swing.JTextArea;
 import javax.swing.ListCellRenderer;
 import javax.swing.ScrollPaneConstants;
 import javax.swing.SpinnerNumberModel;
+import javax.swing.plaf.basic.BasicButtonUI;
+import javax.swing.plaf.basic.BasicComboBoxUI;
+import javax.swing.plaf.basic.BasicFormattedTextFieldUI;
+import javax.swing.plaf.basic.BasicSpinnerUI;
 
 import net.miginfocom.swing.MigLayout;
 import net.sf.freecol.client.FreeColClient;
 import net.sf.freecol.client.gui.ChoiceItem;
 import net.sf.freecol.client.gui.FontLibrary;
+import net.sf.freecol.client.gui.ImageLibrary;
 import net.sf.freecol.client.gui.panel.MigPanel;
 import net.sf.freecol.client.gui.panel.Utility;
 import net.sf.freecol.common.debug.FreeColDebugger;
 import net.sf.freecol.common.i18n.Messages;
+import net.sf.freecol.common.model.TradeAgreementTradeItem;
+import net.sf.freecol.common.model.MapTradeItem;
 import net.sf.freecol.common.model.Colony;
 import net.sf.freecol.common.model.ColonyTradeItem;
 import net.sf.freecol.common.model.DiplomaticTrade;
@@ -81,37 +101,15 @@ import net.sf.freecol.common.model.StringTemplate;
 import net.sf.freecol.common.model.TradeItem;
 import net.sf.freecol.common.model.Unit;
 import net.sf.freecol.common.model.UnitTradeItem;
+import net.sf.freecol.common.resources.ImageResource;
+import net.sf.freecol.common.resources.ColorResource;
+import net.sf.freecol.common.resources.ResourceManager;
 
 
 /**
- * The panel that allows negotiations between players.
- * <p>
- * Panel Layout:
- * <p>
- * The Negotiation Dialog is laid out in three columns. The outer two columns are 30% of the panel's width while the
- *      center column is 40% the panel's width.
- * <p style="display: block; font-family: monospace; white-space: pre; margin: 1em 0;">
- * --------------------------------------------------------------------------
- * |                         negotiationDialog.title                        |
- * | ---------------------------------------------------------------------- |
- * |       Left Pane      |       Center Pane       |      Right Pane       |
- * |                      |      (centerPanel)      |                       |
- * | ---------------------------------------------------------------------- |
- * |                       [cancelButton][sendButton]                       |
- * --------------------------------------------------------------------------
- * <p>
- * The Left and Right Panes are laid out as follows:
- * <p style="display: block; font-family: monospace; white-space: pre; margin: 1em 0;">
- * | --------------- |
- * | gold            |
- * | --------------- |
- * | colony          |
- * | --------------- |
- * | stance          |
- * | --------------- |
- * | war declaration |
- * | --------------- |
- * TODO: Improve layout description
+ * A parchment-style diplomatic dialogue. The local player's offer is on
+ * the left, the other player's concessions on the right, and shared
+ * diplomatic terms in the centre. The agreement remains the sole model.
  */
 public final class NegotiationDialog extends FreeColDialog<DiplomaticTrade> {
 
@@ -159,7 +157,7 @@ public final class NegotiationDialog extends FreeColDialog<DiplomaticTrade> {
          * @param source The {@code Player} source.
          */
         public ColonyTradeItemPanel(Player source) {
-            super(new MigLayout("wrap 1", "", ""));
+            super(new MigLayout("wrap 1, insets 6px, gap 4px 3px", "[grow,fill]"));
 
             this.source = source;
             this.colonyBox = new JComboBox<>();
@@ -175,8 +173,8 @@ public final class NegotiationDialog extends FreeColDialog<DiplomaticTrade> {
             setBorder(Utility.getSimpleLineBorder());
 
             add(this.label);
-            add(this.colonyBox);
-            add(this.clearButton, "split 2");
+            add(this.colonyBox, "growx, wmin 0");
+            add(this.clearButton, "split 2, alignx right");
             add(this.addButton);
 
             setSize(getPreferredSize());
@@ -260,7 +258,7 @@ public final class NegotiationDialog extends FreeColDialog<DiplomaticTrade> {
          * @param gold The maximum amount of gold to trade.
          */
         public GoldTradeItemPanel(Player source, int gold) {
-            super(new MigLayout("wrap 1", "", ""));
+            super(new MigLayout("wrap 1, insets 6px, gap 4px 3px", "[grow,fill]"));
 
             this.source = source;
             this.spinner = new JSpinner(new SpinnerNumberModel(0, 0, gold, 1));
@@ -281,8 +279,8 @@ public final class NegotiationDialog extends FreeColDialog<DiplomaticTrade> {
             add(Utility.localizedLabel(StringTemplate
                     .template("negotiationDialog.goldAvailable")
                     .addAmount("%amount%", gold)));
-            add(this.spinner);
-            add(clearButton, "split 2");
+            add(this.spinner, "growx, wmin 0");
+            add(clearButton, "split 2, alignx right");
             add(addButton);
 
             setSize(getPreferredSize());
@@ -362,7 +360,7 @@ public final class NegotiationDialog extends FreeColDialog<DiplomaticTrade> {
          * @param allGoods The {@code Goods} to trade.
          */
         public GoodsTradeItemPanel(Player source, List<Goods> allGoods) {
-            super(new MigLayout("wrap 1", "", ""));
+            super(new MigLayout("wrap 1, insets 6px, gap 4px 3px", "[grow,fill]"));
 
             this.source = source;
             this.goodsBox = new JComboBox<>(new DefaultComboBoxModel<Goods>());
@@ -379,8 +377,8 @@ public final class NegotiationDialog extends FreeColDialog<DiplomaticTrade> {
             setBorder(Utility.getSimpleLineBorder());
 
             add(this.label);
-            add(this.goodsBox);
-            add(this.clearButton, "split 2");
+            add(this.goodsBox, "growx, wmin 0");
+            add(this.clearButton, "split 2, alignx right");
             add(this.addButton);
 
             setSize(getPreferredSize());
@@ -490,7 +488,7 @@ public final class NegotiationDialog extends FreeColDialog<DiplomaticTrade> {
          * @param other The {@code Player} negotiated with.
          */
         public InciteTradeItemPanel(Player source, Player other) {
-            super(new MigLayout("wrap 1", "", ""));
+            super(new MigLayout("wrap 1, insets 6px, gap 4px 3px", "[grow,fill]"));
 
             this.source = source;
             this.other = other;
@@ -513,8 +511,8 @@ public final class NegotiationDialog extends FreeColDialog<DiplomaticTrade> {
                     incitablePred));
 
             add(this.label);
-            add(this.victimBox);
-            add(this.clearButton, "split 2");
+            add(this.victimBox, "growx, wmin 0");
+            add(this.clearButton, "split 2, alignx right");
             add(this.addButton);
 
             setSize(getPreferredSize());
@@ -611,7 +609,7 @@ public final class NegotiationDialog extends FreeColDialog<DiplomaticTrade> {
          * @param target The {@code Player} to consider the stance change.
          */
         public StanceTradeItemPanel(Player source, Player target) {
-            super(new MigLayout("wrap 1", "", ""));
+            super(new MigLayout("wrap 1, insets 6px, gap 4px 3px", "[grow,fill]"));
 
             this.source = source;
             this.target = target;
@@ -627,8 +625,8 @@ public final class NegotiationDialog extends FreeColDialog<DiplomaticTrade> {
             setBorder(Utility.getSimpleLineBorder());
 
             add(Utility.localizedLabel(Messages.nameKey("model.tradeItem.stance")));
-            add(this.stanceBox);
-            add(this.clearButton, "split 2");
+            add(this.stanceBox, "growx, wmin 0");
+            add(this.clearButton, "split 2, alignx right");
             add(this.addButton);
         }
 
@@ -696,6 +694,94 @@ public final class NegotiationDialog extends FreeColDialog<DiplomaticTrade> {
         }
     }
 
+    /**
+     * A panel for an item that is either in the agreement or not: a
+     * world map from one side, or a trade agreement between both.
+     */
+    private class ToggleTradeItemPanel extends MigPanel
+        implements ActionListener {
+
+        private final java.util.function.Predicate<TradeItem> match;
+        private final java.util.function.BooleanSupplier possible;
+        private final java.util.function.Supplier<TradeItem> make;
+        private final JLabel label;
+        private final JButton clearButton;
+        private final JButton addButton;
+
+
+        /**
+         * Creates a new {@code ToggleTradeItemPanel} instance.
+         *
+         * @param nameKey The message key of the item name.
+         * @param match Tells which items of the agreement it stands for.
+         * @param possible Whether the item may be added at all.
+         * @param make Makes a new item.
+         */
+        public ToggleTradeItemPanel(String nameKey,
+                                    java.util.function.Predicate<TradeItem> match,
+                                    java.util.function.BooleanSupplier possible,
+                                    java.util.function.Supplier<TradeItem> make) {
+            super(new MigLayout("wrap 1, insets 6px, gap 4px 3px", "[grow,fill]"));
+
+            this.match = match;
+            this.possible = possible;
+            this.make = make;
+            this.label = Utility.localizedLabel(Messages.nameKey(nameKey));
+            this.clearButton = Utility.localizedButton("negotiationDialog.clear");
+            this.clearButton.addActionListener(this);
+            this.clearButton.setActionCommand(CLEAR);
+            this.addButton = Utility.localizedButton("negotiationDialog.add");
+            this.addButton.addActionListener(this);
+            this.addButton.setActionCommand(ADD);
+
+            setBorder(Utility.getSimpleLineBorder());
+
+            add(this.label);
+            add(this.clearButton, "split 2, alignx right");
+            add(this.addButton);
+        }
+
+
+        /**
+         * Update this panel.
+         *
+         * @param dt The {@code DiplomaticTrade} to update with.
+         */
+        public void update(DiplomaticTrade dt) {
+            final boolean present = any(dt.getItems(), this.match);
+            final boolean enable = this.possible.getAsBoolean();
+            this.label.setEnabled(enable || present);
+            this.addButton.setEnabled(enable && !present);
+            this.clearButton.setEnabled(present);
+        }
+
+
+        // Implement ActionListener
+
+        /**
+         * {@inheritDoc}
+         */
+        @Override
+        public void actionPerformed(ActionEvent ae) {
+            final String command = ae.getActionCommand();
+            if (null != command) switch (command) {
+                case ADD:
+                    if (!any(agreement.getItems(), this.match)) {
+                        agreement.add(this.make.get());
+                    }
+                    updateDialog(true);
+                    break;
+                case CLEAR:
+                    removeInPlace(agreement.getItems(), this.match);
+                    updateDialog(true);
+                    break;
+                default:
+                    logger.warning("Bad command: " + command);
+                    break;
+            }
+        }
+    }
+
     private class UnitTradeItemPanel extends MigPanel
         implements ActionListener {
 
@@ -730,7 +816,7 @@ public final class NegotiationDialog extends FreeColDialog<DiplomaticTrade> {
          * @param allUnits The {@code Unit}s to trade.
          */
         public UnitTradeItemPanel(Player source, List<Unit> allUnits) {
-            super(new MigLayout("wrap 1", "", ""));
+            super(new MigLayout("wrap 1, insets 6px, gap 4px 3px", "[grow,fill]"));
 
             this.source = source;
             this.unitBox = new JComboBox<>(new DefaultComboBoxModel<Unit>());
@@ -747,8 +833,8 @@ public final class NegotiationDialog extends FreeColDialog<DiplomaticTrade> {
             setBorder(Utility.getSimpleLineBorder());
 
             add(this.label);
-            add(this.unitBox);
-            add(this.clearButton, "split 2");
+            add(this.unitBox, "growx, wmin 0");
+            add(this.clearButton, "split 2, alignx right");
             add(this.addButton);
 
             setSize(getPreferredSize());
@@ -834,13 +920,13 @@ public final class NegotiationDialog extends FreeColDialog<DiplomaticTrade> {
     private GoodsTradeItemPanel goodsOfferPanel, goodsDemandPanel;
     private InciteTradeItemPanel inciteOfferPanel, inciteDemandPanel;
     private UnitTradeItemPanel unitOfferPanel, unitDemandPanel;
+    private ToggleTradeItemPanel mapOfferPanel, mapDemandPanel, tradeAgreementPanel;
 
     /** A panel showing a summary of the current agreement. */
-    private JPanel summary;
+    private JPanel offerSummary, demandSummary, stanceSummary;
 
     /** Useful internal messages. */
     private StringTemplate demand, offer;
-    private String exchangeMessage;
 
     /** Responses. */
     private ChoiceItem<DiplomaticTrade> send = null, accept = null;
@@ -866,11 +952,10 @@ public final class NegotiationDialog extends FreeColDialog<DiplomaticTrade> {
         final Player player = getMyPlayer();
         final Unit ourUnit = (our instanceof Unit) ? (Unit)our : null;
         final Colony ourColony = (our instanceof Colony) ? (Colony)our : null;
-        final Unit otherUnit = (other instanceof Unit) ? (Unit)other : null;
-        final Colony otherColony = (other instanceof Colony) ? (Colony)other
-                : null;
 
-        this.otherPlayer = ((Ownable)other).getOwner();
+        // At a distance the governors negotiate themselves.
+        this.otherPlayer = (other instanceof Player) ? (Player)other
+            : ((Ownable)other).getOwner();
         this.agreement = agreement;
         this.comment = comment;
 
@@ -882,7 +967,6 @@ public final class NegotiationDialog extends FreeColDialog<DiplomaticTrade> {
         this.offer = StringTemplate.template("negotiationDialog.offer")
                 .addStringTemplate("%nation%", nation)
                 .addStringTemplate("%otherNation%", otherNation);
-        this.exchangeMessage = Messages.message("negotiationDialog.exchange");
 
         NationSummary ns = igc().nationSummary(otherPlayer);
         int gold = (ns == null
@@ -936,6 +1020,15 @@ public final class NegotiationDialog extends FreeColDialog<DiplomaticTrade> {
                         ((ourUnit != null) ? getUnitUnitList(ourUnit)
                                 : ourColony.getUnitList()));
                 break;
+            case REMOTE:
+                // Only what needs nobody on the spot.
+                this.stancePanel = new StanceTradeItemPanel(player, otherPlayer);
+                this.colonyDemandPanel = this.colonyOfferPanel = null;
+                this.goodsDemandPanel = this.goodsOfferPanel = null;
+                this.inciteOfferPanel = new InciteTradeItemPanel(player, otherPlayer);
+                this.inciteDemandPanel = new InciteTradeItemPanel(otherPlayer, player);
+                this.unitOfferPanel = this.unitDemandPanel = null;
+                break;
             case TRIBUTE:
                 this.stancePanel = new StanceTradeItemPanel(player, otherPlayer);
                 this.colonyDemandPanel = this.colonyOfferPanel = null;
@@ -948,74 +1041,25 @@ public final class NegotiationDialog extends FreeColDialog<DiplomaticTrade> {
                 throw new IllegalStateException("Bogus trade context: " + context);
         }
 
-        this.summary = new MigPanel(new MigLayout("wrap 2", "[20px:n:n][]"));
-        this.summary.setOpaque(false);
-        this.summary.add(Utility.localizedTextArea(comment), "center, span 2");
-        /**
-         * Build Layout of Diplomatic Trade Dialog
-         */
-        JPanel panel = new MigPanel(new MigLayout("wrap 3",
-                                                  "[30%|40%|30%]", ""));
-        // Main Panel Header
-        panel.add(Utility.localizedHeader("negotiationDialog.title."
-                                          + agreement.getContext().getKey(),
-                                          Utility.FONTSPEC_TITLE),
-                "span 3, center");
+        // Maps and trade agreements, between Europeans that talk.
+        if (context == TradeContext.CONTACT || context == TradeContext.DIPLOMATIC
+            || context == TradeContext.REMOTE) {
+            final Game game = getGame();
+            this.mapOfferPanel = new ToggleTradeItemPanel("model.tradeItem.map",
+                ti -> ti instanceof MapTradeItem && ti.getSource() == player,
+                () -> true, () -> new MapTradeItem(game, player, otherPlayer));
+            this.mapDemandPanel = new ToggleTradeItemPanel("model.tradeItem.map",
+                ti -> ti instanceof MapTradeItem && ti.getSource() == otherPlayer,
+                () -> true, () -> new MapTradeItem(game, otherPlayer, player));
+            // A trade agreement needs contact first.
+            this.tradeAgreementPanel = (context == TradeContext.CONTACT) ? null
+                : new ToggleTradeItemPanel("model.tradeItem.tradeAgreement",
+                    ti -> ti instanceof TradeAgreementTradeItem,
+                    () -> TradeAgreementTradeItem.isPossible(player, otherPlayer),
+                    () -> new TradeAgreementTradeItem(game, player, otherPlayer));
+        }
 
-        // Panel contents Header row
-        JTextArea labelDemandMessage = Utility.localizedTextArea(this.demand);
-        Font font = FontLibrary.getScaledFont("normal-bold-tiny");
-        labelDemandMessage.setFont(font);
-        panel.add(labelDemandMessage);
-        JTextArea blank = new JTextArea(" ");
-        blank.setVisible(false);
-        panel.add(blank, "");
-        JTextArea labelOfferMessage = Utility.localizedTextArea(this.offer);
-        labelOfferMessage.setFont(font);
-        panel.add(labelOfferMessage);
-
-        // Panel contents
-        // TODO: Expand center panel so that contents fill cell horizontally. 
-        panel.add(this.goldDemandPanel); // Left pane
-        JPanel centerPanel = new MigPanel(new MigLayout("wrap 1"));
-        centerPanel.setMinimumSize(new Dimension(250, 50));
-        if (tutorial != null) {
-            // Display only if tutorial variable contents overriden
-            //      Can only occur if: First Contact with a forgeign Nation
-            JTextArea tutArea = Utility.localizedTextArea(tutorial, 30);
-            centerPanel.add(tutArea, "center");
-        }
-        JScrollPane scroll = new JScrollPane(this.summary,
-            ScrollPaneConstants.VERTICAL_SCROLLBAR_AS_NEEDED,
-            ScrollPaneConstants.HORIZONTAL_SCROLLBAR_NEVER);
-        scroll.getViewport().setOpaque(false);
-        scroll.setBorder(null);
-        centerPanel.add(scroll, "top, width 100%");
-        panel.add(centerPanel, "spany, top"); // Center pane
-        panel.add(this.goldOfferPanel); // Right pane
-
-        if (this.colonyDemandPanel != null) {
-            panel.add(this.colonyDemandPanel);
-            panel.add(this.colonyOfferPanel);
-        }
-        if (this.stancePanel != null) {
-            panel.add(this.stancePanel, "skip");
-        }
-        if (this.goodsDemandPanel != null) {
-            panel.add(this.goodsDemandPanel);
-            panel.add(this.goodsOfferPanel);
-        }
-        if (this.inciteDemandPanel != null) {
-            panel.add(this.inciteDemandPanel);
-            panel.add(this.inciteOfferPanel);
-        }
-        if (this.unitDemandPanel != null) {
-            panel.add(this.unitDemandPanel);
-            panel.add(this.unitOfferPanel);
-        }
-        if (FreeColDebugger.isInDebugMode(FreeColDebugger.DebugMode.MENUS)) {
-            panel.add(new JLabel("Version = " + agreement.getVersion()));
-        }
+        JPanel panel = buildNegotiationPanel(frame, player, tutorial);
 
         String str;
         List<ChoiceItem<DiplomaticTrade>> c = choices();
@@ -1033,12 +1077,377 @@ public final class NegotiationDialog extends FreeColDialog<DiplomaticTrade> {
         }
         updateDialog(false);
 
-        ImageIcon icon = new ImageIcon((otherColony != null)
-                ? getImageLibrary().getScaledSettlementImage(otherColony)
-                : getImageLibrary().getScaledUnitImage(otherUnit));
-        initializeDialog(frame, DialogType.QUESTION, true, panel, icon, c);
+        // A PLAIN message avoids the automatic unit/settlement or question icon.
+        initializeDialog(frame, DialogType.PLAIN, true, panel, null, c);
+        styleDialogFooter(getContentPane());
+        pack();
+        setLocationRelativeTo(frame);
     }
 
+
+    // Presentation resources. Defaults allow testing before new assets exist.
+    private static Color ink() {
+        return ResourceManager.getColor("color.palette.BrownDarkest", new Color(0x1d130d));
+    }
+
+    private static Color ruleColor() {
+        return ResourceManager.getColor("color.palette.BrownLighter", new Color(0x957357));
+    }
+
+    private static Color negotiationColor(String name, int fallback) {
+        ColorResource resource = ResourceManager.getColorResource("color.parchment." + name, false);
+        return resource == null ? new Color(fallback) : resource.getColor();
+    }
+
+    private static BufferedImage optionalImage(String key) {
+        ImageResource resource = ResourceManager.getImageResource(key, false);
+        return resource == null ? null : resource.getImage();
+    }
+
+    private static JLabel fittedImage(BufferedImage image, int width, int height) {
+        JLabel label = new JLabel() {
+            @Override
+            protected void paintComponent(Graphics g) {
+                super.paintComponent(g);
+                if (image == null || getWidth() <= 0 || getHeight() <= 0) return;
+                double scale = Math.min((double)getWidth() / image.getWidth(),
+                                        (double)getHeight() / image.getHeight());
+                int w = Math.max(1, (int)Math.round(image.getWidth() * scale));
+                int h = Math.max(1, (int)Math.round(image.getHeight() * scale));
+                Graphics2D g2 = (Graphics2D)g.create();
+                g2.setRenderingHint(RenderingHints.KEY_INTERPOLATION,
+                                    RenderingHints.VALUE_INTERPOLATION_BICUBIC);
+                net.sf.freecol.common.util.ImageUtils.drawScaled(g2, image,
+                    (getWidth() - w) / 2, (getHeight() - h) / 2, w, h);
+                g2.dispose();
+            }
+        };
+        label.setOpaque(false);
+        label.setPreferredSize(new Dimension(width, height));
+        return label;
+    }
+
+    private JLabel nationFlag(Player player) {
+        JLabel label = new JLabel();
+        label.setPreferredSize(new Dimension(132,108));
+        observeIdentity(player, () -> {
+            label.setIcon(new net.sf.freecol.client.gui.PreparedImageIcon(
+                () -> getImageLibrary().requestDecorativeFlagImage(player,132,108), label));
+            label.setToolTipText(Messages.message(player.getCountryLabel()));
+            label.repaint();
+        });
+        return label;
+    }
+
+    private final java.util.List<Runnable> identityCleanup = new java.util.ArrayList<>();
+    private void observeIdentity(Player player, Runnable refresh) {
+        java.beans.PropertyChangeListener listener = event -> javax.swing.SwingUtilities.invokeLater(refresh);
+        player.addPropertyChangeListener(Player.NATIONAL_IDENTITY_CHANGE, listener);
+        identityCleanup.add(() -> player.removePropertyChangeListener(Player.NATIONAL_IDENTITY_CHANGE, listener));
+        refresh.run();
+    }
+    @Override public void dispose() {
+        identityCleanup.forEach(Runnable::run); identityCleanup.clear(); super.dispose();
+    }
+    
+    private static BufferedImage negotiationArtwork() {
+        final String prefix = "image.art.dialog.negotiation_europeans";
+        // Only registered variants participate; missing optional keys are silent.
+        List<String> keys = new ArrayList<>();
+        keys.add(prefix);
+        keys.add(prefix + ".2");
+        keys.add(prefix + ".3");
+        Collections.shuffle(keys, ThreadLocalRandom.current());
+        for (String key : keys) {
+            BufferedImage image = optionalImage(key);
+            if (image != null) return image;
+        }
+        return null;
+    }
+
+    private static MigPanel transparentPanel(String layout, String columns) {
+        MigPanel p = new MigPanel(new MigLayout(layout, columns));
+        p.setOpaque(false);
+        return p;
+    }
+
+    private static JTextArea paperText(StringTemplate template, int columns) {
+        JTextArea text = new JTextArea(template == null ? "" : Messages.message(template));
+        text.setFont(FontLibrary.getScaledFont("normal-plain-small"));
+        text.setColumns(columns);
+        text.setLineWrap(true);
+        text.setWrapStyleWord(true);
+        text.setEditable(false);
+        text.setFocusable(false);
+        text.setOpaque(false);
+        text.setForeground(ink());
+        text.setBorder(null);
+        return text;
+    }
+
+    private static void frameSection(JComponent c) {
+        c.setBorder(BorderFactory.createCompoundBorder(
+                BorderFactory.createLineBorder(ruleColor()),
+                BorderFactory.createEmptyBorder(5, 6, 5, 6)));
+    }
+
+    private static JScrollPane paperScroll(JComponent content, int width, int height) {
+        JScrollPane scroll = new JScrollPane(content,
+                ScrollPaneConstants.VERTICAL_SCROLLBAR_AS_NEEDED,
+                ScrollPaneConstants.HORIZONTAL_SCROLLBAR_AS_NEEDED);
+        scroll.setOpaque(false);
+        scroll.getViewport().setOpaque(false);
+        scroll.setBorder(null);
+        scroll.setPreferredSize(new Dimension(width, height));
+        scroll.getVerticalScrollBar().setUnitIncrement(16);
+        return scroll;
+    }
+
+    private static String localText(String key, String fallback) {
+        return Messages.containsKey(key) ? Messages.message(key) : fallback;
+    }
+
+    private static JPanel newSummary() {
+        return transparentPanel("wrap 1, insets 3px, gap 3px", "[grow,fill]");
+    }
+
+    private JPanel buildNegotiationPanel(JFrame frame, Player player, StringTemplate tutorial) {
+        // Keep the UI compact, including when there are more trade categories.
+        int frameWidth = frame == null || frame.getWidth() <= 0 ? 1024 : frame.getWidth();
+        int frameHeight = frame == null || frame.getHeight() <= 0 ? 768 : frame.getHeight();
+        int availableWidth = Math.max(530, Math.min(780, frameWidth - 100));
+        int centreWidth = availableWidth < 660 ? 135 : 168;
+        int sideWidth = (availableWidth - centreWidth - 56) / 2;
+        int editorHeight = Math.max(110, Math.min(220, frameHeight - 440));
+        int proposalHeight = 75;
+
+        this.offerSummary = newSummary();
+        this.demandSummary = newSummary();
+        this.stanceSummary = newSummary();
+
+        String columns = "[" + sideWidth + "px!,fill][" + centreWidth
+                + "px!,fill][" + sideWidth + "px!,fill]";
+        final BufferedImage paper = optionalImage("image.background.PaperLight");
+        JPanel panel = new MigPanel(new MigLayout(
+                "wrap 3, insets 16px, gap 12px 8px", columns)) {
+            @Override
+            protected void paintComponent(Graphics g) {
+                // FreeColDialog makes nested panels non-opaque; paint the paper explicitly.
+                Graphics2D g2 = (Graphics2D)g.create();
+                g2.setColor(negotiationColor("paper", 0xf1dfb8));
+                g2.fillRect(0, 0, getWidth(), getHeight());
+                if (paper != null) {
+                    for (int y = 0; y < getHeight(); y += paper.getHeight()) {
+                        for (int x = 0; x < getWidth(); x += paper.getWidth()) {
+                            g2.drawImage(paper, x, y, null);
+                        }
+                    }
+                }
+                g2.setColor(ruleColor());
+                g2.drawRect(3, 3, Math.max(0, getWidth() - 7), Math.max(0, getHeight() - 7));
+                g2.dispose();
+            }
+        };
+        panel.setOpaque(false);
+
+        JLabel title = Utility.localizedHeader("negotiationDialog.title."
+                + agreement.getContext().getKey(), Utility.FONTSPEC_TITLE);
+        title.setForeground(ink());
+        title.setBorder(BorderFactory.createEmptyBorder(0, 0, 0, 0));
+        panel.add(title, "span 3, center");
+
+        JPanel header = transparentPanel("wrap 3, insets 0, gap 8px", "[138px!,center][grow,fill][138px!,center]");
+        JPanel ours = transparentPanel("wrap 1, insets 0, gap 2px", "[center]");
+        ours.add(nationFlag(player), "w 132px!, h 108px!");
+        JLabel ourName = new JLabel(Messages.message(player.getCountryLabel()));
+        observeIdentity(player, () -> ourName.setText(Messages.message(player.getCountryLabel())));
+        ourName.setFont(FontLibrary.getScaledFont("normal-bold-small"));
+        ours.add(ourName, "center");
+        header.add(ours, "center, top");
+
+        JLabel artwork = fittedImage(negotiationArtwork(), Math.max(100, availableWidth - 296), 144);
+        header.add(artwork, "growx, wmin 0, h 144px!");
+
+        JPanel theirs = transparentPanel("wrap 1, insets 0, gap 2px", "[center]");
+        theirs.add(nationFlag(otherPlayer), "w 132px!, h 108px!");
+        JLabel theirName = new JLabel(Messages.message(otherPlayer.getCountryLabel()));
+        observeIdentity(otherPlayer, () -> theirName.setText(Messages.message(otherPlayer.getCountryLabel())));
+        theirName.setFont(FontLibrary.getScaledFont("normal-bold-small"));
+        theirs.add(theirName, "center");
+        header.add(theirs, "center, top");
+        panel.add(header, "span 3, growx, wmin 0");
+
+        if (comment != null) {
+            JTextArea greeting = paperText(comment, 50);
+            frameSection(greeting);
+            panel.add(greeting, "span 3, growx, wmin 0");
+        }
+        if (tutorial != null) {
+            JTextArea help = paperText(tutorial, 55);
+            panel.add(help, "span 3, growx, wmin 0");
+        }
+
+        panel.add(buildSide(this.offer, offerSummary, true, sideWidth, editorHeight, proposalHeight,
+                goldOfferPanel, colonyOfferPanel, goodsOfferPanel, unitOfferPanel, inciteOfferPanel,
+                mapOfferPanel),
+                "growx, top");
+
+        JPanel centre = transparentPanel("wrap 1, insets 0, gap 5px", "[grow,fill]");
+        BufferedImage symbol = optionalImage("image.art.dialog.negotiation_symbol");
+        if (symbol != null) {
+            centre.add(fittedImage(symbol, centreWidth, 54), "h 54px!, growx");
+        }
+        if (stancePanel != null) {
+            centre.add(stancePanel, "growx, wmin 0");
+        }
+        if (tradeAgreementPanel != null) {
+            centre.add(tradeAgreementPanel, "growx, wmin 0");
+        }
+        // A stance is shared between the parties, not a unilateral offer.
+        centre.add(paperScroll(stanceSummary, centreWidth - 4, proposalHeight), "growx, wmin 0");
+        panel.add(centre, "growx, top");
+
+        panel.add(buildSide(this.demand, demandSummary, false, sideWidth, editorHeight, proposalHeight,
+                goldDemandPanel, colonyDemandPanel, goodsDemandPanel, unitDemandPanel, inciteDemandPanel,
+                mapDemandPanel),
+                "growx, top");
+
+        if (FreeColDebugger.isInDebugMode(FreeColDebugger.DebugMode.MENUS)) {
+            JLabel version = new JLabel("Version = " + agreement.getVersion());
+            panel.add(version, "span 3, center");
+        }
+        stylePaperComponents(panel);
+        // For a small window or long translations, keep everything reachable.
+        int maxHeight = Math.max(260, frameHeight - 140);
+        Dimension pref = panel.getPreferredSize();
+        if (pref.height > maxHeight || pref.width > frameWidth - 40) {
+            JScrollPane scroll = paperScroll(panel,
+                    Math.min(pref.width + 20, Math.max(400, frameWidth - 65)),
+                    Math.min(pref.height + 4, maxHeight));
+            JPanel holder = transparentPanel("wrap 1, insets 0", "[grow,fill]");
+            holder.add(scroll, "grow");
+            return holder;
+        }
+        return panel;
+    }
+
+    private JPanel buildSide(StringTemplate heading, JPanel proposal, boolean ours, int width,
+                             int editorHeight, int proposalHeight, JPanel... editors) {
+        JPanel side = transparentPanel("wrap 1, insets 5px, gap 5px", "[grow,fill]");
+        frameSection(side);
+        JTextArea title = paperText(heading, 18);
+        title.setFont(FontLibrary.getScaledFont("normal-bold-small"));
+        side.add(title, "growx, wmin 0");
+
+        JPanel available = transparentPanel("wrap 1, insets 0, gap 4px", "[grow,fill]");
+        for (JPanel editor : editors) {
+            if (editor == null) continue;
+            available.add(editor, "growx, wmin 0");
+        }
+        // Use the same height on both sides; a scroll bar appears for longer lists.
+        side.add(paperScroll(available, Math.max(90, width - 18), editorHeight), "growx, wmin 0");
+        JLabel proposalTitle = new JLabel(ours
+                ? localText("negotiationDialog.ourProposal", "Our proposal")
+                : localText("negotiationDialog.theirProposal", "Their proposal"), SwingConstants.CENTER);
+        proposalTitle.setFont(FontLibrary.getScaledFont("normal-bold-small"));
+        side.add(proposalTitle, "growx");
+        JScrollPane proposed = paperScroll(proposal, Math.max(90, width - 18), proposalHeight);
+        frameSection(proposed);
+        side.add(proposed, "growx, wmin 0");
+        return side;
+    }
+
+    private static void stylePaperButton(JButton button) {
+        // Use a standard local UI, not the global wooden button painter.
+        button.setUI(new BasicButtonUI());
+        button.setOpaque(true);
+        button.setContentAreaFilled(true);
+        button.setBorderPainted(true);
+        button.setForeground(ink());
+        button.setMargin(new Insets(3, 8, 3, 8));
+        button.setBorder(BorderFactory.createCompoundBorder(
+                BorderFactory.createLineBorder(ruleColor()),
+                BorderFactory.createEmptyBorder(3, 8, 3, 8)));
+        button.setRolloverEnabled(true);
+        Runnable update = () -> button.setBackground(!button.isEnabled() ? negotiationColor("disabled", 0xead8b9)
+                : button.getModel().isPressed() ? negotiationColor("pressed", 0xc58b63)
+                : button.getModel().isRollover() ? negotiationColor("hover", 0xd8a17c) : negotiationColor("button", 0xe4c28a));
+        button.getModel().addChangeListener(e -> update.run());
+        update.run();
+    }
+
+    @SuppressWarnings({"rawtypes", "unchecked"})
+    private static void stylePaperCombo(JComboBox combo) {
+        ListCellRenderer original = combo.getRenderer();
+        combo.setUI(new BasicComboBoxUI());
+        combo.setForeground(ink());
+        combo.setBackground(negotiationColor("field", 0xffefd0));
+        combo.setBorder(BorderFactory.createLineBorder(ruleColor()));
+        if (original != null) {
+            combo.setRenderer((list, value, index, selected, focused) -> {
+                Component cell = original.getListCellRendererComponent(list, value, index, selected, focused);
+                cell.setForeground(ink());
+                cell.setBackground(selected ? negotiationColor("hover", 0xd8a17c) : negotiationColor("field", 0xffefd0));
+                if (cell instanceof JComponent) ((JComponent)cell).setOpaque(true);
+                return cell;
+            });
+        }
+    }
+
+    private static void stylePaperComponents(Component component) {
+        if (component instanceof JButton) {
+            stylePaperButton((JButton)component);
+            return;
+        }
+        if (component instanceof JComboBox) {
+            stylePaperCombo((JComboBox<?>)component);
+            return;
+        }
+        if (component instanceof JSpinner) {
+            JSpinner spinner = (JSpinner)component;
+            spinner.setUI(new BasicSpinnerUI());
+            spinner.setBorder(BorderFactory.createLineBorder(ruleColor()));
+            if (spinner.getEditor() instanceof JSpinner.DefaultEditor) {
+                JFormattedTextField field = ((JSpinner.DefaultEditor)spinner.getEditor()).getTextField();
+                field.setUI(new BasicFormattedTextFieldUI());
+                field.setBackground(negotiationColor("field", 0xffefd0));
+                field.setForeground(ink());
+                field.setCaretColor(ink());
+                field.setSelectionColor(negotiationColor("hover", 0xd8a17c));
+                field.setSelectedTextColor(ink());
+                field.setOpaque(true);
+            }
+            return;
+        }
+        if (component instanceof JLabel || component instanceof JTextArea) {
+            component.setForeground(ink());
+        }
+        if (component instanceof JPanel) {
+            ((JPanel)component).setOpaque(false);
+        }
+        if (component instanceof JScrollPane) {
+            JScrollPane scroll = (JScrollPane)component;
+            Component view = scroll.getViewport().getView();
+            if (view != null) stylePaperComponents(view);
+            return;
+        }
+        if (component instanceof Container) {
+            for (Component child : ((Container)component).getComponents()) {
+                stylePaperComponents(child);
+            }
+        }
+    }
+
+    private static void styleDialogFooter(Component component) {
+        // Retain ChoiceItem actions, keyboard bindings and response handling.
+        if ("OptionPane.buttonArea".equals(component.getName())) {
+            stylePaperComponents(component);
+        } else if (component instanceof Container) {
+            for (Component child : ((Container)component).getComponents()) {
+                styleDialogFooter(child);
+            }
+        }
+    }
 
     /**
      * {@inheritDoc}
@@ -1126,6 +1535,10 @@ public final class NegotiationDialog extends FreeColDialog<DiplomaticTrade> {
         if (this.unitDemandPanel != null) {
             this.unitDemandPanel.update(agreement);
         }
+        for (ToggleTradeItemPanel p : new ToggleTradeItemPanel[] {
+                this.mapOfferPanel, this.mapDemandPanel, this.tradeAgreementPanel }) {
+            if (p != null) p.update(agreement);
+        }
 
         if (changed && this.accept != null) {
             this.accept.setEnabled(false);
@@ -1181,29 +1594,37 @@ public final class NegotiationDialog extends FreeColDialog<DiplomaticTrade> {
     private void updateSummary() {
         final Player player = getMyPlayer();
 
-        summary.removeAll();
+        offerSummary.removeAll();
+        demandSummary.removeAll();
+        stanceSummary.removeAll();
 
-        summary.add(Utility.localizedTextArea(comment), "center, span 2");
-
-        List<TradeItem> offers = agreement.getItemsGivenBy(player);
-        if (!offers.isEmpty()) {
-            summary.add(Utility.localizedLabel(this.offer), "span");
-            for (TradeItem item : offers) {
-                summary.add(getTradeItemButton(item, true), "skip");
-            }
+        for (TradeItem item : agreement.getItemsGivenBy(player)) {
+            addProposalItem(item, true, offerSummary);
         }
-
-        List<TradeItem> demands = agreement.getItemsGivenBy(otherPlayer);
-        if (!demands.isEmpty()) {
-            if (offers.isEmpty()) {
-                summary.add(Utility.localizedLabel(this.demand), "span");
-            } else {
-                summary.add(new JLabel(exchangeMessage), "newline 20, span");
-            }
-            for (TradeItem item : demands) {
-                summary.add(getTradeItemButton(item, false), "skip");
-            }
+        for (TradeItem item : agreement.getItemsGivenBy(otherPlayer)) {
+            addProposalItem(item, false, demandSummary);
         }
+        for (JPanel p : new JPanel[] { offerSummary, demandSummary, stanceSummary }) {
+            if (p.getComponentCount() == 0 && p != stanceSummary) {
+                JLabel empty = new JLabel("(" + Messages.message("none") + ")", SwingConstants.CENTER);
+                empty.setForeground(ink());
+                p.add(empty, "growx");
+            }
+            p.revalidate();
+            p.repaint();
+        }
+    }
+
+
+    private void addProposalItem(TradeItem item, boolean saleDir, JPanel side) {
+        JButton button = getTradeItemButton(item, saleDir);
+        stylePaperButton(button);
+        button.setHorizontalAlignment(SwingConstants.LEFT);
+        button.setToolTipText(Messages.message("remove"));
+        // Stances and trade agreements are shared, not given by one side.
+        JPanel target = (item instanceof StanceTradeItem
+            || item instanceof TradeAgreementTradeItem) ? stanceSummary : side;
+        target.add(button, "growx");
     }
 
 
@@ -1317,8 +1738,8 @@ public final class NegotiationDialog extends FreeColDialog<DiplomaticTrade> {
         this.goodsOfferPanel = this.goodsDemandPanel = null;
         this.inciteOfferPanel = this.inciteDemandPanel = null;
         this.unitOfferPanel = this.unitDemandPanel = null;
-        this.summary = null;
+        this.mapOfferPanel = this.mapDemandPanel = this.tradeAgreementPanel = null;
+        this.offerSummary = this.demandSummary = this.stanceSummary = null;
         this.demand = this.offer = null;
-        this.exchangeMessage = null;
     }
 }

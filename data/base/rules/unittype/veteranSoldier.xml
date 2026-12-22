@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- One rules type per file; see data/base/how-to.md, "Rules folders". -->
+<unit-types>
+  <unit-type id="model.unit.veteranSoldier" extends="colonist"
+             price="2000" skill="2"
+             recruit-probability="1" score-value="5">
+    <default-role id="model.role.soldier"/>
+    <ability id="model.ability.mercenaryUnit" value="true"/>
+    <ability id="model.ability.expertSoldier" value="true"/>
+    <ability id="model.ability.supportUnit" value="true"/>
+  </unit-type>
+</unit-types>

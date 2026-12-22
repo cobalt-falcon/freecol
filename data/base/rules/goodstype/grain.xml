@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- One rules type per file; see data/base/how-to.md, "Rules folders". -->
+<goods-types>
+  <goods-type id="model.goods.grain" is-farmed="true" storable="false"
+              stored-as="model.goods.food" is-food="true"
+              production-weight="5.0" />
+</goods-types>

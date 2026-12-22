@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- One rules type per file; see data/base/how-to.md, "Rules folders". -->
+<unit-types>
+  <unit-type id="model.unit.firebrandPreacher" extends="colonist"
+             price="1500" skill="3" expert-production="model.goods.crosses"
+             recruit-probability="1" score-value="6">
+    <modifier id="model.goods.crosses" index="30"
+              type="additive" value="3"/>
+  </unit-type>
+</unit-types>

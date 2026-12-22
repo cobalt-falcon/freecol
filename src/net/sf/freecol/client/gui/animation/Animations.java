@@ -24,6 +24,7 @@ import java.util.List;
 import java.util.logging.Logger;
 
 import net.sf.freecol.client.FreeColClient;
+import net.sf.freecol.client.gui.ImageLibrary;
 import net.sf.freecol.common.model.Direction;
 import net.sf.freecol.common.model.Tile;
 import net.sf.freecol.common.model.Unit;
@@ -51,26 +52,15 @@ public class Animations {
      * @param unit The {@code Unit} to be animated.
      * @param source The source {@code Tile} for the unit.
      * @param destination The destination {@code Tile} for the unit.
-     * @param scale The scale factor for the unit image.
      * @return A list of {@code Animation}s.
      */
     public static List<Animation> unitMove(FreeColClient freeColClient,
                                            Unit unit,
-                                           Tile source, Tile destination,
-                                           float scale) {
-        List<Animation> ret = new ArrayList<>();
+                                           Tile source, Tile destination) {
         int speed = freeColClient.getAnimationSpeed(unit.getOwner());
-        if (speed > 0) {
-            UnitMoveAnimation a
-                = new UnitMoveAnimation(unit,
-                    source, destination, speed, scale);
-            if (a == null) {
-                logger.warning("No move animation for: " + unit);
-            } else {
-                ret.add(a);
-            }
-        }
-        return ret;
+        if (speed <= 0 || source.getDirection(destination) == null) return List.of();
+        return List.of(new UnitMoveAnimation(unit, source, destination, speed,
+            freeColClient.getMyPlayer().owns(unit)));
     }
     
     /**
@@ -111,8 +101,9 @@ public class Animations {
         }
 
         if (freeColClient.getAnimationSpeed(attacker.getOwner()) > 0) {
-            UnitImageAnimation a
-                = UnitImageAnimation.build(attacker, attackerTile, dirn,
+            Animation a = ImageLibrary.usesCurrentUnitSprite(attacker)
+                ? new UnitCombatAnimation(attacker, attackerTile, dirn, scale)
+                : UnitImageAnimation.build(attacker, attackerTile, dirn,
                     getAttackAnimationBase(attacker), scale);
             if (a == null) {
                 logger.warning("No attack animation for: "
@@ -125,8 +116,9 @@ public class Animations {
         if (!success
             && freeColClient.getAnimationSpeed(defender.getOwner()) > 0) {
             Direction revd = dirn.getReverseDirection();
-            UnitImageAnimation a
-                = UnitImageAnimation.build(defender, defenderTile, revd,
+            Animation a = ImageLibrary.usesCurrentUnitSprite(defender)
+                ? new UnitCombatAnimation(defender, defenderTile, revd, scale)
+                : UnitImageAnimation.build(defender, defenderTile, revd,
                     getAttackAnimationBase(defender), scale);
             if (a == null) {
                 logger.warning("No attack animation for: "

@@ -237,6 +237,21 @@ public final class TileType extends FreeColSpecObjectType
     }
     
     /**
+     * How well a value fits the range of this tile type: 1/2 in the
+     * middle of the range, 0 at its limits, negative outside it.
+     *
+     * @param rangeType The {@code RangeType} to test.
+     * @param value The value to check.
+     * @return The fit, relative to the width of the range.
+     */
+    public double rangeFit(RangeType rangeType, double value) {
+        final int[] r = (rangeType == RangeType.HUMIDITY) ? humidity
+            : (rangeType == RangeType.TEMPERATURE) ? temperature
+            : altitude;
+        return Math.min(value - r[0], r[1] - value) / Math.max(1, r[1] - r[0]);
+    }
+
+    /**
      * Is this tile type suitable for a given range type value.
      *
      * @param rangeType The {@code RangeType} to test.

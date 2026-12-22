@@ -120,8 +120,8 @@ public final class Monarch extends FreeColGameObject implements Named {
     private boolean displeasure = false;
 
     /**
-     * The Royal Expeditionary Force, which the Monarch will send to
-     * crush the player's rebellion.
+     * Legacy colony-owned REF list, retained for loading old saves and
+     * isolated models without a mother country. Live games use the homeland's reserve.
      */
     private Force expeditionaryForce;
 
@@ -204,12 +204,21 @@ public final class Monarch extends FreeColGameObject implements Named {
      * @return The REF {@code Force}.
      */
     public Force getExpeditionaryForce() {
+        Player mother = player.getMotherCountry();
+        if (mother != null) return mother.getMilitaryReserve();
         if (this.expeditionaryForce == null) {
             final Specification spec = getSpecification();
             this.expeditionaryForce = new Force(spec,
                 spec.getUnitList(GameOptions.REF_FORCE), null);
         }
         return this.expeditionaryForce;
+    }
+
+    /** Consumed once by the server's old-save migration; never copies a deployed army. */
+    public Force takeLegacyExpeditionaryForce() {
+        Force force = expeditionaryForce;
+        expeditionaryForce = null;
+        return force;
     }
 
     /**
@@ -357,7 +366,9 @@ public final class Monarch extends FreeColGameObject implements Named {
         return (player.hasAbility(Ability.IGNORE_EUROPEAN_WARS))
             ? Collections.<Player>emptyList()
             : transform(getGame().getLiveEuropeanPlayers(player),
-                        p -> p.isPotentialEnemy(player));
+                        p -> !p.isMetropole() && (!p.isColonial() || player.getMotherCountry() == null
+                                || p.getMotherCountry() != player.getMotherCountry())
+                            && p.isPotentialEnemy(player));
     }
 
     /**
@@ -369,7 +380,9 @@ public final class Monarch extends FreeColGameObject implements Named {
      */
     public List<Player> collectPotentialFriends() {
         return transform(getGame().getLiveEuropeanPlayers(player),
-                         p -> p.isPotentialFriend(player));
+                         p -> !p.isMetropole() && (!p.isColonial() || player.getMotherCountry() == null
+                                 || p.getMotherCountry() != player.getMotherCountry())
+                             && p.isPotentialFriend(player));
     }
 
     /**
@@ -822,7 +835,7 @@ public final class Monarch extends FreeColGameObject implements Named {
      */
     @Override
     public String getNameKey() {
-        return this.player.getNation().getRulerNameKey();
+        return this.player.getSovereignRulerNameKey();
     }
 
 
@@ -839,7 +852,8 @@ public final class Monarch extends FreeColGameObject implements Named {
         this.player = game.updateRef(o.getPlayer());
         this.supportSea = o.getSupportSea();
         this.displeasure = o.getDispleasure();
-        this.expeditionaryForce = o.getExpeditionaryForce();
+        this.expeditionaryForce = o.expeditionaryForce == null ? null
+            : new Force(getSpecification(), o.expeditionaryForce.getUnitList(), null);
         this.interventionForce = o.getInterventionForce();
         return true;
     }
@@ -886,7 +900,8 @@ public final class Monarch extends FreeColGameObject implements Named {
 
         if (xw.validFor(this.player)) {
 
-            getExpeditionaryForce().toXML(xw, EXPEDITIONARY_FORCE_TAG);
+            if (player.getMotherCountry() == null)
+                getExpeditionaryForce().toXML(xw, EXPEDITIONARY_FORCE_TAG);
 
             getInterventionForce().toXML(xw, INTERVENTION_FORCE_TAG);
         }

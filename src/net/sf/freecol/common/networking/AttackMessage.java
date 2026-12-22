@@ -122,6 +122,12 @@ public class AttackMessage extends AttributeMessage {
                 + " to: " + tile.getId());
         }
 
+        if (tile.hasSettlement() && net.sf.freecol.common.model.Player
+            .areSiblingStates(serverPlayer, tile.getSettlement().getOwner())) {
+            return serverPlayer.clientError("No attack on a sister state: "
+                + tile.getSettlement().getId());
+        }
+
         Unit defender = tile.getDefendingUnit(unit);
         if (defender == null) {
             return serverPlayer.clientError("Could not find defender"

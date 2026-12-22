@@ -37,6 +37,9 @@ import java.awt.event.ComponentListener;
 import java.awt.event.KeyEvent;
 import java.awt.event.KeyListener;
 import java.awt.event.MouseEvent;
+import java.awt.event.MouseAdapter;
+import java.awt.event.KeyAdapter;
+import java.awt.image.BufferedImage;
 import java.awt.event.MouseListener;
 import java.awt.event.MouseMotionListener;
 import java.util.ArrayList;
@@ -69,7 +72,6 @@ import net.sf.freecol.client.gui.mapviewer.CanvasMapViewer;
 import net.sf.freecol.client.gui.mapviewer.MapViewer;
 import net.sf.freecol.client.gui.menu.InGameMenuBar;
 import net.sf.freecol.client.gui.menu.MapEditorMenuBar;
-import net.sf.freecol.client.gui.menu.MenuMouseMotionListener;
 // Special case panels, TODO: can we move these to Widgets?
 import net.sf.freecol.client.gui.panel.FreeColPanel;
 import net.sf.freecol.client.gui.panel.InfoPanel;
@@ -152,8 +154,14 @@ public final class Canvas extends JDesktopPane {
      * which makes it hard to remove.
      */
     private MainPanel mainPanel;
+    private javax.swing.JButton modsButton;
+    /** Opens the heraldry editor; above the mods button. */
+    private javax.swing.JButton heraldryButton;
     
-    private Scrolling scrolling;
+    private final MainMapPan mapPan;
+    private CanvasMapEditorMouseListener mapEditorMouseListener;
+    private java.awt.Cursor cursorBeforePan;
+    private final MainMapWheelZoom mapWheelZoom;
     
     /**
      * The panel used for displaying the map and drawing the background of this class.
@@ -185,7 +193,49 @@ public final class Canvas extends JDesktopPane {
         this.freeColClient = freeColClient;
         this.graphicsDevice = graphicsDevice;
         this.canvasMapViewer = new CanvasMapViewer(freeColClient, mapViewer);
-        this.scrolling = new Scrolling(freeColClient, this);
+        this.mapPan = new MainMapPan(new MainMapPan.Host() {
+            public boolean isAvailable() { return isMainMapAvailable(); }
+            public boolean accepts(Point point) {
+                return MainMapWheelZoom.isMapSurface(Canvas.this, canvasMapViewer, point);
+            }
+            public void begin() {
+                finishWheelZoom();
+                mapViewer.setMapPanning(true);
+                cursorBeforePan = getCursor();
+                setCursor(java.awt.Cursor.getPredefinedCursor(java.awt.Cursor.MOVE_CURSOR));
+            }
+            public void move(int dx, int dy) {
+                Point focus = new Point(freeColClient.getGUI().getFocusMapPoint());
+                focus.translate(-dx, -dy);
+                mapViewer.getMapViewerBounds().setFocusMapPoint(focus);
+                // The pan timer already coalesces input; present this position now
+                // instead of queuing another independently timed Swing repaint.
+                canvasMapViewer.paintImmediately();
+            }
+            public void end() {
+                mapViewer.setMapPanning(false);
+                setCursor(cursorBeforePan);
+                canvasMapViewer.repaint();
+            }
+        });
+        this.mapWheelZoom = new MainMapWheelZoom(new MainMapWheelZoom.Host() {
+            public boolean isAvailable() {
+                return isMainMapAvailable();
+            }
+            public boolean accepts(Point point) {
+                return MainMapWheelZoom.isMapSurface(Canvas.this, canvasMapViewer, point);
+            }
+            public float getScale() { return freeColClient.getGUI().getScaledImageLibrary().getScaleFactor(); }
+            public float getMaximumScale() {
+                return net.sf.freecol.common.MemoryManager.isHighQualityGraphicsEnabled()
+                    ? ImageLibrary.MAX_SCALE : ImageLibrary.NORMAL_SCALE;
+            }
+            public void zoomTo(float target, Point anchor) {
+                mapPan.cancel();
+                freeColClient.getGUI().zoomMapTo(target, anchor);
+            }
+        });
+        addMouseWheelListener(mapWheelZoom);
 
         // Determine if windowed mode should be used and set the window size.
         this.windowed = checkWindowed(graphicsDevice, desiredSize);
@@ -247,6 +297,7 @@ public final class Canvas extends JDesktopPane {
         repaint();
         
         animationTimer = new Timer(125, (event) -> {
+            if (mapPan.isActive() || mapWheelZoom.isPending()) return;
             paintJustTheMapImmediately();
         });
         updateRepaintTimer(false);
@@ -277,6 +328,8 @@ public final class Canvas extends JDesktopPane {
     // Internals
     
     private void updateSize() {
+        mapPan.cancel();
+        finishWheelZoom();
         freeColClient.getGUI().refreshScaleFactorIfNecessary();
         
         Dimension size = getSize();
@@ -292,6 +345,7 @@ public final class Canvas extends JDesktopPane {
                 this.mapControls.updateMinimap();
             }
             updateFrameSizesAndPositions(size);
+            positionModsButton();
             
             revalidate();
             repaint();
@@ -315,6 +369,16 @@ public final class Canvas extends JDesktopPane {
             }
         }
         updateFrameSizesAndPositions(getSize());
+    }
+
+    /** Refresh displayed content while retaining frames and unconfirmed editor drafts. */
+    public void nationalIdentityChanged() {
+        for (Component component : getComponents()) {
+            if (component instanceof JInternalFrame) {
+                FreeColPanel panel = getFreeColPanel((JInternalFrame)component);
+                if (panel != null) panel.nationalIdentityChanged();
+            }
+        }
     }
 
     private void updateFrameSizesAndPositions(Dimension canvasSize) {
@@ -406,6 +470,12 @@ public final class Canvas extends JDesktopPane {
         FreeColFrame fcf
             = new FreeColFrame(this.freeColClient, this.graphicsDevice,
                                menuBar, isWindowed(), windowBounds);
+        fcf.addWindowFocusListener(new java.awt.event.WindowAdapter() {
+            @Override public void windowLostFocus(java.awt.event.WindowEvent e) {
+                mapPan.cancel();
+                finishWheelZoom();
+            }
+        });
         fcf.getContentPane().add(this);
         return fcf;
     }
@@ -984,6 +1054,9 @@ public final class Canvas extends JDesktopPane {
     }
 
     private void removeKeyAndMouseListeners() {
+        setEditorSelection(null);
+        mapPan.cancel();
+        finishWheelZoom();
         KeyListener[] keyListeners = getKeyListeners();
         for (KeyListener keyListener : keyListeners) {
             removeKeyListener(keyListener);
@@ -1005,12 +1078,16 @@ public final class Canvas extends JDesktopPane {
      */
     public void startMapEditorGUI() {
         removeKeyAndMouseListeners();
+        addZoomInputGuards();
         
         freeColClient.updateActions();
-        this.parentFrame.setMenuBar(new MapEditorMenuBar(this.freeColClient,
-                new MenuMouseMotionListener(scrolling)));
+        this.parentFrame.setMenuBar(new MapEditorMenuBar(this.freeColClient));
+        // setMenuBar validates the frame immediately, but its resize event is
+        // queued. Apply the resulting viewport before the first map is prepared.
+        updateSize();
         CanvasMapEditorMouseListener listener
-            = new CanvasMapEditorMouseListener(this.freeColClient, scrolling);
+            = new CanvasMapEditorMouseListener(this.freeColClient);
+        mapEditorMouseListener = listener;
         addMouseListener(listener);
         addMouseMotionListener(listener);
     }
@@ -1020,19 +1097,53 @@ public final class Canvas extends JDesktopPane {
      */
     public void initializeInGame() {
         removeKeyAndMouseListeners();
+        mapEditorMouseListener = null;
+        addZoomInputGuards();
         
-        this.parentFrame.setMenuBar(new InGameMenuBar(this.freeColClient,
-                new MenuMouseMotionListener(scrolling)));
+        this.parentFrame.setMenuBar(new InGameMenuBar(this.freeColClient));
+        updateSize();
         addMouseListener(new CanvasMouseListener(this.freeColClient));
-        addMouseMotionListener(new CanvasMouseMotionListener(this.freeColClient, scrolling));
+        addMouseMotionListener(new CanvasMouseMotionListener(this.freeColClient));
     }
 
     /**
      * Quit the canvas.
      */
     public void quit() {
+        mapPan.cancel();
+        finishWheelZoom();
         destroyFrame();
     }
+
+    private void addZoomInputGuards() {
+        addMouseListener(mapPan);
+        addMouseMotionListener(mapPan);
+        addMouseListener(new MouseAdapter() {
+            @Override public void mousePressed(MouseEvent e) { finishWheelZoom(); }
+        });
+        addKeyListener(new KeyAdapter() {
+            @Override public void keyPressed(KeyEvent e) {
+                finishWheelZoom();
+                if (e.getKeyCode() == KeyEvent.VK_ESCAPE) mapPan.cancel();
+            }
+            @Override public void keyReleased(KeyEvent e) {
+                if (e.getKeyCode() == KeyEvent.VK_CONTROL) mapPan.cancel();
+            }
+        });
+    }
+
+    private boolean isMainMapAvailable() {
+        return isEnabled() && isDisplayable()
+            && freeColClient.getGame() != null && freeColClient.getGame().getMap() != null
+            && freeColClient.getGUI().getFocusMapPoint() != null
+            && (!freeColClient.getGUI().isPanelShowing() || freeColClient.isMapEditor());
+    }
+
+    public void setEditorSelection(Rectangle selection) { canvasMapViewer.setEditorSelection(selection); }
+
+    public void finishWheelZoom() { mapWheelZoom.finish(); }
+
+    public boolean isWheelZooming() { return mapWheelZoom.isPending(); }
 
     /**
      * Set preferred size to saved size, or to the given
@@ -1650,6 +1761,14 @@ public final class Canvas extends JDesktopPane {
      * Closes the {@link MainPanel}.
      */
     public void closeMainPanel() {
+        if (modsButton != null) {
+            remove(modsButton);
+            modsButton = null;
+        }
+        if (heraldryButton != null) {
+            remove(heraldryButton);
+            heraldryButton = null;
+        }
         if (this.mainPanel != null) {
             remove(this.mainPanel);
             this.mainPanel = null;
@@ -1678,10 +1797,29 @@ public final class Canvas extends JDesktopPane {
      */
     public FreeColPanel showMainPanel() {
         prepareShowingMainMenu();
+        this.freeColClient.restoreMenuMods();
         this.mainPanel = new MainPanel(this.freeColClient);
         addAsFrame(mainPanel, false, PopupPosition.CENTERED_FORCED, false);
+        modsButton = net.sf.freecol.client.gui.panel.ScrollButton.create(Messages.message("mods.title"));
+        modsButton.setName("modsButton");
+        modsButton.addActionListener(e -> freeColClient.getGUI().showModsDialog());
+        add(modsButton, PALETTE_LAYER);
+        heraldryButton = net.sf.freecol.client.gui.panel.ScrollButton.create(Messages.message("heraldry.button"));
+        heraldryButton.setName("heraldryButton");
+        heraldryButton.addActionListener(e -> net.sf.freecol.tools.HeraldryEditor.openInGame(freeColClient));
+        add(heraldryButton, PALETTE_LAYER);
+        positionModsButton();
         this.mainPanel.requestFocus();
         return this.mainPanel;
+    }
+
+    private void positionModsButton() {
+        if (modsButton == null) return;
+        int height = Math.max(42, modsButton.getPreferredSize().height);
+        modsButton.setBounds(18, Math.max(0, getHeight() - height - 18), 150, height);
+        if (heraldryButton != null) {
+            heraldryButton.setBounds(18, Math.max(0, getHeight() - 2 * height - 26), 150, height);
+        }
     }
     
     public void prepareShowingMainMenu() {

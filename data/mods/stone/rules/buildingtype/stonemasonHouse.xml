@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<building-types>
+  <building-type id="model.building.stonemasonHouse">
+    <production>
+      <input goods-type="model.goods.stone" value="3"/>
+      <output goods-type="model.goods.stonework" value="3"/>
+    </production>
+  </building-type>
+</building-types>

@@ -21,14 +21,12 @@ package net.sf.freecol.client.gui.animation;
 
 import static net.sf.freecol.common.util.CollectionUtils.makeUnmodifiableList;
 import static net.sf.freecol.common.util.Utils.delay;
-import static net.sf.freecol.common.util.Utils.now;
 
 import java.awt.Point;
-import java.util.logging.Logger;
 
 import javax.swing.JLabel;
 
-import net.sf.freecol.client.gui.ImageLibrary;
+import net.sf.freecol.common.model.Direction;
 import net.sf.freecol.common.model.Tile;
 import net.sf.freecol.common.model.Unit;
 
@@ -38,19 +36,14 @@ import net.sf.freecol.common.model.Unit;
  */
 final class UnitMoveAnimation extends Animation {
 
-    private static final Logger logger = Logger.getLogger(UnitMoveAnimation.class.getName());
-
     /**
      * Display delay between one frame and another, in milliseconds.
-     * 33ms == 30 fps
+     * 16ms is approximately 60 fps
      */
-    private static final long ANIMATION_DELAY = 33L;
+    private static final long ANIMATION_DELAY = 16L;
 
-    /** The animation speed client option. */
-    private final int speed;
-
-    /** The image scale. */
-    private final float scale;
+    private final long durationNanos;
+    private final Direction facing;
 
 
     /**
@@ -60,15 +53,20 @@ final class UnitMoveAnimation extends Animation {
      * @param sourceTile The {@code Tile} the unit is moving from.
      * @param destinationTile The {@code Tile} the unit is moving to.
      * @param speed The animation speed.
-     * @param scale The scale factor for the unit image.
+     * @param ownUnit Whether this unit belongs to the local player.
      */
     public UnitMoveAnimation(Unit unit,
                              Tile sourceTile, Tile destinationTile,
-                             int speed, float scale) {
+                             int speed, boolean ownUnit) {
         super(unit, makeUnmodifiableList(sourceTile, destinationTile));
+        int durationMillis = 220 - 32 * (speed - 1);
+        this.durationNanos = (ownUnit ? durationMillis : durationMillis / 2) * 1_000_000L;
+        this.facing = unit.getFacingAfterMove(sourceTile, destinationTile);
+    }
 
-        this.speed = speed;
-        this.scale = scale;
+    @Override
+    public Direction getFacing() {
+        return facing;
     }
     
 
@@ -80,46 +78,25 @@ final class UnitMoveAnimation extends Animation {
     @Override
     public void executeWithLabel(JLabel unitLabel,
                                  Animations.Procedure paintCallback) {
-        final int movementRatio = (int)(Math.pow(2, this.speed + 1)
-            * this.scale);
-        final double xratio = ImageLibrary.TILE_SIZE.width
-            / (double)ImageLibrary.TILE_SIZE.height;
         final Point srcPoint = this.points.get(0);
         final Point dstPoint = this.points.get(1);
-        final int stepX = (int)(Math.signum(dstPoint.getX() - srcPoint.getX())
-            * xratio * movementRatio);
-        final int stepY = (int)(Math.signum(dstPoint.getY() - srcPoint.getY())
-            * movementRatio);
-
-        Point point = srcPoint;
-        long time = now(), dropFrames = 0;
-        while (!point.equals(dstPoint)) {
-            point.x += stepX;
-            point.y += stepY;
-            if ((stepX < 0 && point.x < dstPoint.x)
-                || (stepX > 0 && point.x > dstPoint.x)) {
-                point.x = dstPoint.x;
-            }
-            if ((stepY < 0 && point.y < dstPoint.y)
-                || (stepY > 0 && point.y > dstPoint.y)) {
-                point.y = dstPoint.y;
-            }
-            if (dropFrames <= 0) {
-                unitLabel.setLocation(point);
-                paintCallback.execute(); // repaint now
-                long newTime = now();
-                long timeTaken = newTime - time;
-                time = newTime;
-                final long waitTime = ANIMATION_DELAY - timeTaken;
-                if (waitTime > 0) {
-                    delay(waitTime, "Animation interrupted.");
-                    dropFrames = 0;
-                } else {
-                    dropFrames = timeTaken / ANIMATION_DELAY - 1;
-                }
-            } else {
-                dropFrames--;
-            }
+        final int dx = dstPoint.x - srcPoint.x, dy = dstPoint.y - srcPoint.y;
+        if (dx == 0 && dy == 0) return;
+        final long frameNanos = ANIMATION_DELAY * 1_000_000L;
+        final long started = System.nanoTime();
+        long nextFrame = started;
+        double fraction = 0;
+        while (true) {
+            double position = fraction * fraction * (3 - 2 * fraction);
+            unitLabel.setLocation((int) Math.round(srcPoint.x + dx * position),
+                                  (int) Math.round(srcPoint.y + dy * position));
+            paintCallback.execute();
+            if (fraction >= 1) break;
+            nextFrame += frameNanos;
+            long wait = nextFrame - System.nanoTime();
+            if (wait > 0) delay((wait + 999_999L) / 1_000_000L, "Animation interrupted.");
+            else nextFrame = System.nanoTime();
+            fraction = Math.min(1, (System.nanoTime() - started) / (double) durationNanos);
         }
     }
 }

@@ -13,26 +13,27 @@
     <property name="freecol.name" value="freecol"/>
     <property environment="env"/>
     <property name="freecol.data.dir" value="${basedir}/data"/>
-    <property name="freecol.rules.dir" value="${basedir}/data/rules"/>
+    <property name="freecol.rules.dir" value="${basedir}/data/base/rulesets"/>
     <property name="freecol.src.dir" value="${basedir}/src"/>
-    <property name="freecol.build.dir" value="${basedir}/build"/>
+    <property name="freecol.build.dir" value="${basedir}/.codex/build"/>
     <property name="freecol.packaging.dir" value="${basedir}/packaging"/>
     <property name="freecol.release.dir" value="${basedir}/dist"/>
     <property name="freecol.doc.dir" value="${basedir}/doc"/>
     <property name="freecol.javadoc.dir" value="${freecol.doc.dir}/javadoc"/>
-    <property name="freecol.jar.file" value="${basedir}/FreeCol.jar"/>
+    <property name="freecol.jar.file" value="${basedir}/jar/FreeCol.jar"/>
     <property name="freecol.main.class" value="net.sf.freecol.FreeCol"/>
     <property name="freecol.metaserver.jar.file"
-              value="${basedir}/FreeCol-metaserver.jar"/>
+              value="${basedir}/jar/FreeCol-metaserver.jar"/>
     <property name="freecol.overview.file"
               value="${freecol.src.dir}/overview.html"/>
     <property name="test" value="AllTests"/>
     <property name="miglayout-swing.jar"
-              value="jars/miglayout-swing-5.3.jar"/>
+              value="jar/miglayout-swing-5.3.jar"/>
     <property name="miglayout-core.jar"
-              value="jars/miglayout-core-5.3.jar"/>
-    <property name="cli.jar" value="jars/commons-cli-1.4.jar"/>
-    <property name="cortado.jar" value="jars/cortado-0.6.0.jar"/>
+              value="jar/miglayout-core-5.3.jar"/>
+    <property name="cli.jar" value="jar/commons-cli-1.4.jar"/>
+    <property name="cortado.jar" value="jar/cortado-0.6.0.jar"/>
+    <property name="jsvg.jar" value="jar/jsvg-1.7.2.jar"/>
 
 
     <path id="libraries.classpath">
@@ -43,14 +44,16 @@
         <pathelement location="${basedir}/${cli.jar}"/>
         <!-- Cortado Video Applet -->
         <pathelement location="${basedir}/${cortado.jar}"/>
+        <!-- SVG vector images; Java 8 bytecode, compatible with our Java 11 target. -->
+        <pathelement location="${basedir}/${jsvg.jar}"/>
         <!-- JOgg/JOrbis libraries -->
-        <pathelement location="${basedir}/jars/jogg-0.0.17.jar"/>
-        <pathelement location="${basedir}/jars/jorbis-0.0.17.jar"/>
+        <pathelement location="${basedir}/jar/jogg-0.0.17.jar"/>
+        <pathelement location="${basedir}/jar/jorbis-0.0.17.jar"/>
         <!-- findbugs annotations -->
-        <pathelement location="${basedir}/jars/findbugs-annotations.jar"/>
+        <pathelement location="${basedir}/jar/findbugs-annotations.jar"/>
     </path>
     <path id="junit.classpath">
-        <pathelement location="${basedir}/test/lib/junit.jar" />
+        <pathelement location="${basedir}/jar/junit.jar" />
     </path>
     <path id="freecol.build.classpath">
         <path refid="libraries.classpath" />
@@ -89,7 +92,7 @@
     <target name="define-jsmoothgen">
         <taskdef name="jsmoothgen"
                  classname="net.charabia.jsmoothgen.ant.JSmoothGen"
-                 classpath="${freecol.build.dir}/jars/jsmoothgen-ant.jar"/>
+                 classpath="${basedir}/jar/jsmoothgen-ant.jar"/>
     </target>
 
     <target name="init" unless="TSTAMP">
@@ -166,7 +169,7 @@
     <target name="manifest" depends="git-revision"
             description="Creates the Manifest file.">
         <manifestclasspath property="jar.classpath"
-                           jarfile="Freecol.jar">
+                           jarfile="${freecol.jar.file}">
             <classpath refid="libraries.classpath" />
         </manifestclasspath>
         <manifest file="${basedir}/src/MANIFEST.MF">
@@ -185,8 +188,10 @@
         <jar jarfile="${freecol.jar.file}"
              basedir="${freecol.build.dir}"
              manifest="${basedir}/src/MANIFEST.MF"
-             includes="net/**, splash.jpg"
-             excludes="net/sf/freecol/metaserver/**"/>
+             includes="net/**"
+             excludes="net/sf/freecol/metaserver/**">
+            <zipfileset file="${freecol.data.dir}/base/graphics/ui/splash/splash.png" fullpath="data/base/graphics/ui/splash/splash.png"/>
+        </jar>
     </target>
 
     <target name="metamanifest" depends="git-revision"
@@ -313,8 +318,7 @@
         <antcall target="package"/>
         <mkdir dir="${freecol.release.dir}/base/${freecol.name}"/>
         <copy todir="${freecol.release.dir}/base/${freecol.name}">
-            <fileset dir="${basedir}" includes="FreeCol.jar"/>
-            <fileset dir="${basedir}" includes="splash.jpg"/>
+            <fileset dir="${basedir}" includes="jar/FreeCol.jar"/>
             <fileset dir="${freecol.packaging.dir}/common" includes="COPYING"/>
             <fileset dir="${freecol.packaging.dir}/common" includes="README"/>
             <fileset dir="${freecol.packaging.dir}/common"
@@ -322,7 +326,7 @@
             <fileset dir="${freecol.packaging.dir}/common"
                      includes="freecol.xpm"/>
             <fileset dir="${basedir}" includes="data/**"/>
-            <fileset dir="${basedir}" includes="jars/**"/>
+            <fileset dir="${basedir}" includes="jar/**"/>
         </copy>
         <copy file="${freecol.packaging.dir}/common/freecol.sh"
               tofile="${freecol.release.dir}/base/${freecol.name}/freecol"/>
@@ -333,7 +337,7 @@
         <mkdir dir="${freecol.release.dir}/source/${freecol.name}"/>
         <copy todir="${freecol.release.dir}/source/${freecol.name}">
             <fileset dir="${basedir}"
-                     excludes="splash.jpg,dist/**,data/**,jars/**,www.freecol.org/**,nbproject/**,srcdata/**,unused/**"/>
+                     excludes="splash.jpg,dist/**,data/**,jar/**,www.freecol.org/**,nbproject/**,srcdata/**,unused/**"/>
         </copy>
     </target>
 
@@ -366,7 +370,7 @@
         <zip destfile="${freecol.release.dir}/${freecol.release.name}-src.zip">
             <fileset dir="${freecol.release.dir}/base"
                      includes="${freecol.name}/**"
-                     excludes="${freecol.name}/FreeCol.jar,${freecol.name}/freecol.*,${freecol.name}/freecol"/>
+                     excludes="${freecol.name}/jar/FreeCol.jar,${freecol.name}/freecol.*,${freecol.name}/freecol"/>
             <fileset dir="${freecol.release.dir}/source"
                      includes="${freecol.name}/**"/>
         </zip>
@@ -491,7 +495,7 @@
             depends="initDist,prepareWinFiles,prepareManual,prepareBaseFiles,prepareSourceFiles,installer-translations">
         <taskdef name="izpack"
                  classname="com.izforge.izpack.ant.IzPackTask"
-                 classpath="${freecol.build.dir}/jars/standalone-compiler.jar"/>
+                 classpath="${basedir}/jar/standalone-compiler.jar"/>
         <antcall target="executeIzpack" />
     </target>
 
@@ -527,7 +531,7 @@
             <arg value="--add-modules"/>
             <arg value="java.base,java.datatransfer,java.desktop,java.logging,java.xml"/>
             <arg value="--main-jar"/>
-            <arg value="FreeCol.jar"/>
+            <arg value="${freecol.jar.file}"/>
             <arg value="--win-dir-chooser"/>
             <arg value="--win-menu"/>
             <arg value="--win-menu-group"/>
@@ -563,7 +567,7 @@
             <arg value="--add-modules"/>
             <arg value="java.base,java.datatransfer,java.desktop,java.logging,java.xml"/>
             <arg value="--main-jar"/>
-            <arg value="FreeCol.jar"/>
+            <arg value="${freecol.jar.file}"/>
             <arg value="--arguments"/>
             <arg value="--freecol-data $$APPDIR/data"/>
             <arg value="--app-version"/>
@@ -592,7 +596,7 @@
              -->
         <taskdef name="jarbundler"
                  classname="com.ultramixer.jarbundler.JarBundler"
-                 classpath="${freecol.build.dir}/jars/jarbundler-core-3.3.0.jar"/>
+                 classpath="${basedir}/jar/jarbundler-core-3.3.0.jar"/>
         <jarbundler dir="${freecol.release.dir}"
                     name="FreeCol"
                     mainclass="${freecol.main.class}"
@@ -710,7 +714,7 @@
 
 
     <!-- example:
-         ant -lib test/lib/junit.jar -Dtest=common.model.BuildingTest test
+         ant -lib jar/junit.jar -Dtest=common.model.BuildingTest test
     -->
     <target name="test" depends="build-unit-tests"
             description="Runs a particular unit test">
@@ -722,12 +726,12 @@
              should be fine.
 
              if you have Ant 1.6:
-             ant -lib test/lib/junit.jar testall
+             ant -lib jar/junit.jar testall
              if you have a version of Ant prior to 1.6 on Windows:
              set CLASSPATH=%CLASSPATH%;test\lib\junit.jar
              ant testall
              if you have a version of Ant prior to 1.6 on UNIX:
-             export CLASSPATH=${CLASSPATH}:test/lib/junit.jar; ant testall
+             export CLASSPATH=${CLASSPATH}:jar/junit.jar; ant testall
         -->
         <junit printsummary="yes">
             <classpath refid="test.run.classpath"/>
@@ -752,12 +756,12 @@
              upgrading to 1.7 may be the best solution.
 
              if you have Ant 1.6:
-             ant -lib test/lib/junit.jar testall
+             ant -lib jar/junit.jar testall
              if you have a version of Ant prior to 1.6 on Windows:
              set CLASSPATH=%CLASSPATH%;test\lib\junit.jar
              ant testall
              if you have a version of Ant prior to 1.6 on UNIX:
-             export CLASSPATH=${CLASSPATH}:test/lib/junit.jar; ant testall
+             export CLASSPATH=${CLASSPATH}:jar/junit.jar; ant testall
         -->
         <junit printsummary="on" errorProperty="error.junit"
                failureProperty="error.junit" fork="yes" maxmemory="96M">
@@ -946,7 +950,7 @@
             <isset property="localeKey" />
         </condition>
         <java classname="net.sf.freecol.tools.TranslationReport" classpath="build/" >
-            <arg value="data/strings" />
+            <arg value="data/base/strings" />
             <arg value="${localeKey}" />
         </java>
     </target>
@@ -961,8 +965,8 @@
             <isset property="localeKey" />
         </condition>
         <java classname="net.sf.freecol.tools.MergeTranslations" classpath="build/" >
-            <arg value="../../trunk/data/strings" />
-            <arg value="data/strings" />
+            <arg value="../../trunk/data/base/strings" />
+            <arg value="data/base/strings" />
             <arg value="${localeKey}" />
         </java>
     </target>
@@ -1029,7 +1033,7 @@
 
     <!-- This is a shortcut for NetBeans, and possibly other IDEs. -->
     <target name="run" depends="package" description="Runs the game">
-        <java jar="FreeCol.jar" fork="true">
+        <java jar="${freecol.jar.file}" fork="true">
             <jvmarg value="-Xmx2G" />
         </java>
     </target>

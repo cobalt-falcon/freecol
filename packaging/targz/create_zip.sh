@@ -56,7 +56,7 @@ cp $copyFiles freecol
 #
 filesToArchive=`\
     find freecol/data ! -path '*CVS*' -type f -printf '%p ';\
-    find freecol/FreeCol.jar -type f -printf '%p '`
+    find freecol/jar/FreeCol.jar -type f -printf '%p '`
 for i in $commonFiles; do
     filesToArchive="$filesToArchive freecol/$i"
 done

@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- One rules type per file; see data/base/how-to.md, "Rules folders". -->
+<building-types>
+  <building-type id="model.building.townHall">
+    <production unattended="true">
+      <output goods-type="model.goods.bells" value="1"/>
+    </production>
+    <production>
+      <output goods-type="model.goods.bells" value="3"/>
+    </production>
+  </building-type>
+</building-types>

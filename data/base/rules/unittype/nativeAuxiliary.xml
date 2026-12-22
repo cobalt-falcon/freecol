@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- One rules type per file; see data/base/how-to.md, "Rules folders". -->
+<!-- A native hired by a European for pay (2026-12-13): as a scout
+     (horses), a warrior (muskets) or a mounted warrior (both).  Not a
+     colonist: does not found or work in settlements.  Not for sale in
+     Europe; hired at a native settlement by a scout. -->
+<unit-types>
+  <unit-type id="model.unit.nativeAuxiliary"
+             skill="0" offence="1" defence="1" movement="3" line-of-sight="2"
+             hit-points="5" score-value="2">
+    <consumes id="model.goods.food" value="2"/>
+    <ability id="model.ability.person"
+             value="true"/>
+    <ability id="model.ability.canBeEquipped"
+             value="true"/>
+    <ability id="model.ability.foundColony"
+             value="false"/>
+  </unit-type>
+</unit-types>

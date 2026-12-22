@@ -1,0 +1,5 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="750" height="500" viewBox="0 0 750 500">
+  <title>Blank flag mask</title>
+  <desc>Opaque white alpha mask on a transparent background. Canonical FreeCol heraldry contour.</desc>
+  <path id="field" fill="#ffffff" d="M0 0 L750 0 L750 500 L0 500 L0 0 Z"/>
+</svg>

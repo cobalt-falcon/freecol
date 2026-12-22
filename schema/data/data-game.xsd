@@ -53,12 +53,17 @@
       <xs:attribute name="id" type="GameId" use="required"/>
 
       <xs:attribute name="currentPlayer" type="PlayerId" use="optional"/>
+      <!-- Present only in a filtered client view, never in a save. -->
+      <xs:attribute name="clientPlayerId" type="PlayerId" use="optional"/>
+      <xs:attribute name="clientUserName" type="xs:string" use="optional"/>
       <xs:attribute name="initialActiveUnitId" type="UnitId" use="optional"/>
       <!-- nextId is not visible to the clients -->
       <xs:attribute name="nextId" type="xs:int" use="optional"/>
       <xs:attribute name="spanishSuccession" type="xs:boolean" use="optional"
 	                  default="false"/>
       <xs:attribute name="turn" type="xs:int" use="required"/>
+      <!-- Names of all colonies ever founded, separated by "|" -->
+      <xs:attribute name="usedSettlementNames" type="xs:string" use="optional"/>
       <xs:attribute name="UUID" type="xs:string" use="optional"/>
     </xs:complexType>
   </xs:element>

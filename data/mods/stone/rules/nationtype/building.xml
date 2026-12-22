@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<european-nation-types>
+  <european-nation-type id="model.nationType.building" preserve="true">
+    <modifier id="model.goods.stone" index="80"
+              type="additive" value="2"/>
+    <modifier id="model.goods.stonework" index="80"
+              type="additive" value="2">
+      <scope ability-id="model.ability.person"/>
+    </modifier>
+  </european-nation-type>
+</european-nation-types>

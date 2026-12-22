@@ -157,6 +157,19 @@ public class Region extends FreeColGameObject implements Nameable {
      */
     private String discoverer = null;
 
+    /** Where discovery actually occurred; older saves have no recorded position. */
+    private int discoveryX = -1, discoveryY = -1;
+
+    public final Tile getDiscoveryTile() {
+        return discoveryX < 0 || discoveryY < 0 || getGame().getMap() == null
+            ? null : getGame().getMap().getTile(discoveryX, discoveryY);
+    }
+
+    public final void setDiscoveryTile(Tile tile) {
+        discoveryX = tile == null ? -1 : tile.getX();
+        discoveryY = tile == null ? -1 : tile.getY();
+    }
+
     /**
      * How much discovering this region contributes to your score.
      * This should be zero unless the region is discoverable.
@@ -422,6 +435,7 @@ public class Region extends FreeColGameObject implements Nameable {
         if (this.discoverable) {
             if (this.discoverer == null) {
                 this.discoverer = unit.getId();
+                setDiscoveryTile(unit.getTile());
                 return true;
             } else if (this.discoverer.equals(unit.getId())) {
                 return true; // Work around a desynch problem
@@ -520,6 +534,8 @@ public class Region extends FreeColGameObject implements Nameable {
         this.discoveredIn = o.getDiscoveredIn();
         this.discoveredBy = game.updateRef(o.getDiscoveredBy());
         this.discoverer = o.getDiscoverer();
+        this.discoveryX = o.discoveryX;
+        this.discoveryY = o.discoveryY;
         this.scoreValue = o.getScoreValue();
         return true;
     }
@@ -574,6 +590,11 @@ public class Region extends FreeColGameObject implements Nameable {
         if (discoveredBy != null) {
             xw.writeAttribute(DISCOVERED_BY_TAG, discoveredBy);
         }
+        // Other players receive names, but never a hidden discovery coordinate.
+        if (discoveryX >= 0 && discoveryY >= 0 && xw.validFor(discoveredBy)) {
+            xw.writeAttribute("discoveryX", discoveryX);
+            xw.writeAttribute("discoveryY", discoveryY);
+        }
 
         if (scoreValue > 0) {
             xw.writeAttribute(SCORE_VALUE_TAG, scoreValue);
@@ -627,6 +648,8 @@ public class Region extends FreeColGameObject implements Nameable {
 
         discoveredBy = xr.findFreeColGameObject(getGame(), DISCOVERED_BY_TAG,
             Player.class, (Player)null, false);
+        discoveryX = xr.getAttribute("discoveryX", -1);
+        discoveryY = xr.getAttribute("discoveryY", -1);
 
         parent = xr.makeFreeColObject(getGame(), PARENT_TAG, Region.class, false);
     }

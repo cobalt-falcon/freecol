@@ -19,16 +19,21 @@
 
 package net.sf.freecol.client.gui.dialog;
 
+import java.awt.Dimension;
+import java.awt.Image;
+
+import javax.swing.BorderFactory;
 import javax.swing.ImageIcon;
 import javax.swing.JFrame;
 import javax.swing.JLabel;
 import javax.swing.JPanel;
 import javax.swing.JTextArea;
-import javax.swing.SwingConstants;
 
 import net.miginfocom.swing.MigLayout;
 import net.sf.freecol.client.FreeColClient;
+import net.sf.freecol.client.gui.FontLibrary;
 import net.sf.freecol.client.gui.ImageLibrary;
+import net.sf.freecol.client.gui.panel.FreeColImageBorder;
 import net.sf.freecol.client.gui.panel.MigPanel;
 import net.sf.freecol.client.gui.panel.Utility;
 import net.sf.freecol.common.i18n.Messages;
@@ -36,7 +41,6 @@ import net.sf.freecol.common.model.IndianNationType;
 import net.sf.freecol.common.model.Player;
 import net.sf.freecol.common.model.StringTemplate;
 import net.sf.freecol.common.model.Tile;
-
 
 /**
  * Dialog to display on first contact with a native player.
@@ -67,11 +71,24 @@ public class FirstContactDialog extends FreeColConfirmDialog {
 
         String headerKey = BASE_KEY + other.getNation().getSuffix();
         if (!Messages.containsKey(headerKey)) headerKey = BASE_KEY + NATIVES;
-        JLabel header = Utility.localizedHeaderLabel(headerKey,
-                                                     SwingConstants.LEADING,
-                                                     Utility.FONTSPEC_SUBTITLE);
-        JLabel image = new JLabel(new ImageIcon(ImageLibrary
-                .getMeetingImage(other)));
+        JLabel header = new JLabel(Messages.message(headerKey));
+        header.setFont(FontLibrary.getScaledFont(
+                Utility.FONTSPEC_TITLE, header.getText()));
+
+        final Dimension available = getGUI().getMapViewDimension();
+        final float guiScale = getImageLibrary().getScaleFactor();
+        final var original = ImageLibrary.getMeetingImage(other);
+
+        final double scale = Math.min(1.0, Math.min(
+                Math.min(560 * guiScale, available.width * 0.85)
+                    / original.getWidth(),
+                Math.min(420 * guiScale, available.height * 0.48)
+                    / original.getHeight()));
+
+        JLabel image = new JLabel(new ImageIcon(original.getScaledInstance(
+                Math.max(1, (int) (original.getWidth() * scale)),
+                -1, Image.SCALE_SMOOTH)));
+        image.setBorder(FreeColImageBorder.eventsBorder);
         image.setOpaque(false);
 
         JTextArea tutorial = null;
@@ -82,8 +99,9 @@ public class FirstContactDialog extends FreeColConfirmDialog {
         String messageId = (tile != null)
             ? "firstContactDialog.welcomeOffer.text"
             : "firstContactDialog.welcomeSimple.text";
-        String type = ((IndianNationType)other.getNationType())
-            .getSettlementTypeKey(true);
+        // Most of their settlements: camps, or villages.
+        String type = net.sf.freecol.common.model.IndianSettlement.sizeNameKey(
+            net.sf.freecol.common.model.IndianSettlement.usualSize(other.getNation()), true);
         JTextArea text = Utility.localizedTextArea(StringTemplate
             .template(messageId)
             .addStringTemplate("%nation%", other.getNationLabel())
@@ -91,9 +109,9 @@ public class FirstContactDialog extends FreeColConfirmDialog {
             .add("%settlementType%", type));
 
         // Resize the text areas to better match the image.
-        int columns = (int)Math.floor(text.getColumns()
+        int columns = Math.max(1, (int)Math.floor(text.getColumns()
             * image.getPreferredSize().getWidth()
-            / text.getPreferredSize().getWidth());
+            / text.getPreferredSize().getWidth()));
         text.setColumns(columns);
         text.setSize(text.getPreferredSize());
         if (tutorial != null) {
@@ -107,8 +125,7 @@ public class FirstContactDialog extends FreeColConfirmDialog {
         panel.add(text);
         panel.setSize(panel.getPreferredSize());
 
-        ImageIcon icon = new ImageIcon(getImageLibrary()
-            .getScaledNationImage(other.getNation()));
-        initializeConfirmDialog(frame, false, panel, icon, "yes", "no");
+        // An empty icon also suppresses the default question icon.
+        initializeConfirmDialog(frame, false, panel, new ImageIcon(), "yes", "no");
     }
 }

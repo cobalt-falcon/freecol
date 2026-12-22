@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- One rules type per file; see data/base/how-to.md, "Rules folders". -->
+<building-types>
+  <building-type id="model.building.docks"
+                 workplaces="0"
+                 upkeep="5">
+    <required-ability id="model.ability.hasPort"
+                      value="true" />
+    <required-goods id="model.goods.hammers"
+                    value="52"/>
+    <ability id="model.ability.produceInWater"
+             value="true"/>
+  </building-type>
+</building-types>

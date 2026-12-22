@@ -26,6 +26,7 @@
   <xs:include schemaLocation="data-cachedTile.xsd" />
   <xs:include schemaLocation="data-colony.xsd" />
   <xs:include schemaLocation="data-indianSettlement.xsd" />
+  <xs:include schemaLocation="data-fort.xsd" />
   <xs:include schemaLocation="data-tileItemContainer.xsd" />
   <xs:include schemaLocation="data-unit.xsd" />
 
@@ -35,6 +36,7 @@
         <xs:element ref="cachedTile" minOccurs="0" maxOccurs="1"/>
         <xs:element ref="colony" minOccurs="0" maxOccurs="1"/>
         <xs:element ref="indianSettlement" minOccurs="0" maxOccurs="1"/>
+        <xs:element ref="fort" minOccurs="0" maxOccurs="1"/>
         <xs:element ref="tileItemContainer" minOccurs="0" maxOccurs="1"/>
         <xs:element ref="unit"/>
         <!-- @compat 0.11.3 -->

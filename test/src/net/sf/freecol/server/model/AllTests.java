@@ -30,9 +30,17 @@ public class AllTests {
         //$JUnit-BEGIN$
         suite.addTestSuite(ServerBuildingTest.class);
         suite.addTestSuite(ServerColonyTest.class);
+        suite.addTestSuite(ServerFortTest.class);
+        suite.addTestSuite(NativeLifeTest.class);
+        suite.addTestSuite(EventScreenTest.class);
         suite.addTestSuite(ServerIndianSettlementTest.class);
         suite.addTestSuite(ServerPlayerTest.class);
+        suite.addTestSuite(IndependentStartTest.class);
         suite.addTestSuite(ServerUnitTest.class);
+        suite.addTestSuite(DiplomacyTest.class);
+        suite.addTestSuite(DebugBuildingTest.class);
+        suite.addTestSuite(OwnerBuildingsTest.class);
+        suite.addTestSuite(SettlementNamesTest.class);
         //$JUnit-END$
         return suite;
     }

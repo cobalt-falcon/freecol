@@ -813,11 +813,6 @@ settlements.
 
 Units on the tile are able to move to Europe.
 
-\ability{model.ability.multipleAttacks}
-\affectsUnit
-
-The unit can attack more than once.
-
 \ability{model.ability.native}
 \affectsUnit
 
@@ -891,11 +886,6 @@ building may place limits on the experience level of teachers.
 \affectsPlayer
 
 The player may trade goods in foreign colonies.
-
-\ability{model.ability.undead}
-\affectsUnit
-
-The unit is an undead unit (used only in revenge mode).
 
 \modifier{model.modifier.bombardBonus}
 \affectsPlayer
@@ -1067,7 +1057,7 @@ original Colonization game:
 
 \hypertarget{Map Format}{\chapter{Map Format}}
 
-A map file, as found in \texttt{.../data/maps}, is a cut-down version
+A map file, as found in \texttt{.../data/base/maps} (or a mod's \texttt{maps} folder), is a cut-down version
 of a normal freecol save file.  Map files should have the
 \texttt{.fsm} (``FreeCol Saved Map'') extension, as distinct from
 \texttt{.fsg} (``FreeCol Saved Game'').  Saved maps and games are both

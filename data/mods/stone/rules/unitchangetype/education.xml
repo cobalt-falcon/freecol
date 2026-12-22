@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<unit-change-types>
+  <unit-change-type id="model.unitChange.education" preserve="true">
+    <unit-type-change id="model.unitChange.education.expertStonecutter"
+                      from="model.unit.freeColonist"
+                      to="model.unit.expertStonecutter" probability="100" turns="4"/>
+    <unit-type-change id="model.unitChange.education.masterMason"
+                      from="model.unit.freeColonist"
+                      to="model.unit.masterMason" probability="100" turns="4"/>
+  </unit-change-type>
+</unit-change-types>

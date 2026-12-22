@@ -91,7 +91,7 @@ public final class RecruitPanel extends FreeColPanel {
         }
         int recruitPrice = player.getEuropeanRecruitPrice();
         add(Utility.localizedTextArea(StringTemplate
-                .template("recruitPanel.clickOn")
+                .template(player.hasWorldMarket() ? "worldMarket.recruit" : "recruitPanel.clickOn")
                 .addAmount("%money%", recruitPrice)
                 .addAmount("%number%", turns)),
             "wrap 20");

@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- One rules type per file; see data/base/how-to.md, "Rules folders". -->
+<building-types>
+  <building-type id="model.building.tobacconistHouse">
+    <production>
+      <input goods-type="model.goods.tobacco" value="3"/>
+      <output goods-type="model.goods.cigars" value="3"/>
+    </production>
+  </building-type>
+</building-types>

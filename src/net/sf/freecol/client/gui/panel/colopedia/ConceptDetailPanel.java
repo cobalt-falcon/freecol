@@ -63,6 +63,8 @@ public class ConceptDetailPanel extends FreeColPanel
 
             putClientProperty(JEditorPane.HONOR_DISPLAY_PROPERTIES,
                               Boolean.TRUE);
+            ((javax.swing.text.html.HTMLDocument) getDocument()).getStyleSheet().addRule(
+                "a { color: " + String.format("#%06x", Utility.getLinkColor().getRGB() & 0xffffff) + "; }");
             setOpaque(false);
             setEditable(false);
         }

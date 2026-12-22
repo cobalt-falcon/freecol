@@ -76,6 +76,16 @@ public abstract class ListOption<T> extends AbstractOption<List<AbstractOption<T
 
 
     /**
+     * Regenerate the choices of the template and the entries, e.g. after
+     * the types they choose from were (re)loaded.
+     */
+    @Override
+    public void generateChoices() {
+        if (template != null) template.generateChoices();
+        for (AbstractOption<T> o : value) o.generateChoices();
+    }
+
+    /**
      * Gets the generating template.
      *
      * @return The template.

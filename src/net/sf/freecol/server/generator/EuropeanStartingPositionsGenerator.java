@@ -106,158 +106,76 @@ class EuropeanStartingPositionsGenerator {
     }
 
     private java.util.Map<Player, Tile> determineStartingTiles(Map map, List<Player> europeanPlayers, java.util.Map<Player, StartingUnits> playerStartingUnits) {
-        final Specification spec = map.getSpecification();
-        final Game game = map.getGame();
-        
-        final boolean mapDefinedStartingPositionsAvailable = isMapDefinedStartingPositionsAvailableFor(europeanPlayers, game);
-        
-        if (!mapDefinedStartingPositionsAvailable) {
-            return determineStartingTilesWithoutUsingPredeterminedPositions(map, europeanPlayers, playerStartingUnits);
-        }
-
-        final java.util.Map<Player, Tile> startingPositions = determineStartingTilesUsingMapDefinedPositions(europeanPlayers, playerStartingUnits, game);
-        if (startingPositions.size() < playerStartingUnits.size()) {
-            logger.info("Unable to use map defined starting positions - possibly caused by overlapping nation areas.");
-            return determineStartingTilesWithoutUsingPredeterminedPositions(map, europeanPlayers, playerStartingUnits);
-        }
-        return startingPositions;
-    }
-
-
-    private java.util.Map<Player, Tile> determineStartingTilesUsingMapDefinedPositions(List<Player> europeanPlayers, java.util.Map<Player, StartingUnits> playerStartingUnits, Game game) {
-        final Specification spec = game.getSpecification();
-        final int positionType = spec.getInteger(GameOptions.STARTING_POSITIONS);
-        switch (positionType) {
-        case GameOptions.STARTING_POSITIONS_CLASSIC:
-            return playerMapStartingAreaAndEnsureDistance(europeanPlayers, playerStartingUnits, game);
-        case GameOptions.STARTING_POSITIONS_RANDOM:
-            return randomMapStartingArea(europeanPlayers, playerStartingUnits, game);
-        case GameOptions.STARTING_POSITIONS_HISTORICAL:
-            return playerMapStartingArea(europeanPlayers, playerStartingUnits, game);
-        default:
-            throw new IllegalStateException("Unknown positionType=" + positionType);
-        }
-    }
-
-
-    private java.util.Map<Player, Tile> playerMapStartingAreaAndEnsureDistance(List<Player> europeanPlayers,
-            java.util.Map<Player, StartingUnits> playerStartingUnits, final Game game) {
-        final int MINIMUM_DISTANCE_BETWEEN_PLAYERS = 10;
-        final int MAX_TRIES = 10;
-        for (int i=0; i<MAX_TRIES; i++) {
-            final java.util.Map<Player, Tile> startingTiles = playerMapStartingArea(europeanPlayers, playerStartingUnits, game);
-            final boolean satisfiesMinimumDistance = startingTiles.values().stream()
-                    .noneMatch(t -> startingTiles.values().stream().anyMatch(t2 -> t != t2 && t.getDistanceTo(t2) < MINIMUM_DISTANCE_BETWEEN_PLAYERS));
-            if (satisfiesMinimumDistance) {
-                return startingTiles;
+        java.util.Map<Player, Tile> starts = new HashMap<>();
+        if (map.getSpecification().getBoolean(GameOptions.MAP_DEFINED_STARTING_POSITIONS)) {
+            boolean spread = map.getSpecification().getInteger(GameOptions.STARTING_POSITIONS)
+                == GameOptions.STARTING_POSITIONS_CLASSIC;
+            for (int attempt = 0; attempt < (spread ? 10 : 1); attempt++) {
+                starts = mapStarts(map, europeanPlayers, playerStartingUnits);
+                final var chosen = starts.values();
+                if (!spread || chosen.stream().noneMatch(t -> chosen.stream()
+                        .anyMatch(other -> t != other && t.getDistanceTo(other) < 10))) break;
             }
         }
-        logger.info("Not able to secure minimum starting distance between European players.");
-        return playerMapStartingArea(europeanPlayers, playerStartingUnits, game);
+
+        final var assigned = starts;
+        List<Player> remaining = europeanPlayers.stream()
+            .filter(p -> !assigned.containsKey(p)).collect(Collectors.toList());
+        if (!remaining.isEmpty()) {
+            starts.putAll(determineStartingTilesWithoutUsingPredeterminedPositions(
+                map, remaining, playerStartingUnits, new HashSet<>(starts.values())));
+        }
+        return starts;
     }
 
-
-    private java.util.Map<Player, Tile> playerMapStartingArea(List<Player> europeanPlayers, java.util.Map<Player, StartingUnits> playerStartingUnits, final Game game) {
-        final java.util.Map<Player, Tile> startingTiles = new HashMap<>();
-        for (Player player : europeanPlayers) {
-            final StartingUnits startingUnits = playerStartingUnits.get(player);
-            final boolean prefersLand = startingUnits.getCarriers().isEmpty();
-            final Area startingArea = game.getNationStartingArea(player.getNation());
-            
-            List<Tile> possibleStartingTiles = startingArea.getTiles().stream()
-                    .filter(t -> t.isLand() == prefersLand)
-                    .collect(Collectors.toList());
-            if (possibleStartingTiles.isEmpty()) {
-                possibleStartingTiles = startingArea.getTiles();
-            }
-            
-            while (!possibleStartingTiles.isEmpty()) { 
-                final int randomIndex = random.nextInt(possibleStartingTiles.size());
-                final Tile startingTile = possibleStartingTiles.get(randomIndex);
-                if (!startingTiles.values().contains(startingTile)) {
-                    startingTiles.put(player, startingTile);
-                    break;
-                }
-                possibleStartingTiles.remove(randomIndex);
-            }
-        }
-        return startingTiles;
-    }
-    
-    private java.util.Map<Player, Tile> randomMapStartingArea(List<Player> europeanPlayers, java.util.Map<Player, StartingUnits> playerStartingUnits, final Game game) {
-        final java.util.Map<Player, Tile> startingTiles = new HashMap<>();
-        
-        final Set<Tile> tilesToChooseFrom = new HashSet<>();
-        for (Player player : europeanPlayers) {
-            final Area startingArea = game.getNationStartingArea(player.getNation());
-            if (startingArea != null) {
-                tilesToChooseFrom.addAll(startingArea.getTiles());
-            }
-        }
-        
-        final List<Tile> randomLandTilesToChooseFrom = tilesToChooseFrom.stream()
-                .filter(t -> t.isLand())
+    private java.util.Map<Player, Tile> mapStarts(Map map, List<Player> players,
+            java.util.Map<Player, StartingUnits> units) {
+        java.util.Map<Player, List<Tile>> candidates = new HashMap<>();
+        for (Player player : players) {
+            Area area = map.getGame().getNationStartingArea(player.getNation());
+            if (area == null || area.getTiles().isEmpty()) continue;
+            boolean sea = !units.get(player).getCarriers().isEmpty();
+            List<Tile> tiles = area.getTiles().stream()
+                .filter(t -> t.getMap() == map && legalStart(t, sea))
                 .collect(Collectors.toList());
-        Collections.shuffle(randomLandTilesToChooseFrom, random);
-        int indexLand = 0;
-        
-        final List<Tile> randomOceanTilesToChooseFrom = tilesToChooseFrom.stream()
-                .filter(t -> !t.isLand())
-                .collect(Collectors.toList());
-        Collections.shuffle(randomOceanTilesToChooseFrom, random);
-        int indexOcean = 0;
-        
-        for (Player player : europeanPlayers) {
-            final StartingUnits startingUnits = playerStartingUnits.get(player);
-            final boolean prefersLand = startingUnits.getCarriers().isEmpty();
-            final Tile startingTile;
-            if (prefersLand && indexLand < randomLandTilesToChooseFrom.size()) {
-                startingTile = randomLandTilesToChooseFrom.get(indexLand);
-                indexLand++;
-            } else if (!prefersLand && indexOcean < randomOceanTilesToChooseFrom.size()) {
-                startingTile = randomOceanTilesToChooseFrom.get(indexOcean);
-                indexOcean++;
-            } else if (indexLand < randomLandTilesToChooseFrom.size()) {
-                startingTile = randomLandTilesToChooseFrom.get(indexLand);
-                indexLand++;
-            } else {
-                startingTile = randomOceanTilesToChooseFrom.get(indexOcean);
-                indexOcean++;
-            }
-            
-            startingTiles.put(player, startingTile);
+            Collections.shuffle(tiles, random);
+            candidates.put(player, tiles);
         }
-        return startingTiles;
+        java.util.Map<Tile, Player> reservations = new HashMap<>();
+        for (Player player : players) {
+            if (candidates.containsKey(player)) reserve(player, candidates, reservations, new HashSet<>());
+        }
+        java.util.Map<Player, Tile> result = new HashMap<>();
+        reservations.forEach((tile, player) -> result.put(player, tile));
+        return result;
     }
 
-
-    private boolean isMapDefinedStartingPositionsAvailableFor(List<Player> europeanPlayers, Game game) {
-        final Specification spec = game.getSpecification();
-        boolean mapDefinedStartingPositions = spec.getBoolean(GameOptions.MAP_DEFINED_STARTING_POSITIONS);
-        final int positionType = spec.getInteger(GameOptions.STARTING_POSITIONS);
-        
-        int numAreas = 0;
-        if (mapDefinedStartingPositions) {
-            for (Player player : europeanPlayers) {
-                final Area area = game.getNationStartingArea(player.getNation());
-                if (area == null || area.getTiles().isEmpty()) {
-                    logger.info("No map defined starting area for: " + player.getNationId());
-                    if (positionType == GameOptions.STARTING_POSITIONS_CLASSIC
-                            || positionType == GameOptions.STARTING_POSITIONS_HISTORICAL) {
-                        break;
-                    }
-                    continue;
-                }
-                numAreas++;
+    /** Move a conflicting reservation only within that player's own area. */
+    private boolean reserve(Player player, java.util.Map<Player, List<Tile>> candidates,
+            java.util.Map<Tile, Player> reservations, Set<Tile> visited) {
+        List<Tile> tiles = candidates.get(player);
+        for (Tile tile : tiles) {
+            if (!reservations.containsKey(tile)) {
+                reservations.put(tile, player);
+                return true;
             }
         }
-        if (numAreas < europeanPlayers.size()) {
-            mapDefinedStartingPositions = false;
+        for (Tile tile : tiles) {
+            if (visited.add(tile) && reserve(reservations.get(tile), candidates, reservations, visited)) {
+                reservations.put(tile, player);
+                return true;
+            }
         }
-        return mapDefinedStartingPositions;
+        return false;
     }
 
-    private java.util.Map<Player, Tile> determineStartingTilesWithoutUsingPredeterminedPositions(Map map, List<Player> europeanPlayers, java.util.Map<Player, StartingUnits> playerStartingUnits) {
+    private static boolean legalStart(Tile tile, boolean sea) {
+        return tile.getSettlement() == null && tile.getUnitCount() == 0
+            && (sea ? !tile.isLand() && tile.isHighSeasConnected()
+                    : tile.isLand() && tile.getType().canSettle());
+    }
+
+    private java.util.Map<Player, Tile> determineStartingTilesWithoutUsingPredeterminedPositions(Map map, List<Player> europeanPlayers, java.util.Map<Player, StartingUnits> playerStartingUnits, Set<Tile> reserved) {
         final Specification spec = map.getSpecification();
         final int positionType = spec.getInteger(GameOptions.STARTING_POSITIONS);
         final int number = europeanPlayers.size();
@@ -272,12 +190,19 @@ class EuropeanStartingPositionsGenerator {
         List<Tile> eastSeaTiles = new ArrayList<>();
         List<Tile> westSeaTiles = new ArrayList<>();
         map.collectStartingTiles(eastTiles, westTiles);
+        eastTiles.removeIf(t -> reserved.contains(t) || !legalStart(t, !t.isLand()));
+        westTiles.removeIf(t -> reserved.contains(t) || !legalStart(t, !t.isLand()));
         for (Tile t : eastTiles) {
             if (t.isLand()) eastLandTiles.add(t); else eastSeaTiles.add(t);
         }
         for (Tile t : westTiles) {
             if (t.isLand()) westLandTiles.add(t); else westSeaTiles.add(t);
         }
+
+        List<Tile> allSea = new ArrayList<>(new java.util.LinkedHashSet<>(eastSeaTiles));
+        for (Tile t : westSeaTiles) if (!allSea.contains(t)) allSea.add(t);
+        List<Tile> allLand = new ArrayList<>(eastLandTiles);
+        for (Tile t : westLandTiles) if (!allLand.contains(t)) allLand.add(t);
 
         // Now consider what type of positions we are selecting from
         switch (positionType) {
@@ -303,6 +228,12 @@ class EuropeanStartingPositionsGenerator {
 
         final java.util.Map<Player, Tile> playerStartingTiles = new HashMap<>();
         for (Player player : europeanPlayers) {
+            Area area = map.getGame().getNationStartingArea(player.getNation());
+            if (spec.getBoolean(GameOptions.MAP_DEFINED_STARTING_POSITIONS)
+                    && area != null && !area.getTiles().isEmpty()) {
+                logger.warning("Cannot use starting area for " + player.getNationId()
+                    + ": no legal unreserved tile for its starting units");
+            }
             boolean startEast = player.getNation().getStartsOnEastCoast();
             boolean startAtSea = !playerStartingUnits.get(player).getCarriers().isEmpty();
 
@@ -314,12 +245,12 @@ class EuropeanStartingPositionsGenerator {
                 // are pre-sampled and shuffled
                 start = ((startAtSea)
                     ? ((startEast) ? eastSeaTiles : westSeaTiles)
-                    : ((startEast) ? eastLandTiles : westLandTiles)).remove(0);
+                    : ((startEast) ? eastLandTiles : westLandTiles)).stream().filter(t -> !reserved.contains(t)).findFirst().orElse(null);
                 break;
             case GameOptions.STARTING_POSITIONS_RANDOM:
                 // Random mode is as classic but ignores coast
                 // preference, the east lists already contain the west
-                start = ((startAtSea) ? eastSeaTiles : eastLandTiles).remove(0);
+                start = ((startAtSea) ? eastSeaTiles : eastLandTiles).stream().filter(t -> !reserved.contains(t)).findFirst().orElse(null);
                 break;
             case GameOptions.STARTING_POSITIONS_HISTORICAL:
                 start = (startAtSea)
@@ -330,10 +261,24 @@ class EuropeanStartingPositionsGenerator {
                 break;
             }
             if (start == null) {
+                List<Tile> alternatives = startAtSea ? allSea : allLand;
+                start = getRandomMember(logger, "starting position for " + player,
+                    alternatives.stream().filter(t -> !reserved.contains(t)).collect(Collectors.toList()), random);
+            }
+            if (start == null) {
+                start = getRandomMember(logger, "additional starting position for " + player,
+                    map.getTileList(t -> !reserved.contains(t) && legalStart(t, startAtSea)), random);
+            }
+            if (start == null) {
                 throw new RuntimeException("Failed to find start tile "
                     + ((startAtSea) ? "at sea" : "on land")
                     + " for player " + player);
             }
+            reserved.add(start);
+            eastLandTiles.remove(start);
+            westLandTiles.remove(start);
+            eastSeaTiles.remove(start);
+            westSeaTiles.remove(start);
             playerStartingTiles.put(player, start);
         }
         return playerStartingTiles;

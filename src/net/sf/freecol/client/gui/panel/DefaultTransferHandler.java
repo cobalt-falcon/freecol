@@ -24,6 +24,7 @@ import static net.sf.freecol.common.util.CollectionUtils.matchKeyEquals;
 import static net.sf.freecol.common.util.CollectionUtils.transform;
 import static net.sf.freecol.common.util.ImageUtils.createResizedImage;
 
+import java.awt.Component;
 import java.awt.Cursor;
 import java.awt.Dimension;
 import java.awt.Point;
@@ -49,6 +50,7 @@ import javax.swing.ImageIcon;
 import javax.swing.JComponent;
 import javax.swing.JLabel;
 import javax.swing.JPanel;
+import javax.swing.SwingUtilities;
 import javax.swing.TransferHandler;
 
 import net.sf.freecol.client.FreeColClient;
@@ -155,6 +157,7 @@ public final class DefaultTransferHandler extends TransferHandler {
             try {
                 Cursor cursor = getCursor(c);
                 dge.startDrag(cursor, t, this);
+                europe = (EuropePanel) SwingUtilities.getAncestorOfClass(EuropePanel.class, c);
             } catch (RuntimeException re) {
                 c.setAutoscrolls(this.scrolls);
             }
@@ -176,12 +179,20 @@ public final class DefaultTransferHandler extends TransferHandler {
         /**
          * {@inheritDoc}
          */
-        public void dragExit(DragSourceEvent dsde) {}
+        public void dragExit(DragSourceEvent dsde) {
+            if (europe != null) europe.highlightDrop(null, null);
+        }
+
+        private EuropePanel europe;
 
         /**
          * {@inheritDoc}
          */
         public void dragDropEnd(DragSourceDropEvent dsde) {
+            if (europe != null) {
+                europe.highlightDrop(null, null);
+                europe = null;
+            }
             DragSourceContext dsc = dsde.getDragSourceContext();
             JComponent c = (JComponent)dsc.getComponent();
             if (c.getTransferHandler() instanceof DefaultTransferHandler) {
@@ -531,6 +542,45 @@ public final class DefaultTransferHandler extends TransferHandler {
             && any(flavor, matchKeyEquals(DefaultTransferHandler.flavor));
     }
 
+    @Override
+    public boolean canImport(TransferSupport support) {
+        boolean accepted = super.canImport(support);
+        if (!accepted || !support.isDrop()) return accepted;
+        Component target = support.getComponent();
+        EuropePanel europe = (EuropePanel) SwingUtilities.getAncestorOfClass(
+            EuropePanel.class, target);
+        if (europe != null) {
+            try {
+                JLabel source = (JLabel) support.getTransferable().getTransferData(flavor);
+                europe.highlightDrop(target, source);
+            } catch (java.awt.datatransfer.UnsupportedFlavorException | java.io.IOException e) {
+                europe.highlightDrop(null, null);
+            }
+        }
+        return accepted;
+    }
+
+    @Override
+    public boolean importData(TransferSupport support) {
+        if (support.isDrop() && support.isDataFlavorSupported(flavor)) {
+            Component target = support.getComponent();
+            EuropePanel europe = (EuropePanel) SwingUtilities.getAncestorOfClass(
+                EuropePanel.class, target);
+            if (europe != null) {
+                try {
+                    JLabel source = (JLabel) support.getTransferable().getTransferData(flavor);
+                    if (europe.reorder(target, source, support.getDropLocation().getDropPoint())) {
+                        return true;
+                    }
+                } catch (java.awt.datatransfer.UnsupportedFlavorException | java.io.IOException e) {
+                    return false;
+                }
+            }
+        }
+        return super.importData(support);
+    }
+
+
     /**
      * {@inheritDoc}
      */
@@ -581,6 +631,9 @@ public final class DefaultTransferHandler extends TransferHandler {
         try {
             // Get the data to transfer.
             JLabel data = (JLabel)t.getTransferData(DefaultTransferHandler.flavor);
+            EuropePanel europe = (EuropePanel) SwingUtilities.getAncestorOfClass(
+                EuropePanel.class, comp);
+            if (europe != null && europe.reorder(comp, data, null)) return true;
             // Do not allow a transferable to be dropped upon itself:
             if (comp == data) return false;
 

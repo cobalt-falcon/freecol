@@ -30,6 +30,7 @@ public class AllTests {
         //$JUnit-BEGIN$
         suite.addTestSuite(CLDRTest.class);
         suite.addTestSuite(MessagesTest.class);
+        suite.addTestSuite(NameCacheTest.class);
         //$JUnit-END$
         return suite;
     }

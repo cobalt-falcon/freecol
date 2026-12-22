@@ -2,7 +2,9 @@ package net.sf.freecol.client.gui.mapviewer;
 
 import java.awt.BasicStroke;
 import java.awt.Font;
+import java.awt.Graphics2D;
 import java.awt.Stroke;
+import java.awt.image.BufferedImage;
 import java.awt.geom.GeneralPath;
 import java.awt.geom.Point2D;
 import java.util.EnumMap;
@@ -23,7 +25,7 @@ final class MapViewerScaledUtils {
     private final GeneralPath fog = new GeneralPath();
 
     /** Fonts (scaled). */
-    private Font fontNormal, fontItalic, fontProduction, fontTiny;
+    private Font fontNormal, fontProduction, fontTiny;
         
     /** Points to use to draw the borders. */
     private final EnumMap<Direction, Point2D.Float> borderPoints
@@ -33,10 +35,12 @@ final class MapViewerScaledUtils {
         = new EnumMap<>(Direction.class);
 
     /** Stroke to draw the borders with. */
-    private Stroke borderStroke = new BasicStroke(4);
+    private Stroke borderStroke = new BasicStroke(4, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND);
 
-    /** Stroke to draw the grid with. */
-    private Stroke gridStroke = new BasicStroke(1);
+    private final TerritorialTintCache territorialTints = new TerritorialTintCache();
+
+    /** One reusable bitmap row; retain only the widest required row per zoom. */
+    private BufferedImage gridImage, gridRow;
     
     
     MapViewerScaledUtils() {
@@ -53,10 +57,9 @@ final class MapViewerScaledUtils {
         this.fog.lineTo(0, tileBounds.getHalfHeight());
         this.fog.closePath();
 
-        // Update fonts, make sure font{Normal,Italic} are non-null but
+        // Update fonts, make sure fontNormal is non-null but
         // allow the others to disappear if they get too small
         this.fontNormal = lib.getScaledFont("normal-bold-smaller", null);
-        this.fontItalic = lib.getScaledFont("normal-bold+italic-smaller", null);
         this.fontProduction = lib.getScaledFont("normal-bold-tiny", null);
         this.fontTiny = lib.getScaledFont("normal-plain-tiny", null);
         if (this.fontNormal == null) {
@@ -64,7 +67,6 @@ final class MapViewerScaledUtils {
                 ? FontLibrary.getUnscaledFont("normal-bold-tiny", null)
                 : FontLibrary.getUnscaledFont("normal-bold-max", null);
         }
-        if (this.fontItalic == null) this.fontItalic = this.fontNormal;
         
         final int dx = tileBounds.getWidth() / 16;
         final int dy = tileBounds.getHeight() / 16;
@@ -107,8 +109,11 @@ final class MapViewerScaledUtils {
         this.borderPoints.put(Direction.W,
             new Point2D.Float(dx + ddx, tileBounds.getHalfHeight() + ddy));
 
-        this.borderStroke = new BasicStroke(dy);
-        this.gridStroke = new BasicStroke(lib.getScaleFactor());
+        this.borderStroke = new BasicStroke(Math.max(1f, (float) dy),
+                BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND);
+        this.territorialTints.clear(tileBounds.getWidth(), tileBounds.getHeight());
+        this.gridImage = null;
+        this.gridRow = null;
     }
     
     GeneralPath getFog() {
@@ -119,12 +124,28 @@ final class MapViewerScaledUtils {
         return fog;
     }
     
-    Stroke getGridStroke() {
-        return gridStroke;
+    BufferedImage getGridRow(ImageLibrary lib, int columns) {
+        if (gridImage == null) gridImage = lib.getScaledImage(ImageLibrary.TILE_GRID);
+        int width = Math.max(1, columns) * gridImage.getWidth();
+        if (gridRow == null || gridRow.getWidth() < width) {
+            gridRow = new BufferedImage(width, gridImage.getHeight() / 2 + 1,
+                    BufferedImage.TYPE_INT_ARGB);
+            Graphics2D g = gridRow.createGraphics();
+            try {
+                for (int x = 0; x < width; x += gridImage.getWidth()) {
+                    g.drawImage(gridImage, x, 0, null);
+                }
+            } finally { g.dispose(); }
+        }
+        return gridRow;
     }
     
     Stroke getBorderStroke() {
         return borderStroke;
+    }
+
+    BufferedImage getTerritorialTint(net.sf.freecol.common.model.Tile tile, java.awt.Color color) {
+        return territorialTints.get(tile, color);
     }
     
     EnumMap<Direction, Point2D.Float> getBorderPoints() {
@@ -141,10 +162,6 @@ final class MapViewerScaledUtils {
     
     Font getFontProduction() {
         return fontProduction;
-    }
-    
-    Font getFontItalic() {
-        return fontItalic;
     }
     
     Font getFontTiny() {

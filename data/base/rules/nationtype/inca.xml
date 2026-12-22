@@ -1,0 +1,47 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- One rules type per file; see data/base/how-to.md, "Rules folders". -->
+<indian-nation-types>
+  <indian-nation-type id="model.nationType.inca" extends="city"
+                      aggression="low">
+    <skill id="model.unit.expertOreMiner" probability="10"/>
+    <region id="model.region.southWest" />
+    <settlement id="model.settlement.inca" capital="false"
+                claimable-radius="2" extra-claimable-radius="2"
+                minimum-size="8" maximum-size="12"
+                minimum-growth="3" maximum-growth="12"
+                trade-bonus="3" convert-threshold="100">
+      <plunder id="plunder.inca" probability="100"
+               minimum="2" maximum="6" factor="2100">
+        <scope ability-id="model.ability.plunderNatives"
+               ability-value="false"/>
+      </plunder>
+      <plunder id="plunder.inca.extra" probability="100"
+               minimum="2" maximum="6" factor="3100">
+        <scope ability-id="model.ability.plunderNatives"
+               ability-value="true"/>
+      </plunder>
+      <gifts probability="100" minimum="3" maximum="6" factor="200" />
+      <modifier id="model.modifier.defence" index="50"
+                type="percentage" value="100"/>
+    </settlement>
+    <settlement id="model.settlement.inca.capital" capital="true"
+                claimable-radius="3" extra-claimable-radius="3"
+                minimum-size="10" maximum-size="12"
+                minimum-growth="4" maximum-growth="14"
+                trade-bonus="4" convert-threshold="100">
+      <plunder id="plunder.inca.capital" probability="100"
+               minimum="2" maximum="6" factor="3000">
+        <scope ability-id="model.ability.plunderNatives"
+               ability-value="false"/>
+      </plunder>
+      <plunder id="plunder.inca.capital.extra" probability="100"
+               minimum="3" maximum="8" factor="4000">
+        <scope ability-id="model.ability.plunderNatives"
+               ability-value="true"/>
+      </plunder>
+      <gifts probability="100" minimum="4" maximum="8" factor="300" />
+      <modifier id="model.modifier.defence" index="50"
+                type="percentage" value="200"/>
+    </settlement>
+  </indian-nation-type>
+</indian-nation-types>

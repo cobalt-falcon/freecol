@@ -70,6 +70,67 @@ public class BuildingPanel extends MigPanel implements PropertyChangeListener {
     private final List<UnitLabel> unitLabels = new ArrayList<>();
     
     private final Dimension unscaledMinimumWorkerAndProductionSize;
+    private net.sf.freecol.client.gui.PreparedImageIcon preparedImage;
+    private float displayScale = 1f;
+    private javax.swing.JPanel colonyInformation;
+
+    protected boolean useColonyInformation() { return false; }
+
+    /** Art may shrink, but the staff and numbers have an independent readable size. */
+    public Dimension getPreferredSizeAtScale(float scale) {
+        if (!useColonyInformation() || colonyInformation == null) {
+            Dimension d = getPreferredSize();
+            return new Dimension(Math.max(1, Math.round(d.width * scale / displayScale)),
+                Math.max(1, Math.round(d.height * scale / displayScale)));
+        }
+        Dimension art = getImageLibrary().getBuildingImageSize(building, 1.25f * scale);
+        Dimension info = colonyInformation.getPreferredSize();
+        return new Dimension(Math.max(art.width, info.width), art.height + info.height);
+    }
+
+    /** Fit building artwork while keeping the colony information readable. */
+    public float getDisplayScale() { return displayScale; }
+    public void setDisplayScale(float scale) {
+        if (Math.abs(displayScale - scale) < .001f) return;
+        displayScale = scale;
+        update();
+    }
+
+    private int fitted(int value) { return Math.max(1, Math.round(value * displayScale)); }
+
+    /** Read-only production badges may be painted smaller; workers remain real labels. */
+    private javax.swing.JComponent fittedBadge(javax.swing.JComponent badge) {
+        if (displayScale == 1f) return badge;
+        return new javax.swing.JComponent() {
+            { setToolTipText(badge.getToolTipText()); }
+            public Dimension getPreferredSize() {
+                Dimension d = badge.getPreferredSize();
+                return new Dimension(fitted(d.width), fitted(d.height));
+            }
+            public Dimension getMinimumSize() { return getPreferredSize(); }
+            protected void paintComponent(Graphics g) {
+                Dimension d = badge.getPreferredSize();
+                badge.setSize(d);
+                java.awt.Graphics2D copy = (java.awt.Graphics2D) g.create();
+                try { copy.scale(displayScale, displayScale); badge.paint(copy); }
+                finally { copy.dispose(); }
+            }
+        };
+    }
+
+    private javax.swing.Icon fittedIcon(javax.swing.Icon icon) {
+        if (icon == null || displayScale == 1f) return icon;
+        final float scale = displayScale;
+        return new javax.swing.Icon() {
+            public int getIconWidth() { return Math.max(1, Math.round(icon.getIconWidth() * scale)); }
+            public int getIconHeight() { return Math.max(1, Math.round(icon.getIconHeight() * scale)); }
+            public void paintIcon(java.awt.Component c, Graphics g, int x, int y) {
+                java.awt.Graphics2D copy = (java.awt.Graphics2D) g.create();
+                try { copy.translate(x, y); copy.scale(scale, scale); icon.paintIcon(c, copy, 0, 0); }
+                finally { copy.dispose(); }
+            }
+        };
+    }
 
 
     /**
@@ -119,6 +180,7 @@ public class BuildingPanel extends MigPanel implements PropertyChangeListener {
      * Clean up this building panel.
      */
     protected void cleanup() {
+        preparedImage = null;
         unitLabels.clear();
         removePropertyChangeListeners();
         removeAll();
@@ -148,6 +210,17 @@ public class BuildingPanel extends MigPanel implements PropertyChangeListener {
     protected void update() {
         removeAll();
         unitLabels.clear();
+        if (useColonyInformation()) {
+            updateColonyInformation();
+            return;
+        }
+        StringBuilder columns = new StringBuilder("push");
+        for (int i = 0; i < Math.max(1, building.getUnitCapacity()); i++)
+            columns.append("[").append(fitted(building.getUnitCapacity() < 2 ? 64 : 32)).append("!]");
+        columns.append("push");
+        net.miginfocom.swing.MigLayout layout = (net.miginfocom.swing.MigLayout) getLayout();
+        layout.setColumnConstraints(columns.toString());
+        layout.setRowConstraints("0:push[" + fitted(32) + "!, bottom]0[" + fitted(58) + "!, bottom]");
 
         final Colony colony = building.getColony();
         ProductionLabel productionOutput = null;
@@ -175,33 +248,96 @@ public class BuildingPanel extends MigPanel implements PropertyChangeListener {
         }
         if (productionOutput == null) {
             if (upkeep != null) {
-                add(upkeep, "span, align center");
+                add(fittedBadge(upkeep), "span, align center");
             } else {
                 final JLabel nothing = new JLabel();
                 nothing.setOpaque(false);
                 add(nothing, "span, align center");
             }
         } else if (upkeep == null) {
-            add(productionOutput, "span, align center");
+            add(fittedBadge(productionOutput), "span, align center");
         } else {
-            add(productionOutput, "span, split 2, align center");
-            add(upkeep);
+            add(fittedBadge(productionOutput), "span, split 2, align center");
+            add(fittedBadge(upkeep));
         }
 
         for (Unit unit : building.getUnitList()) {
             UnitLabel unitLabel = new UnitLabel(freeColClient, unit, true);
+            unitLabel.setIcon(fittedIcon(unitLabel.getIcon()));
+            unitLabel.setDisabledIcon(fittedIcon(unitLabel.getDisabledIcon()));
             unitLabels.add(unitLabel);
             add(unitLabel);
         }
         
-        final Dimension minimumWorkerAndProductionSize = getImageLibrary().scale(unscaledMinimumWorkerAndProductionSize);
+        final Dimension minimumWorkerAndProductionSize = getImageLibrary().scale(new Dimension(
+            fitted(unscaledMinimumWorkerAndProductionSize.width), fitted(unscaledMinimumWorkerAndProductionSize.height)));
         
-        final BufferedImage image = getImageLibrary().getScaledBuildingImage(building);
-        final Dimension minimumSizeForImage = new Dimension(image.getWidth(), image.getHeight());
+        preparedImage = new net.sf.freecol.client.gui.PreparedImageIcon(
+            () -> getBuildingImageScale() == 1f && displayScale == 1f
+                ? getImageLibrary().requestBuildingImage(building)
+                : getImageLibrary().requestBuildingImage(building, getBuildingImageScale()), this);
+        final Dimension minimumSizeForImage = new Dimension(preparedImage.getIconWidth(), preparedImage.getIconHeight());
         setMinimumSize(largestWidthAndHeight(minimumWorkerAndProductionSize, minimumSizeForImage));
         
-        final Dimension preferredSizeForImage = getImageLibrary().determineMaxSizeUsingSizeFromAllLevels(building.getType(), building.getOwner());
+        final Dimension preferredSizeForImage = getBuildingImageScale() == 1f && displayScale == 1f
+            ? getImageLibrary().determineMaxSizeUsingSizeFromAllLevels(building.getType(), building.getOwner())
+            : minimumSizeForImage;
         setPreferredSize(largestWidthAndHeight(minimumWorkerAndProductionSize, preferredSizeForImage));
+        revalidate();
+        repaint();
+    }
+
+    private void updateColonyInformation() {
+        final ImageLibrary lib = getImageLibrary();
+        setLayout(new java.awt.BorderLayout());
+        colonyInformation = new javax.swing.JPanel(new MigLayout("ins 3, gap 2, wrap 1", "[center,grow]", "[]0[]")) {
+            @Override public JToolTip createToolTip() { return BuildingPanel.this.createToolTip(); }
+        };
+        colonyInformation.setToolTipText(" ");
+        colonyInformation.setUI(new javax.swing.plaf.basic.BasicPanelUI());
+        colonyInformation.setBackground(new java.awt.Color(48, 34, 24));
+        colonyInformation.setBorder(javax.swing.BorderFactory.createLineBorder(new java.awt.Color(113, 88, 55)));
+        javax.swing.JPanel staff = new javax.swing.JPanel(new java.awt.FlowLayout(java.awt.FlowLayout.CENTER, 2, 0));
+        staff.setUI(new javax.swing.plaf.basic.BasicPanelUI());
+        staff.setOpaque(false);
+        for (Unit unit : building.getUnitList()) {
+            UnitLabel worker = new UnitLabel(freeColClient, unit, true);
+            worker.setBorder(javax.swing.BorderFactory.createCompoundBorder(
+                javax.swing.BorderFactory.createLineBorder(new java.awt.Color(184, 155, 101)),
+                javax.swing.BorderFactory.createEmptyBorder(1, 1, 1, 1)));
+            unitLabels.add(worker);
+            staff.add(worker);
+        }
+        for (int i = building.getUnitCount(); i < building.getUnitCapacity(); i++) {
+            JLabel empty = new JLabel("+", JLabel.CENTER) {
+                @Override public JToolTip createToolTip() { return BuildingPanel.this.createToolTip(); }
+            };
+            empty.setPreferredSize(lib.scale(new Dimension(28, 44)));
+            empty.setForeground(new java.awt.Color(157, 145, 122));
+            empty.setFont(lib.getScaledFont("simple-bold-small", null));
+            empty.setBorder(javax.swing.BorderFactory.createLineBorder(new java.awt.Color(91, 73, 51)));
+            empty.setToolTipText(" ");
+            staff.add(empty);
+        }
+        if (building.getUnitCapacity() > 0) colonyInformation.add(staff);
+        ProductionInfo info = building.getProductionInfo();
+        if (!net.sf.freecol.client.gui.BuildingProductionPreview.outputTypes(building).isEmpty()) {
+            colonyInformation.add(new BuildingOutputLabel(freeColClient, building,
+                info == null ? new ProductionInfo() : info, false, true));
+        } else if (building.getUnitCapacity() > 0) {
+            JLabel count = new JLabel(building.getUnitCount() + "/" + building.getUnitCapacity());
+            count.setForeground(new java.awt.Color(238, 224, 193));
+            colonyInformation.add(count);
+        }
+        if (building.getSpecification().getBoolean(GameOptions.ENABLE_UPKEEP) && building.getType().getUpkeep() > 0)
+            colonyInformation.add(new UpkeepLabel(building.getType().getUpkeep()));
+        if (colonyInformation.getComponentCount() > 0) add(colonyInformation, java.awt.BorderLayout.SOUTH);
+        else colonyInformation.setPreferredSize(new Dimension(0, 0));
+        preparedImage = new net.sf.freecol.client.gui.PreparedImageIcon(
+            () -> lib.requestBuildingImage(building, getBuildingImageScale()), this);
+        Dimension size = getPreferredSizeAtScale(displayScale);
+        setPreferredSize(size);
+        setMinimumSize(size);
         revalidate();
         repaint();
     }
@@ -209,6 +345,9 @@ public class BuildingPanel extends MigPanel implements PropertyChangeListener {
     private Dimension largestWidthAndHeight(Dimension d1, Dimension d2) {
         return new Dimension(Math.max(d1.width, d2.width), Math.max(d1.height, d2.height));
     }
+
+    /** Colony presentation may enlarge the existing cached artwork without affecting other screens. */
+    protected float getBuildingImageScale() { return 1f; }
 
     /**
      * Get the building this panel displays.
@@ -263,13 +402,10 @@ public class BuildingPanel extends MigPanel implements PropertyChangeListener {
      */
     @Override
     public void paintComponent(Graphics g) {
-        final ImageLibrary lib = getImageLibrary();
-        final BufferedImage image = lib.getScaledBuildingImage(building);
+        if (preparedImage == null) return;
         final Dimension size = getSize();
-        g.drawImage(image,
-                (size.width - image.getWidth()) / 2,
-                size.height - image.getHeight(),
-                this);
+        preparedImage.paintIcon(this, g, (size.width - preparedImage.getIconWidth()) / 2,
+            useColonyInformation() ? 0 : size.height - preparedImage.getIconHeight());
     }
 
 

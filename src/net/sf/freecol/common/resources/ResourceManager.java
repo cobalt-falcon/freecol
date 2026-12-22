@@ -30,6 +30,7 @@ import java.io.File;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Set;
+import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.logging.Logger;
 import java.util.stream.Collectors;
 
@@ -37,6 +38,7 @@ import javax.swing.SwingUtilities;
 
 import net.sf.freecol.FreeCol;
 import net.sf.freecol.common.io.FreeColDataFile;
+import net.sf.freecol.common.io.FreeColDirectories;
 import net.sf.freecol.common.io.FreeColSavegameFile;
 import net.sf.freecol.common.io.sza.SimpleZippedAnimation;
 
@@ -57,15 +59,40 @@ public class ResourceManager {
     /**
      * All the mappings are merged in order into this single ResourceMapping.
      */
-    private static ResourceMapping mergedContainer = new ResourceMapping();
+    private static volatile ResourceMapping mergedContainer = new ResourceMapping();
+    private static volatile long resourceVersion;
     
     private static FreeColDataFile baseDataFile = null;
     private static ResourceMapping baseResourceMapping = new ResourceMapping();
     private static FreeColDataFile tcDataFile = null;
     private static ResourceMapping tcResourceMapping = new ResourceMapping();
     private static List<? extends FreeColDataFile> mods = new ArrayList<>();
+    private static java.util.Locale modResourceLocale;
     private static List<ResourceMapping> modResourceMappings = new ArrayList<>();
     private static FreeColSavegameFile savegameFile = null;
+    private static final List<Runnable> resourceChangeListeners = new CopyOnWriteArrayList<>();
+
+    /** Client-side derived caches subscribe without coupling resource loading to UI code. */
+    public static void addResourceChangeListener(Runnable listener) {
+        resourceChangeListeners.add(listener);
+    }
+
+    /** Static data layers in the same override order as graphical resources. */
+    public static List<FreeColDataFile> getDataFiles() {
+        List<FreeColDataFile> result = new ArrayList<>();
+        if (baseDataFile != null) result.add(baseDataFile);
+        if (tcDataFile != null) result.add(tcDataFile);
+        result.addAll(mods);
+        return List.copyOf(result);
+    }
+
+    /** Reuse already registered static images; savegame-local graphics are deliberately excluded. */
+    public static ResourceMapping getStaticResourceMapping() {
+        ResourceMapping result = new ResourceMapping();
+        result.addAll(baseResourceMapping); result.addAll(tcResourceMapping);
+        for (ResourceMapping mod : modResourceMappings) result.addAll(mod);
+        return result;
+    }
     private static ResourceMapping savegameResourceMapping = new ResourceMapping();
 
     
@@ -81,7 +108,13 @@ public class ResourceManager {
     }
     
     public static <T extends FreeColDataFile> void setMods(List<T> mods) {
-        ResourceManager.mods = mods;
+        // Client options are applied again when loading a game. Unchanged mods
+        // must keep their already decoded images; reload() explicitly rereads disk.
+        java.util.Locale resourceLocale = java.util.Locale.getDefault();
+        if (ResourceManager.mods.equals(mods)
+                && resourceLocale.equals(modResourceLocale)) return;
+        ResourceManager.mods = new ArrayList<>(mods);
+        modResourceLocale = resourceLocale;
         modResourceMappings =  mods.stream().map(FreeColDataFile::getResourceMapping).collect(Collectors.toList());
         prepare();
     }
@@ -104,13 +137,23 @@ public class ResourceManager {
         newMergedContainer.addAll(savegameResourceMapping);
         
         waitForPreloadingToStop();
-        mergedContainer = newMergedContainer;
+        if (!mergedContainer.hasSameResources(newMergedContainer)) {
+            mergedContainer = newMergedContainer;
+            resourceVersion++;
+            for (Runnable listener : resourceChangeListeners) listener.run();
+        }
+    }
+
+    /** Changes only when the effective resources change, not on a no-op prepare. */
+    public static long getResourceVersion() {
+        return resourceVersion;
     }
     
     /**
      * Clear all caches and 
      */
     public static void reload() {
+        modResourceLocale = java.util.Locale.getDefault();
         baseResourceMapping = baseDataFile.getResourceMapping();
         tcResourceMapping = (tcDataFile != null) ? tcDataFile.getResourceMapping() : new ResourceMapping();
         modResourceMappings = mods.stream().map(FreeColDataFile::getResourceMapping).collect(Collectors.toList());

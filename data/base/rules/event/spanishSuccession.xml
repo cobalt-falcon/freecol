@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- One rules type per file; see data/base/how-to.md, "Rules folders". -->
+<events>
+  <event id="model.event.spanishSuccession">
+    <limit id="model.limit.spanishSuccession.year" operator="ge">
+      <left-hand-side operand-type="year" scope-level="game"/>
+      <right-hand-side value="1600"/>
+    </limit>
+    <limit id="model.limit.spanishSuccession.weakestPlayer" operator="lt">
+      <left-hand-side scope-level="player" method-name="getSoL" />
+      <right-hand-side value="50" />
+    </limit>
+    <limit id="model.limit.spanishSuccession.strongestPlayer" operator="gt">
+      <left-hand-side scope-level="player" method-name="getSoL" />
+      <right-hand-side value="50" />
+    </limit>
+  </event>
+</events>

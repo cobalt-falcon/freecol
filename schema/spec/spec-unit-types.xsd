@@ -117,7 +117,6 @@
       <xs:attribute name="capture" type="PercentageType"/>
       <xs:attribute name="clear-skill" type="PercentageType"/>
       <xs:attribute name="demotion" type="PercentageType"/>
-      <xs:attribute name="undead" type="PercentageType"/>
       <!-- @compat 0.11.3 -->
       <xs:attribute name="clearSkill" type="PercentageType"/>
       <!-- end @compat 0.11.3 -->
@@ -154,7 +153,6 @@
       <xs:attribute name="capture" type="PercentageType"/>
       <xs:attribute name="clear-skill" type="PercentageType"/>
       <xs:attribute name="demotion" type="PercentageType"/>
-      <xs:attribute name="undead" type="PercentageType"/>
       <!-- @compat 0.11.3 -->
       <xs:attribute name="learnFromNatives" type="PercentageType"/>
       <xs:attribute name="learnFromExperience" type="PercentageType"/>

@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- One rules type per file; see data/base/how-to.md, "Rules folders". -->
+<unit-types>
+  <unit-type id="model.unit.freeColonist" extends="colonist"
+             default-unit="true" score-value="3" skill="0"
+             recruit-probability="20" maximum-experience="200">
+    <ability id="model.ability.bornInColony"
+             value="true"/>
+    <ability id="model.ability.foundInLostCity"
+             value="true"/>
+    <required-goods id="model.goods.food"
+                    value="200"/>
+  </unit-type>
+</unit-types>

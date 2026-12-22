@@ -49,13 +49,16 @@ public class AttackRangedAction extends UnitAction {
      * {@inheritDoc}
      */
     @Override
+    public boolean isApplicable(Unit unit) {
+        return super.isApplicable(unit) && unit.isOnTile()
+            && unit.getType().getAttackRange() > 0 && unit.isOffensiveUnit();
+    }
+
+    @Override
     protected boolean shouldBeEnabled() {
         if (!super.shouldBeEnabled()) return false;
-        final Unit selectedUnit = getGUI().getActiveUnit();
-        return selectedUnit != null
-                && selectedUnit.getType().getAttackRange() > 0
-                && selectedUnit.getMovesLeft() > 0
-                && selectedUnit.isOffensiveUnit();
+        Unit unit = getGUI().getActiveUnit();
+        return isApplicable(unit) && unit.getMovesLeft() > 0;
     }
 
 

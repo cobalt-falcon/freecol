@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- One rules type per file; see data/base/how-to.md, "Rules folders". -->
+<unit-change-types>
+  <unit-change-type id="model.unitChange.demotion">
+    <unit-type-change id="model.unitChange.demotion.veteranSoldier"
+                      from="model.unit.veteranSoldier"
+                      to="model.unit.freeColonist" probability="100"/>
+    <unit-type-change id="model.unitChange.demotion.colonialRegular"
+                      from="model.unit.colonialRegular"
+                      to="model.unit.veteranSoldier" probability="100"/>
+    <unit-type-change id="model.unitChange.demotion.artillery"
+                      from="model.unit.artillery"
+                      to="model.unit.damagedArtillery" probability="100"/>
+  </unit-change-type>
+</unit-change-types>

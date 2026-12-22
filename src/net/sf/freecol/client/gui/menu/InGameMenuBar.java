@@ -19,29 +19,22 @@
 
 package net.sf.freecol.client.gui.menu;
 
-import java.awt.BasicStroke;
-import java.awt.Color;
-import java.awt.Font;
-import java.awt.FontMetrics;
+import java.awt.Component;
+import java.awt.Dimension;
 import java.awt.Graphics;
-import java.awt.Graphics2D;
-import java.awt.RenderingHints;
-import java.awt.Shape;
-import java.awt.Stroke;
+import java.awt.Insets;
 import java.awt.event.KeyEvent;
-import java.awt.event.MouseMotionListener;
-import java.awt.font.TextLayout;
-import java.awt.geom.Rectangle2D;
-import java.util.logging.Logger;
 
 import javax.swing.ButtonGroup;
 import javax.swing.JMenu;
 
 import net.sf.freecol.client.FreeColClient;
-import net.sf.freecol.client.gui.FontLibrary;
+import net.sf.freecol.client.gui.ImageLibrary;
 import net.sf.freecol.client.gui.action.AssignTradeRouteAction;
 import net.sf.freecol.client.gui.action.AttackRangedAction;
 import net.sf.freecol.client.gui.action.BuildColonyAction;
+import net.sf.freecol.client.gui.action.ClaimLandAction;
+import net.sf.freecol.client.gui.action.DestroyFortAction;
 import net.sf.freecol.client.gui.action.CenterAction;
 import net.sf.freecol.client.gui.action.ChangeAction;
 import net.sf.freecol.client.gui.action.ChangeWindowedModeAction;
@@ -50,6 +43,7 @@ import net.sf.freecol.client.gui.action.ClearOrdersAction;
 import net.sf.freecol.client.gui.action.DeclareIndependenceAction;
 import net.sf.freecol.client.gui.action.DisbandUnitAction;
 import net.sf.freecol.client.gui.action.DisplayBordersAction;
+import net.sf.freecol.client.gui.action.DisplayRegionNamesAction;
 import net.sf.freecol.client.gui.action.DisplayFogOfWarAction;
 import net.sf.freecol.client.gui.action.DisplayGridAction;
 import net.sf.freecol.client.gui.action.DisplayTileTextAction;
@@ -80,6 +74,7 @@ import net.sf.freecol.client.gui.action.ReportHistoryAction;
 import net.sf.freecol.client.gui.action.ReportIndianAction;
 import net.sf.freecol.client.gui.action.ReportLabourAction;
 import net.sf.freecol.client.gui.action.ReportMilitaryAction;
+import net.sf.freecol.client.gui.action.ReportForcesAction;
 import net.sf.freecol.client.gui.action.ReportNavalAction;
 import net.sf.freecol.client.gui.action.ReportProductionAction;
 import net.sf.freecol.client.gui.action.ReportReligionAction;
@@ -103,13 +98,12 @@ import net.sf.freecol.client.gui.action.WaitAction;
 import net.sf.freecol.client.gui.action.ZoomInAction;
 import net.sf.freecol.client.gui.action.ZoomOutAction;
 import net.sf.freecol.client.gui.panel.Utility;
-import net.sf.freecol.common.debug.FreeColDebugger;
-import net.sf.freecol.common.i18n.Messages;
-import net.sf.freecol.common.model.Ability;
-import net.sf.freecol.common.model.Player;
-import net.sf.freecol.common.model.Specification;
 import net.sf.freecol.common.model.StringTemplate;
+import net.sf.freecol.common.debug.FreeColDebugger;
+import net.sf.freecol.common.model.Ability;
+import net.sf.freecol.common.model.Specification;
 import net.sf.freecol.common.model.TileImprovementType;
+import net.sf.freecol.client.gui.plaf.LAFUtilities;
 
 
 /**
@@ -122,20 +116,19 @@ import net.sf.freecol.common.model.TileImprovementType;
  */
 public class InGameMenuBar extends FreeColMenuBar {
 
-    @SuppressWarnings("unused")
-    private static final Logger logger = Logger.getLogger(InGameMenuBar.class.getName());
+    private final GameStatusDisplay status;
 
     /**
      * Creates a new {@code FreeColMenuBar}. This menu bar will include
      * all of the submenus and items.
      *
      * @param freeColClient The main controller.
-     * @param listener An optional mouse motion listener.
      */
-    public InGameMenuBar(FreeColClient freeColClient,
-                         MouseMotionListener listener) {
-        super(freeColClient, listener);
-        
+    public InGameMenuBar(FreeColClient freeColClient) {
+        super(freeColClient);
+        this.status = new GameStatusDisplay(freeColClient);
+        setOpaque(false);
+        setLayout(null);
         reset();
     }
 
@@ -148,6 +141,7 @@ public class InGameMenuBar extends FreeColMenuBar {
         removeAll();
 
         buildGameMenu();
+        buildManageMenu();
         buildViewMenu();
         buildOrdersMenu();
         buildReportMenu();
@@ -157,6 +151,7 @@ public class InGameMenuBar extends FreeColMenuBar {
             add(new DebugMenu(this.freeColClient));
         }
 
+        add(this.status);
         update();
     }
 
@@ -177,8 +172,20 @@ public class InGameMenuBar extends FreeColMenuBar {
 
         menu.addSeparator();
 
+        // The mods this game runs with, and the heraldry editor.
+        javax.swing.JMenuItem mods = Utility.localizedMenuItem("menuBar.game.activeMods");
+        mods.setOpaque(false);
+        mods.addActionListener(ae -> showActiveMods());
+        menu.add(mods);
+        javax.swing.JMenuItem heraldry = Utility.localizedMenuItem("menuBar.game.heraldryEditor");
+        heraldry.setOpaque(false);
+        heraldry.addActionListener(ae -> net.sf.freecol.tools.HeraldryEditor
+            .openInGame(this.freeColClient));
+        menu.add(heraldry);
+
+        menu.addSeparator();
+
         menu.add(getMenuItem(ChatAction.id));
-        menu.add(getMenuItem(DeclareIndependenceAction.id));
         menu.add(getMenuItem(EndTurnAction.id));
 
         menu.addSeparator();
@@ -192,6 +199,36 @@ public class InGameMenuBar extends FreeColMenuBar {
         add(menu);
     }
 
+    /** Tell which mods this game uses (exactly those of its save). */
+    private void showActiveMods() {
+        final java.util.List<net.sf.freecol.common.io.FreeColModFile> mods
+            = this.freeColClient.getClientOptions().getActiveMods();
+        StringBuilder sb = new StringBuilder();
+        for (var m : mods) {
+            sb.append("\n\u2022 ").append(m.getDisplayName()).append(' ')
+                .append(m.getVersion()).append(" (").append(m.getId()).append(')');
+        }
+        this.freeColClient.getGUI().showInformationPanel(mods.isEmpty()
+            ? StringTemplate.key("activeMods.none")
+            : StringTemplate.template("activeMods.list")
+                .addName("%mods%", sb.toString()));
+    }
+
+    private void buildManageMenu() {
+        // --> Manage: the realm's identity, its colonies, its independence.
+        JMenu menu = Utility.localizedMenu("menuBar.manage");
+        menu.setOpaque(false);
+        menu.setMnemonic(KeyEvent.VK_M);
+
+        menu.add(getMenuItem(net.sf.freecol.client.gui.action.NationalIdentityAction.id));
+        menu.addSeparator();
+        menu.add(getMenuItem(net.sf.freecol.client.gui.action.ManageColonyAction.id));
+        menu.addSeparator();
+        menu.add(getMenuItem(DeclareIndependenceAction.id));
+
+        add(menu);
+    }
+
     private void buildViewMenu() {
         // --> View
         JMenu menu = Utility.localizedMenu("menuBar.view");
@@ -201,6 +238,7 @@ public class InGameMenuBar extends FreeColMenuBar {
         menu.add(getCheckBoxMenuItem(MapControlsAction.id));
         menu.add(getCheckBoxMenuItem(DisplayGridAction.id));
         menu.add(getCheckBoxMenuItem(DisplayBordersAction.id));
+        menu.add(getCheckBoxMenuItem(DisplayRegionNamesAction.id));
         menu.add(getCheckBoxMenuItem(DisplayFogOfWarAction.id));
         menu.add(getMenuItem(ToggleViewModeAction.id));
         menu.add(getCheckBoxMenuItem(ChangeWindowedModeAction.id));
@@ -213,8 +251,6 @@ public class InGameMenuBar extends FreeColMenuBar {
         }
 
         menu.addSeparator();
-        menu.add(getMenuItem(ZoomInAction.id));
-        menu.add(getMenuItem(ZoomOutAction.id));
         menu.add(getMenuItem(CenterAction.id));
         menu.add(getMenuItem(TilePopupAction.id));
 
@@ -252,6 +288,8 @@ public class InGameMenuBar extends FreeColMenuBar {
         menu.addSeparator();
 
         menu.add(getMenuItem(BuildColonyAction.id));
+        menu.add(getMenuItem(ClaimLandAction.id));
+        menu.add(getMenuItem(DestroyFortAction.id));
         // Insert all Improvements here:
         for (TileImprovementType type : spec.getTileImprovementTypeList()) {
             if (!type.isNatural()) {
@@ -293,6 +331,7 @@ public class InGameMenuBar extends FreeColMenuBar {
         menu.add(getMenuItem(ReportContinentalCongressAction.id));
         menu.add(getMenuItem(ReportMilitaryAction.id));
         menu.add(getMenuItem(ReportNavalAction.id));
+        menu.add(getMenuItem(ReportForcesAction.id));
         menu.add(getMenuItem(ReportTradeAction.id));
         menu.add(getMenuItem(ReportTurnAction.id));
         menu.add(getMenuItem(ReportRequirementsAction.id));
@@ -309,46 +348,97 @@ public class InGameMenuBar extends FreeColMenuBar {
     }
 
 
-    // Override JComponent
 
-    /**
-     * {@inheritDoc}
-     */
+    private Dimension menuSize() {
+        final Insets insets = getInsets();
+        final Dimension size = new Dimension(insets.left + insets.right, 0);
+        for (Component component : getComponents()) {
+            if (component instanceof JMenu) {
+                final Dimension menu = component.getPreferredSize();
+                size.width += menu.width;
+                size.height = Math.max(size.height, menu.height);
+            }
+        }
+        size.height += insets.top + insets.bottom;
+        return size;
+    }
+
+    @Override
+    public Dimension getPreferredSize() {
+        final Dimension menus = menuSize();
+        if (!this.status.isActive()) return menus;
+
+        final Dimension plaque = this.status.getPreferredSize();
+        final int gap = this.status.scale(10);
+        final int offset = this.status.scale(2);
+        final int available = (getParent() == null) ? getWidth() : getParent().getWidth();
+        final int width = menus.width + plaque.width + 2 * gap;
+        final int top = (available > 0 && available < width) ? menus.height + offset : offset;
+        return new Dimension(width, Math.max(menus.height, top + plaque.height + offset));
+    }
+
+    @Override
+    public Dimension getMinimumSize() {
+        final Dimension menus = menuSize();
+        if (!this.status.isActive()) return menus;
+
+        final Dimension plaque = this.status.getMinimumSize();
+        return new Dimension(Math.max(menus.width, plaque.width + this.status.scale(20)),
+                             menus.height + plaque.height + this.status.scale(4));
+    }
+
+    @Override
+    public void doLayout() {
+        final Dimension menus = menuSize();
+        final Insets insets = getInsets();
+        final boolean leftToRight = getComponentOrientation().isLeftToRight();
+        int menuX = leftToRight ? insets.left : getWidth() - insets.right;
+        for (Component component : getComponents()) {
+            if (component instanceof JMenu) {
+                final int width = component.getPreferredSize().width;
+                component.setBounds(leftToRight ? menuX : menuX - width, insets.top,
+                                    width, menus.height - insets.top - insets.bottom);
+                menuX += leftToRight ? width : -width;
+            }
+        }
+        if (!this.status.isActive()) {
+            this.status.setBounds(0, 0, 0, 0);
+            return;
+        }
+
+        final Dimension plaque = this.status.getPreferredSize();
+        final int gap = this.status.scale(10);
+        final int offset = this.status.scale(2);
+        final int width = Math.max(0, Math.min(plaque.width, getWidth() - 2 * gap));
+        final boolean stacked = getWidth() < menus.width + plaque.width + 2 * gap;
+        this.status.setBounds(leftToRight ? getWidth() - gap - width : gap,
+                              stacked ? menus.height + offset : offset, width, plaque.height);
+    }
+
+    public int getMenuStripHeight() {
+        return menuSize().height;
+    }
+
+    @Override
+    public boolean contains(int x, int y) {
+        return super.contains(x, y)
+            && (y < getMenuStripHeight() || this.status.getBounds().contains(x, y));
+    }
+
     @Override
     public void paintComponent(Graphics g) {
-        super.paintComponent(g);
+        Graphics strip = g.create(0, 0, getWidth(), getMenuStripHeight());
+        try {
+            LAFUtilities.drawTiledImage(ImageLibrary.getMenuBarBackground(), strip, this, null);
+        } finally {
+            strip.dispose();
+        }
+    }
 
-        if (this.freeColClient == null) return; // Fail fast
-        final Player player = this.freeColClient.getMyPlayer();
-        if (player == null) return;
-
-        final String text = Messages.message(StringTemplate
-            .template("menuBar.statusLine")
-            .addAmount("%gold%", player.getGold())
-            .addAmount("%tax%", player.getTax())
-            .addAmount("%score%", player.getScore())
-            .addStringTemplate("%year%", this.freeColClient.getGame()
-            .getTurn().getLabel())).replace("|", "✧");
-        
-        Graphics2D g2d = (Graphics2D)g;
-        g2d.setRenderingHint(RenderingHints.KEY_ANTIALIASING,
-                             RenderingHints.VALUE_ANTIALIAS_ON);
-        g2d.setRenderingHint(RenderingHints.KEY_RENDERING,
-                             RenderingHints.VALUE_RENDER_QUALITY);
-
-        final Font font = FontLibrary.getMainFont();
-        g2d.setFont(font);
-        
-        final FontMetrics fm = g2d.getFontMetrics();
-        final Rectangle2D d  = fm.getStringBounds(text, g2d);
-        final int textWidth = (int) d.getWidth();
-        final int textHeight = (int) d.getHeight();
-        
-        final int rightSidePaddingInPx = 10;
-        final int centerHeight = getHeight() - getInsets().bottom;
-        final int x = getWidth() - rightSidePaddingInPx - textWidth - getInsets().right;
-        final int y = (centerHeight - textHeight) / 2 + fm.getAscent();
-        
-        Utility.drawGoldenText(text, g2d, font, x, y);
+    @Override
+    protected void paintBorder(Graphics g) {
+        if (isBorderPainted() && getBorder() != null) {
+            getBorder().paintBorder(this, g, 0, 0, getWidth(), menuSize().height);
+        }
     }
 }

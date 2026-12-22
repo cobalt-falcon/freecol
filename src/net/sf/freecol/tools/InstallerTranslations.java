@@ -37,7 +37,7 @@ import net.sf.freecol.common.util.Utils;
 public class InstallerTranslations {
 
     private static final File SOURCE_DIRECTORY =
-        new File("data/strings");
+        new File("data/base/strings");
     private static final File MAIN_FILE =
         new File(SOURCE_DIRECTORY, "FreeColMessages.properties");
     private static final File DESTINATION_DIRECTORY =

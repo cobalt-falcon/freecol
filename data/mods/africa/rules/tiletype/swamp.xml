@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<tile-types>
+  <tile-type id="model.tile.swamp" basic-move-cost="6" basic-work-turns="7">
+    <gen humidity-minimum="50" humidity-maximum="100" temperature-minimum="10" temperature-maximum="40" altitude-minimum="1" altitude-maximum="1" />
+    <modifier id="model.modifier.defence" index="50" type="percentage" value="25" />
+    <production unattended="true">
+      <output goods-type="model.goods.grain" value="3" />
+      <output goods-type="model.goods.sugar" value="2" />
+    </production>
+    <production>
+      <output goods-type="model.goods.grain" value="3" />
+    </production>
+    <production>
+      <output goods-type="model.goods.sugar" value="2" />
+    </production>
+    <production>
+      <output goods-type="model.goods.ore" value="2" />
+    </production>
+    <resource type="model.resource.minerals" probability="100" />
+    <disaster id="model.disaster.disease" probability="50" />
+    <disaster id="model.disaster.flood" probability="50" />
+  </tile-type>
+</tile-types>

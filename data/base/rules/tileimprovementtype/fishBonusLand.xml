@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- One rules type per file; see data/base/how-to.md, "Rules folders". -->
+<tile-improvement-types>
+  <tile-improvement-type id="model.improvement.fishBonusLand" natural="true"
+                         zIndex="250">
+    <scope method-name="isWater" method-value="true" />
+    <scope type="model.tile.highSeas" match-negated="true" />
+    <modifier id="model.goods.fish" index="50"
+              type="additive" value="2"/>
+  </tile-improvement-type>
+</tile-improvement-types>

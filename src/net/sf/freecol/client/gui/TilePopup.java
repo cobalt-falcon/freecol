@@ -182,7 +182,7 @@ public final class TilePopup extends JPopupMenu {
 
         Settlement settlement = tile.getSettlement();
         if (settlement != null) {
-            if (settlement.getOwner() == player) {
+            if (settlement instanceof Colony && settlement.getOwner() == player) {
                 addColony(((Colony) settlement));
             } else if (settlement instanceof IndianSettlement) {
                 addIndianSettlement((IndianSettlement) settlement);
@@ -286,6 +286,15 @@ public final class TilePopup extends JPopupMenu {
                     DebugUtils.changeOwnership(freeColClient, colony);
                 });
             changeOwnership.add(toMenuItem);
+
+            if (colony.getOwner().isColonial()
+                && freeColClient.getFreeColServer() != null) {
+                JMenuItem newState = new JMenuItem("Split Off As New Colonial State");
+                newState.addActionListener((ActionEvent ae) -> {
+                        DebugUtils.createColonialState(freeColClient, colony);
+                    });
+                add(newState);
+            }
 
             JMenuItem displayColonyPlan = new JMenuItem("Display Colony Plan");
             displayColonyPlan.addActionListener((ActionEvent ae) -> {
@@ -441,6 +450,15 @@ public final class TilePopup extends JPopupMenu {
         menuItem = Utility.localizedMenuItem("rename");
         menuItem.addActionListener((ActionEvent ae) -> {
                 freeColClient.getInGameController().rename(colony);
+            });
+
+        add(menuItem);
+
+        // Abandon, colonists and all; a wall stays behind as a fort.
+        menuItem = Utility.localizedMenuItem("abandonColony.action");
+        menuItem.addActionListener((ActionEvent ae) -> {
+                freeColClient.getInGameController()
+                    .abandonColonyWithColonists(colony);
             });
 
         add(menuItem);

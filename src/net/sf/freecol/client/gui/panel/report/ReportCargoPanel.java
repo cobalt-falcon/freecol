@@ -57,10 +57,4 @@ public final class ReportCargoPanel extends ReportUnitPanel {
                 && Specification.DEFAULT_ROLE_ID.equals(role.getId());
     }
 
-    /**
-     * {@inheritDoc}
-     */
-    protected boolean isReportableREF(AbstractUnit au) {
-        return false;
-    }
 }

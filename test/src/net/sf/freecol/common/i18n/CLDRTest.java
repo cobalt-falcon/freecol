@@ -61,7 +61,7 @@ public class CLDRTest extends FreeColTestCase {
 
     public void testPlurals() {
         NumberRules numberRules;
-        File inputFile = new File("data/strings/plurals.xml");
+        File inputFile = new File("data/base/strings/plurals.xml");
         assertTrue(inputFile.exists());
         try (InputStream in = Files.newInputStream(inputFile.toPath())) {
             numberRules = new NumberRules(in);

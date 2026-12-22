@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<indian-nation-types>
+  <indian-nation-type number-of-settlements="average" id="model.nationType.kongo" extends="village" aggression="average">
+    <skill id="model.unit.expertFarmer" probability="18" />
+    <skill id="model.unit.expertLumberJack" probability="16" />
+    <region id="model.region.southWest" />
+  </indian-nation-type>
+</indian-nation-types>

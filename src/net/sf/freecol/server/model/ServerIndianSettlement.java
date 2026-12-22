@@ -114,21 +114,31 @@ public class ServerIndianSettlement extends IndianSettlement
      */
     public ServerIndianSettlement(Game game, Player owner, Tile tile,
                                   IndianSettlement template) {
+        this(game, owner, tile, template, null);
+    }
+
+    /** Copy a settlement with the source-to-target ownership map. */
+    public ServerIndianSettlement(Game game, Player owner, Tile tile,
+                                  IndianSettlement template,
+                                  java.util.Map<Player, Player> owners) {
         super(game, owner, template.getName(), tile);
 
         setLearnableSkill(template.getLearnableSkill());
         setCapital(template.isCapital());
+        if (template.hasSettlementSize()) setSettlementSize(template.getSettlementSize());
         // FIXME: the template settlement might have additional owned units
         for (Unit unit: template.getUnitList()) {
-            Unit newUnit = new ServerUnit(game, this,
+            Unit newUnit = new ServerUnit(game, this, owner,
                                           unit);//-vis: safe, not on map yet
             add(newUnit);
+            newUnit.setHomeIndianSettlement(this);
             addOwnedUnit(newUnit);
         }
         Unit missionary = template.getMissionary();
         if (missionary != null) {
-            this.missionary = new ServerUnit(game, this,
-                                             missionary);//-vis: safe not on map
+            this.missionary = owners == null ? new ServerUnit(game, null, missionary)
+                : new ServerUnit(game, null, owners.get(missionary.getOwner()), missionary);
+            this.missionary.setLocationNoUpdate(this);//-vis: safe not on map
         }
         setConvertProgress(template.getConvertProgress());
         setLastTribute(template.getLastTribute());
@@ -169,7 +179,7 @@ public class ServerIndianSettlement extends IndianSettlement
             + " = " + getConvertProgress() + " + " + cMiss + " + " + cAlarm);
         ServerColony colony = (ServerColony)tile.getNearestSettlement(other,
             MAX_CONVERT_DISTANCE, true);
-        if (convert < (float)getType().getConvertThreshold()
+        if (convert < (float)getConvertThreshold()
             || (getUnitCount() + tile.getUnitCount()) <= 2
             || colony == null) {
             setConvertProgress((int)Math.floor(convert));
@@ -194,8 +204,8 @@ public class ServerIndianSettlement extends IndianSettlement
      * @param random An optional pseudo-random number source.
      */
     public void addUnits(Random random) {
-        int low = getType().getMinimumSize();
-        int high = getType().getMaximumSize();
+        int low = getMinimumPopulation();
+        int high = getMaximumPopulation();
         int count = (random == null) ? (high + low) / 2
             : randomInt(logger, "Units at " + getName(), random, high - low + 1)
                 + low;
@@ -548,12 +558,15 @@ public class ServerIndianSettlement extends IndianSettlement
             */
         }
         if (getUnitCount() <= 0) {
-            if (tile.isEmpty()) {
+            if (!tile.isEmpty()) {
+                tile.getFirstUnit().setLocation(this);//-vis,til: safe in settlement
+            } else if (!NativeLife.callBack(this)) {
+                // Only force makes a settlement disappear: its people
+                // are all gone.
                 lb.add(" COLLAPSED, ");
                 ((ServerPlayer)owner).csDisposeSettlement(this, cs);//+vis(owner)
                 return;
             }
-            tile.getFirstUnit().setLocation(this);//-vis,til: safe in settlement
         }
 
         // Check for new resident.
@@ -565,7 +578,7 @@ public class ServerIndianSettlement extends IndianSettlement
         if (!unitTypes.isEmpty()
             && (getGoodsCount(foodType) + 4 * getGoodsCount(rumType)
                 > FOOD_PER_COLONIST + KEEP_RAW_MATERIAL)) {
-            if (ownedUnits.size() <= getType().getMaximumSize()) {
+            if (ownedUnits.size() <= getMaximumPopulation()) {
                 // Allow one more brave than the initially generated
                 // number.  This is more than sufficient. Do not
                 // increase the amount without discussing it on the

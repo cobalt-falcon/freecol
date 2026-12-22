@@ -30,6 +30,9 @@ import net.sf.freecol.common.io.FreeColXMLWriter;
  */
 public class NationSummary extends FreeColObject {
 
+    /** Complete counts only for ourselves or our own mother country; no locations. */
+    private java.util.List<AbstractUnit> armedForces;
+
     public static final String TAG = "nationSummary";
 
     /** The stance of the player toward the requesting player. */
@@ -59,6 +62,20 @@ public class NationSummary extends FreeColObject {
     /** The tax rate of this (European) player. */
     private int tax;
 
+    /**
+     * The tension of the nation towards the one that asks, as the
+     * Crown's diplomats report it; -1 when unknown.
+     */
+    private int attitude = -1;
+
+    /**
+     * The stances of this nation towards the other European nations
+     * (identifier to stance), for the relation lines of the foreign
+     * affairs report.
+     */
+    private final java.util.Map<String, Stance> relations
+        = new java.util.LinkedHashMap<>();
+
 
     /**
      * Trivial constructor allowing creation by Game.newInstance().
@@ -76,18 +93,50 @@ public class NationSummary extends FreeColObject {
     public NationSummary(Player player, Player requester) {
         this();
 
+        if (player == requester || requester.getMotherCountry() == player) {
+            Force total = new Force(player.getSpecification(), player.getMilitaryUnits(), null);
+            if (player.hasMilitaryReserve()) for (AbstractUnit unit : player.getMilitaryReserve().getUnitList())
+                total.add(unit);
+            armedForces = AbstractUnit.deepCopy(total.getUnitList());
+        }
+
         stance = player.getStance(requester);
         if (stance == Stance.UNCONTACTED) stance = Stance.PEACE;
+        if (player != requester && player.isEuropean() && !player.isREF()
+            && player.getStance(requester) != Stance.UNCONTACTED) {
+            attitude = player.getTension(requester).getValue();
+        }
 
         numberOfSettlements = player.getSettlementCount();
 
         if (player.isEuropean()) {
             numberOfUnits = player.getUnitCount();
+            if (player.isMetropole() && player.hasMilitaryReserve()) {
+                numberOfUnits += player.getMilitaryReserve().getUnitList().stream()
+                    .mapToInt(AbstractUnit::getNumber).sum();
+            }
+            // Relations of our own realm (our state and its sisters) are
+            // always known, and so are wars; other treaties between
+            // other nations only with Jan de Witt, as for the stance
+            // change messages.
+            final boolean deWitt = requester
+                .hasAbility(Ability.BETTER_FOREIGN_AFFAIRS_REPORT);
+            final boolean ownRealm = player == requester
+                || Player.areSiblingStates(player, requester);
+            for (Player p : player.getGame().getLiveEuropeanPlayerList()) {
+                if (p == player) continue;
+                Stance s = player.getStance(p);
+                if (s == null || s == Stance.UNCONTACTED) continue;
+                if (deWitt || ownRealm || s == Stance.WAR || p == requester
+                    || Player.areSiblingStates(p, requester)) {
+                    relations.put(p.getId(), s);
+                }
+            }
             militaryStrength = player.calculateStrength(false);
             navalStrength = player.calculateStrength(true);
             gold = player.getGold();
-            if (player == requester || requester
-                .hasAbility(Ability.BETTER_FOREIGN_AFFAIRS_REPORT)) {
+            if (!player.isMetropole() && (player == requester || requester
+                .hasAbility(Ability.BETTER_FOREIGN_AFFAIRS_REPORT))) {
                 soL = player.getSoL();
                 foundingFathers = player.getFatherCount();
                 tax = player.getTax();
@@ -102,6 +151,22 @@ public class NationSummary extends FreeColObject {
 
 
     // Trivial accessors
+    /**
+     * The attitude of the nation towards the one that asked, from its
+     * tension: friendly, cordial, neutral, suspicious or hostile.
+     *
+     * @return A message key, or null if not known.
+     */
+    public String getAttitudeKey() {
+        if (attitude < 0) return null;
+        final String name = (attitude <= Tension.Level.HAPPY.getLimit()) ? "friendly"
+            : (attitude <= 350) ? "cordial"
+            : (attitude <= Tension.Level.CONTENT.getLimit()) ? "neutral"
+            : (attitude <= Tension.Level.DISPLEASED.getLimit()) ? "suspicious"
+            : "hostile";
+        return "report.foreignAffair.attitude." + name;
+    }
+
     public Stance getStance() {
         return stance;
     }
@@ -138,6 +203,20 @@ public class NationSummary extends FreeColObject {
         return tax;
     }
 
+    /**
+     * Get the stance of this nation towards another.
+     *
+     * @param other The other {@code Player}.
+     * @return The stance, or null if unknown or uncontacted.
+     */
+    public Stance getRelation(Player other) {
+        return (other == null) ? null : relations.get(other.getId());
+    }
+
+    public java.util.List<AbstractUnit> getArmedForces() {
+        return armedForces == null ? null : AbstractUnit.deepCopy(armedForces);
+    }
+
 
     // Overide FreeColObject
 
@@ -157,6 +236,10 @@ public class NationSummary extends FreeColObject {
         this.soL = o.getSoL();
         this.foundingFathers = o.getFoundingFathers();
         this.tax = o.getTax();
+        this.attitude = o.attitude;
+        this.armedForces = o.getArmedForces();
+        this.relations.clear();
+        this.relations.putAll(o.relations);
         return true;
     }
 
@@ -172,6 +255,8 @@ public class NationSummary extends FreeColObject {
     private static final String SOL_TAG = "SoL";
     private static final String STANCE_TAG = "stance";
     private static final String TAX_TAG = "tax";
+    private static final String RELATIONS_TAG = "relations";
+    private static final String ATTITUDE_TAG = "attitude";
 
 
     /**
@@ -204,11 +289,51 @@ public class NationSummary extends FreeColObject {
         if (tax >= 0) {
             xw.writeAttribute(TAX_TAG, tax);
         }
+
+        if (attitude >= 0) {
+            xw.writeAttribute(ATTITUDE_TAG, attitude);
+        }
+
+        if (!relations.isEmpty()) {
+            StringBuilder sb = new StringBuilder();
+            for (java.util.Map.Entry<String, Stance> e : relations.entrySet()) {
+                if (sb.length() > 0) sb.append(',');
+                sb.append(e.getKey()).append('=').append(e.getValue().name());
+            }
+            xw.writeAttribute(RELATIONS_TAG, sb.toString());
+        }
     }
 
     /**
      * {@inheritDoc}
      */
+    @Override
+    protected void writeChildren(FreeColXMLWriter xw) throws XMLStreamException {
+        super.writeChildren(xw);
+        if (armedForces != null) {
+            xw.writeStartElement("armedForces");
+            for (AbstractUnit unit : armedForces) unit.toXML(xw);
+            xw.writeEndElement();
+        }
+    }
+
+    @Override
+    protected void readChildren(FreeColXMLReader xr) throws XMLStreamException {
+        armedForces = null;
+        super.readChildren(xr);
+    }
+
+    @Override
+    protected void readChild(FreeColXMLReader xr) throws XMLStreamException {
+        if ("armedForces".equals(xr.getLocalName())) {
+            armedForces = new java.util.ArrayList<>();
+            while (xr.moreTags()) {
+                if (AbstractUnit.TAG.equals(xr.getLocalName())) armedForces.add(new AbstractUnit(xr));
+                else xr.swallowTag(xr.getLocalName());
+            }
+        } else super.readChild(xr);
+    }
+
     @Override
     protected void readAttributes(FreeColXMLReader xr) throws XMLStreamException {
         super.readAttributes(xr);
@@ -230,6 +355,23 @@ public class NationSummary extends FreeColObject {
         foundingFathers = xr.getAttribute(FOUNDING_FATHERS_TAG, -1);
 
         tax = xr.getAttribute(TAX_TAG, -1);
+
+        attitude = xr.getAttribute(ATTITUDE_TAG, -1);
+
+        relations.clear();
+        String rel = xr.getAttribute(RELATIONS_TAG, (String)null);
+        if (rel != null && !rel.isEmpty()) {
+            for (String part : rel.split(",")) {
+                int eq = part.lastIndexOf('=');
+                if (eq <= 0) continue;
+                try {
+                    relations.put(part.substring(0, eq),
+                                  Stance.valueOf(part.substring(eq + 1)));
+                } catch (IllegalArgumentException iae) {
+                    // Unknown stance, ignore
+                }
+            }
+        }
     }
 
     /**

@@ -1,0 +1,44 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- One rules type per file; see data/base/how-to.md, "Rules folders". -->
+<indian-nation-types>
+  <indian-nation-type id="village" abstract="true" extends="default">
+    <settlement id="model.settlement.village" capital="false"
+                claimable-radius="1" extra-claimable-radius="2"
+                minimum-size="6" maximum-size="8"
+                minimum-growth="1" maximum-growth="8"
+                trade-bonus="2" convert-threshold="100">
+      <plunder id="plunder.village" probability="50"
+               minimum="3" maximum="8" factor="100">
+        <scope ability-id="model.ability.plunderNatives"
+               ability-value="false"/>
+      </plunder>
+      <plunder id="plunder.village.extra" probability="100"
+               minimum="4" maximum="12" factor="100">
+        <scope ability-id="model.ability.plunderNatives"
+               ability-value="true"/>
+      </plunder>
+      <gifts probability="100" minimum="3" maximum="6" factor="100" />
+      <modifier id="model.modifier.defence" index="50"
+                type="percentage" value="50"/>
+    </settlement>
+    <settlement id="model.settlement.village.capital" capital="true"
+                claimable-radius="2" extra-claimable-radius="2"
+                minimum-size="8" maximum-size="10"
+                minimum-growth="2" maximum-growth="10"
+                trade-bonus="3" convert-threshold="100">
+      <plunder id="plunder.village.capital" probability="100"
+               minimum="3" maximum="8" factor="200">
+        <scope ability-id="model.ability.plunderNatives"
+               ability-value="false"/>
+      </plunder>
+      <plunder id="plunder.village.capital.extra" probability="100"
+               minimum="3" maximum="8" factor="300">
+        <scope ability-id="model.ability.plunderNatives"
+               ability-value="true"/>
+      </plunder>
+      <gifts probability="100" minimum="4" maximum="8" factor="200" />
+      <modifier id="model.modifier.defence" index="50"
+                type="percentage" value="100"/>
+    </settlement>
+  </indian-nation-type>
+</indian-nation-types>

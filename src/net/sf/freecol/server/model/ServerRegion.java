@@ -82,6 +82,7 @@ public class ServerRegion extends Region {
         this.discoverable = region.getDiscoverable();
         this.discoveredIn = region.getDiscoveredIn();
         this.discoveredBy = region.getDiscoveredBy();
+        setDiscoveryTile(region.getDiscoveryTile());
         this.scoreValue = region.getScoreValue();
     }
 
@@ -383,7 +384,6 @@ public class ServerRegion extends Region {
                 xDelimiterThirds[0],
                 yDelimiterThirds[0]
                 )));
-        map.addRegion(northWest);
 
         map.removeRegionsByKey("model.region.north");
         final ServerRegion north = new ServerRegion(map, "model.region.north",RegionType.LAND, null);
@@ -393,7 +393,6 @@ public class ServerRegion extends Region {
                 xDelimiterThirds[1] - xDelimiterThirds[0],
                 yDelimiterThirds[0]
                 )));
-        map.addRegion(north);
 
         map.removeRegionsByKey("model.region.northEast");
         final ServerRegion northEast = new ServerRegion(map, "model.region.northEast", RegionType.LAND, null);
@@ -403,7 +402,6 @@ public class ServerRegion extends Region {
                 Integer.MAX_VALUE,
                 yDelimiterThirds[0]
                 )));
-        map.addRegion(northEast);
 
         
         xDelimiterThirds = findXForThirdsOfLand(map, yDelimiterThirds[0], yDelimiterThirds[1]);
@@ -416,7 +414,6 @@ public class ServerRegion extends Region {
                 xDelimiterThirds[0],
                 yDelimiterThirds[1] - yDelimiterThirds[0]
                 )));
-        map.addRegion(west);
 
         map.removeRegionsByKey("model.region.center");
         final ServerRegion center = new ServerRegion(map, "model.region.center", RegionType.LAND, null);
@@ -426,7 +423,6 @@ public class ServerRegion extends Region {
                 xDelimiterThirds[1] - xDelimiterThirds[0],
                 yDelimiterThirds[1] - yDelimiterThirds[0]
                 )));
-        map.addRegion(center);
 
         map.removeRegionsByKey("model.region.east");
         final ServerRegion east = new ServerRegion(map, "model.region.east", RegionType.LAND, null);
@@ -436,7 +432,6 @@ public class ServerRegion extends Region {
                 Integer.MAX_VALUE,
                 yDelimiterThirds[1] - yDelimiterThirds[0]
                 )));
-        map.addRegion(east);
 
         
         xDelimiterThirds = findXForThirdsOfLand(map, yDelimiterThirds[1], map.getHeight() - 1);
@@ -449,7 +444,6 @@ public class ServerRegion extends Region {
                 xDelimiterThirds[0],
                 Integer.MAX_VALUE
                 )));
-        map.addRegion(southWest);
 
         map.removeRegionsByKey("model.region.south");
         final ServerRegion south = new ServerRegion(map, "model.region.south", RegionType.LAND, null);
@@ -459,7 +453,6 @@ public class ServerRegion extends Region {
                 xDelimiterThirds[1] - xDelimiterThirds[0],
                 Integer.MAX_VALUE
                 )));
-        map.addRegion(south);
 
         map.removeRegionsByKey("model.region.southEast");
         final ServerRegion southEast = new ServerRegion(map, "model.region.southEast", RegionType.LAND, null);
@@ -469,7 +462,6 @@ public class ServerRegion extends Region {
                 Integer.MAX_VALUE,
                 Integer.MAX_VALUE
                 )));
-        map.addRegion(southEast);
 
         boolean allOceans = true;
         ServerRegion pacific = (ServerRegion)fixed.get("model.region.pacific");

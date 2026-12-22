@@ -138,6 +138,17 @@ public abstract class TradeItem extends FreeColGameObject {
     public abstract boolean isUnique();
 
     /**
+     * Does this item have to change hands on the spot, where a unit
+     * meets a settlement?  Such items can not be part of an agreement
+     * made at a distance (TradeContext.REMOTE).
+     *
+     * @return True if the item needs physical presence.
+     */
+    public boolean isPhysical() {
+        return false;
+    }
+
+    /**
      * Get a label for this item.
      *
      * @return A {@code StringTemplate} describing this item.

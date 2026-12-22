@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- One rules type per file; see data/base/how-to.md, "Rules folders". -->
+<founding-fathers>
+  <founding-father id="model.foundingFather.peterMinuit" type="trade"
+                   weight1="9" weight2="1" weight3="1">
+    <!-- Player saves 100% percent, i.e. pays nothing. -->
+    <modifier id="model.modifier.landPaymentModifier"
+              type="percentage" value="-100"/>
+  </founding-father>
+</founding-fathers>

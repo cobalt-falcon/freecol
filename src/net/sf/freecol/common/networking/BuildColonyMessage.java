@@ -22,6 +22,7 @@ package net.sf.freecol.common.networking;
 import javax.xml.stream.XMLStreamException;
 
 import net.sf.freecol.common.io.FreeColXMLReader;
+import net.sf.freecol.common.model.Fort;
 import net.sf.freecol.common.model.Game;
 import net.sf.freecol.common.model.Player;
 import net.sf.freecol.common.model.Tile;
@@ -101,11 +102,19 @@ public class BuildColonyMessage extends AttributeMessage {
                 + " can not build colony.");
         }
 
+        // A colony in our own fort keeps the fort's name and wall.
+        final Tile here = unit.getTile();
+        if (here != null && here.getSettlement() instanceof Fort
+            && serverPlayer.owns(here.getSettlement())) {
+            return igc(freeColServer).buildSettlementInFort(serverPlayer,
+                unit, (Fort)here.getSettlement());
+        }
+
         if (colonyName == null) {
             return serverPlayer.clientError("Null colony name");
         } else if (Player.ASSIGN_SETTLEMENT_NAME.equals(colonyName)) {
             ; // ok
-        } else if (game.getSettlementByName(colonyName) != null) {
+        } else if (!game.isSettlementNameAvailable(colonyName, null)) {
             return serverPlayer.clientError("Non-unique colony name "
                 + colonyName);
         }

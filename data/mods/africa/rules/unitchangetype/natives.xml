@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<unit-change-types>
+  <unit-change-type id="model.unitChange.natives">
+    <unit-type-change id="model.unitChange.natives.indenturedServant-expertFarmer" from="model.unit.indenturedServant" to="model.unit.expertFarmer" probability="100" />
+    <unit-type-change id="model.unitChange.natives.freeColonist-expertFarmer" from="model.unit.freeColonist" to="model.unit.expertFarmer" probability="100" />
+    <unit-type-change id="model.unitChange.natives.indenturedServant-expertFisherman" from="model.unit.indenturedServant" to="model.unit.expertFisherman" probability="100" />
+    <unit-type-change id="model.unitChange.natives.freeColonist-expertFisherman" from="model.unit.freeColonist" to="model.unit.expertFisherman" probability="100" />
+    <unit-type-change id="model.unitChange.natives.indenturedServant-expertFurTrapper" from="model.unit.indenturedServant" to="model.unit.expertFurTrapper" probability="100" />
+    <unit-type-change id="model.unitChange.natives.freeColonist-expertFurTrapper" from="model.unit.freeColonist" to="model.unit.expertFurTrapper" probability="100" />
+    <unit-type-change id="model.unitChange.natives.indenturedServant-expertGoldMiner" from="model.unit.indenturedServant" to="model.unit.expertGoldMiner" probability="100" />
+    <unit-type-change id="model.unitChange.natives.freeColonist-expertGoldMiner" from="model.unit.freeColonist" to="model.unit.expertGoldMiner" probability="100" />
+    <unit-type-change id="model.unitChange.natives.indenturedServant-expertLumberJack" from="model.unit.indenturedServant" to="model.unit.expertLumberJack" probability="100" />
+    <unit-type-change id="model.unitChange.natives.freeColonist-expertLumberJack" from="model.unit.freeColonist" to="model.unit.expertLumberJack" probability="100" />
+    <unit-type-change id="model.unitChange.natives.indenturedServant-expertOreMiner" from="model.unit.indenturedServant" to="model.unit.expertOreMiner" probability="100" />
+    <unit-type-change id="model.unitChange.natives.freeColonist-expertOreMiner" from="model.unit.freeColonist" to="model.unit.expertOreMiner" probability="100" />
+    <unit-type-change id="model.unitChange.natives.indenturedServant-masterCottonPlanter" from="model.unit.indenturedServant" to="model.unit.masterCottonPlanter" probability="100" />
+    <unit-type-change id="model.unitChange.natives.freeColonist-masterCottonPlanter" from="model.unit.freeColonist" to="model.unit.masterCottonPlanter" probability="100" />
+    <unit-type-change id="model.unitChange.natives.indenturedServant-masterFurTrader" from="model.unit.indenturedServant" to="model.unit.masterFurTrader" probability="100" />
+    <unit-type-change id="model.unitChange.natives.freeColonist-masterFurTrader" from="model.unit.freeColonist" to="model.unit.masterFurTrader" probability="100" />
+    <unit-type-change id="model.unitChange.natives.indenturedServant-masterSugarPlanter" from="model.unit.indenturedServant" to="model.unit.masterSugarPlanter" probability="100" />
+    <unit-type-change id="model.unitChange.natives.freeColonist-masterSugarPlanter" from="model.unit.freeColonist" to="model.unit.masterSugarPlanter" probability="100" />
+    <unit-type-change id="model.unitChange.natives.indenturedServant-masterTobaccoPlanter" from="model.unit.indenturedServant" to="model.unit.masterTobaccoPlanter" probability="100" />
+    <unit-type-change id="model.unitChange.natives.freeColonist-masterTobaccoPlanter" from="model.unit.freeColonist" to="model.unit.masterTobaccoPlanter" probability="100" />
+    <unit-type-change id="model.unitChange.natives.indenturedServant-masterWeaver" from="model.unit.indenturedServant" to="model.unit.masterWeaver" probability="100" />
+    <unit-type-change id="model.unitChange.natives.freeColonist-masterWeaver" from="model.unit.freeColonist" to="model.unit.masterWeaver" probability="100" />
+    <unit-type-change id="model.unitChange.natives.indenturedServant-seasonedScout" from="model.unit.indenturedServant" to="model.unit.seasonedScout" probability="100" />
+    <unit-type-change id="model.unitChange.natives.freeColonist-seasonedScout" from="model.unit.freeColonist" to="model.unit.seasonedScout" probability="100" />
+  </unit-change-type>
+</unit-change-types>

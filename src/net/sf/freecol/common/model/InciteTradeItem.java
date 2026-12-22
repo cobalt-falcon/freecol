@@ -107,16 +107,110 @@ public class InciteTradeItem extends TradeItem {
      */
     public int evaluateFor(Player player) {
         final Player victim = getVictim();
+        if (victim == null || player == victim) return INVALID_TRADE_ITEM;
+        if (player == getSource()) {
+            final int cost = inciteCost(player, getDestination(), victim);
+            return (cost < 0) ? INVALID_TRADE_ITEM : -cost;
+        }
+        if (player == getDestination()) return inciteValue(player, victim);
+        return 0;
+    }
+
+    /** Base gold price of a war declaration at equal strength. */
+    public static final int INCITE_BASE_PRICE = 500;
+    /** Highest gold price asked for a war declaration. */
+    public static final int INCITE_MAX_PRICE = 5000;
+    /** Returned by inciteCost when there is no price at all. */
+    public static final int INCITE_REFUSED = -1;
+
+    /**
+     * What a player wants, in gold, to declare war on a victim at the
+     * request of another player.  The price follows the strength of
+     * the player against the victim, and drops as a favour for an
+     * ally or a friend, the more so if the player dislikes the victim
+     * itself.  A player that hates the victim does it for nothing for
+     * a friend.
+     *
+     * @param player The {@code Player} asked to declare war.
+     * @param asker The {@code Player} asking.
+     * @param victim The {@code Player} to declare war on.
+     * @return The price in gold, or INCITE_REFUSED when the player
+     *     will not do it at any price.
+     */
+    public static int inciteCost(Player player, Player asker, Player victim) {
+        if (victim == null || asker == null) return INCITE_REFUSED;
         switch (player.getStance(victim)) {
-        case ALLIANCE:
-            return INVALID_TRADE_ITEM;
-        case WAR: // Not invalid, other player may not know our stance
+        case WAR: // Already at war, nothing to give up
             return 0;
+        case ALLIANCE: // Nobody attacks its own ally for money
+            return INCITE_REFUSED;
         default:
             break;
         }
-        // FIXME: magic#, needs rebalancing
-        return -(int)Math.round(50.0 / player.getStrengthRatio(victim, false));
+        if (Player.boundStance(player, victim) != null
+            || player.getStance(asker) == Stance.WAR
+            || player.hasBeenBetrayedBy(asker)) return INCITE_REFUSED;
+
+        // The strength of natives is not summarized: a base price.
+        final double ratio = (victim.isEuropean())
+            ? player.getStrengthRatio(victim, false) : -1.0;
+        double price;
+        if (ratio < 0.0 || ratio >= 1.0) { // Strength unknown
+            price = INCITE_BASE_PRICE;
+        } else if (ratio < 0.2) { // Hopeless
+            return INCITE_REFUSED;
+        } else {
+            price = INCITE_BASE_PRICE * (1.0 - ratio) / ratio;
+        }
+
+        // Favour for the asker.
+        double factor = 1.0;
+        if (player.getStance(asker) == Stance.ALLIANCE) factor -= 0.5;
+        switch (player.getTension(asker).getLevel()) {
+        case HAPPY:      factor -= 0.25; break;
+        case CONTENT:    break;
+        case DISPLEASED: factor += 0.5; break;
+        default:         factor += 1.0; break; // Angry, hateful
+        }
+        // Own grudge against the victim.
+        final Tension.Level grudge = player.getTension(victim).getLevel();
+        switch (grudge) {
+        case HATEFUL:    factor -= 0.75; break;
+        case ANGRY:      factor -= 0.5; break;
+        case DISPLEASED: factor -= 0.25; break;
+        case HAPPY:      factor += 0.5; break;
+        default:         break;
+        }
+        if (grudge == Tension.Level.HATEFUL
+            && (player.getStance(asker) == Stance.ALLIANCE
+                || player.getTension(asker).getLevel() == Tension.Level.HAPPY)) {
+            return 0; // Gladly, for a friend
+        }
+        factor = Math.max(0.0, factor);
+        return (int)Math.min(INCITE_MAX_PRICE, Math.round(price * factor));
+    }
+
+    /**
+     * What it is worth to a player that another declares war on a
+     * victim.
+     *
+     * @param player The {@code Player} asking.
+     * @param victim The {@code Player} to declare war on.
+     * @return The value in gold, or INVALID_TRADE_ITEM.
+     */
+    public static int inciteValue(Player player, Player victim) {
+        if (player.getStance(victim) == Stance.ALLIANCE
+            || Player.boundStance(player, victim) == Stance.ALLIANCE) {
+            return INVALID_TRADE_ITEM; // Never against our own ally
+        }
+        int value = (player.getStance(victim) == Stance.WAR)
+            ? INCITE_BASE_PRICE : 0;
+        switch (player.getTension(victim).getLevel()) {
+        case HATEFUL:    value += INCITE_BASE_PRICE / 2; break;
+        case ANGRY:      value += INCITE_BASE_PRICE / 4; break;
+        default:         break;
+        }
+        return value;
     }
     
 

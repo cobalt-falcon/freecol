@@ -1,14 +1,11 @@
 package net.sf.freecol.client.gui.images;
 
-import java.awt.AlphaComposite;
-import java.awt.Graphics2D;
 import java.awt.image.BufferedImage;
 
 import net.sf.freecol.client.gui.ImageLibrary;
 import net.sf.freecol.common.model.Direction;
 import net.sf.freecol.common.resources.ImageCache;
 import net.sf.freecol.common.resources.ImageResource;
-import net.sf.freecol.common.util.ImageUtils;
 
 /**
  * Class for generating the combined animated images for river deltas.
@@ -41,8 +38,8 @@ public final class DeltaAnimationImageCreator {
         
         final String generatedKey = waterImageResource.getCachingKey() + ".riverDelta." + direction + "." + waterVariationNumber + "$gen";
         final BufferedImage result = imageCache.getCachedImageOrGenerate(generatedKey, lib.getTileSize(), false, waterVariationNumber, () -> {
-            final BufferedImage riverPebblesImage = riverPebblesImageResource.getImage(lib.getTileSize(), false);
-            final BufferedImage waterImage = waterImageResource.getVariation(waterVariationNumber).getImage(lib.getTileSize(), false);
+            final BufferedImage riverPebblesImage = imageCache.getCachedImage(riverPebblesImageResource, lib.getTileSize(), false, 0);
+            final BufferedImage waterImage = imageCache.getCachedImage(waterImageResource, lib.getTileSize(), false, waterVariationNumber);
             final String riverWaterMaskKey = "image.mask.river.delta." + direction.toString().toLowerCase();
             final BufferedImage riverWaterMaskImage = this.imageCache.getSizedImage(riverWaterMaskKey, lib.getTileSize(), false);
             final String riverPebblesMaskKey = "image.mask.river.delta.pebbles." + direction.toString().toLowerCase();
@@ -97,16 +94,6 @@ public final class DeltaAnimationImageCreator {
             throw new IllegalArgumentException("All images should be of the same size.");
         }
 
-        final BufferedImage maskedPebblesImage = ImageUtils.imageWithAlphaFromMask(pebblesImage, riverPebblesMaskImage);
-        final BufferedImage maskedWaterImage = ImageUtils.imageWithAlphaFromMask(waterImage, riverWaterMaskImage);
-        
-        final BufferedImage riverAndPebblesImage = ImageUtils.createBufferedImage(width, height);
-        final Graphics2D g2d = riverAndPebblesImage.createGraphics();
-        g2d.drawImage(maskedPebblesImage, 0, 0, null);
-        g2d.setComposite(AlphaComposite.getInstance(AlphaComposite.SRC_OVER, 0.9f));
-        g2d.drawImage(maskedWaterImage, 0, 0, null);
-        g2d.dispose();
-
-        return ImageUtils.imageWithAlphaFromMask(riverAndPebblesImage, tileMask);
+        return RiverSurfaceImageCreator.compose(pebblesImage, waterImage, riverWaterMaskImage, riverPebblesMaskImage, tileMask);
     }
 }

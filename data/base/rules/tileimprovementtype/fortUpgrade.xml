@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- One rules type per file; see data/base/how-to.md, "Rules folders". -->
+<!-- A pioneer upgrades a small fort of its own to a large fort, which
+     also holds the tiles around it (2026-12-13).  40 tools, 6 extra
+     turns.  The large fort takes the look of the upgrader's culture. -->
+<tile-improvement-types>
+  <tile-improvement-type id="model.improvement.fortUpgrade"
+                         add-work-turns="6" magnitude="1"
+                         required-role="model.role.pioneer"
+                         expended-amount="2"
+                         zIndex="0">
+    <scope method-name="isWater" method-value="false" />
+  </tile-improvement-type>
+</tile-improvement-types>

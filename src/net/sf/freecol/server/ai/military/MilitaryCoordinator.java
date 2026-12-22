@@ -22,6 +22,7 @@ package net.sf.freecol.server.ai.military;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Collections;
+import java.util.Comparator;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.IdentityHashMap;
@@ -116,6 +117,18 @@ public final class MilitaryCoordinator {
         keepUnitsInColonies(defensiveMap.getAttackedColonies(), artilleryUnits, always());        
         keepUnitsInColonies(defensiveMap.getAttackedColonies(), dragoonUnits, maxDefenders(1));
         
+        final int garrison = player.getGarrison();
+        if (garrison > 0) { // Whoever is there stays there
+            keepUnitsInColonies(ourColonies, otherMilitaryUnits, maxDefenders(garrison));
+            keepUnitsInColonies(ourColonies, artilleryUnits, maxDefenders(garrison));
+            keepUnitsInColonies(ourColonies, dragoonUnits, maxDefenders(garrison));
+            placeUnitsInColonies(ourColonies, dragoonUnits, maxDefenders(garrison));
+        }
+
+        if (player.isOnCampaign()) {
+            attackEnemySettlements(artilleryUnits, dragoonUnits);
+        }
+
         if (player.isAggressive()) {
             final List<AIColony> importantWaterColonies = defensiveMap.getColoniesExposedWater().stream()
                     .filter(ac -> ac.getColony().getUnitCount() > 3)
@@ -155,7 +168,9 @@ public final class MilitaryCoordinator {
         counterattackAllEnemyUnitsReachableInTurns(dragoonUnits, 1);
         counterattackAllEnemyUnitsReachableInTurns(dragoonUnits, 2);
         
-        attackEnemySettlements(artilleryUnits, dragoonUnits);
+        if (!player.isOnCampaign() && player.isAttackingSettlements()) {
+            attackEnemySettlements(artilleryUnits, dragoonUnits);
+        }
         
         keepUnitsInColonies(defensiveMap.getAttackedColonies(), dragoonUnits, always());
         keepUnitsInColonies(defensiveMap.getThreatenedColonies(), artilleryUnits, always());
@@ -176,7 +191,12 @@ public final class MilitaryCoordinator {
     }
 
     private void attackEnemySettlements(Set<AIUnit> artilleryUnits, Set<AIUnit> dragoonUnits) {
-        for (AIUnit artillery : new HashSet<>(artilleryUnits)) {
+        // Units that are on their way go on, before others join.
+        final List<AIUnit> artilleries = new ArrayList<>(artilleryUnits);
+        artilleries.sort(Comparator.comparing((AIUnit au) ->
+                !(au.getMission() instanceof UnitSeekAndDestroyMission))
+            .thenComparing(au -> au.getUnit().getId()));
+        for (AIUnit artillery : artilleries) {
             if (dragoonUnits.isEmpty()) {
                 continue;
             }
@@ -222,10 +242,24 @@ public final class MilitaryCoordinator {
             dragoonUnits.remove(escort);
             unusedUnits.remove(escort);
             
-            // TODO: Consider sending a second escort if dragoonUnits.size() / 2 > artilleryUnits.size()
-
             settlementAttackers.add(artillery);
         }
+
+        // Dragoons without other work join the attack.
+        targetedEnemySettlements.forEach((target, attackers) -> {
+            if (attackers.isEmpty()) return;
+            for (AIUnit dragoon : new ArrayList<>(dragoonUnits)) {
+                if (attackers.size() > target.getUnitCount()) break;
+                if (dragoon.getUnit().getTile() == null
+                        || getTurnsToReach(dragoon.getUnit(), target) > 8) {
+                    continue;
+                }
+                dragoon.changeMission(new UnitSeekAndDestroyMission(dragoon.getAIMain(), dragoon, target));
+                dragoonUnits.remove(dragoon);
+                unusedUnits.remove(dragoon);
+                attackers.add(dragoon);
+            }
+        });
     }
     
     private int getTurnsToReach(Unit unit, Location location) {

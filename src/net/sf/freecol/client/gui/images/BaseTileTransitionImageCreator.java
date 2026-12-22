@@ -62,6 +62,10 @@ public final class BaseTileTransitionImageCreator {
             // No transition needed in these cases.
             return null;
         }
+
+        // Keep the land tile's own ground right up to its edge. The adjoining
+        // water tile carries the ground extension followed by the beach strip.
+        if (tile.isLand() && !borderingTile.isLand()) return null;
         
         if (tile.getType() == borderingTile.getType()
                 && !renderSpecialTransition) {
@@ -138,7 +142,11 @@ public final class BaseTileTransitionImageCreator {
          * Using direction.ordinal() as the cached variation in order to get different
          * image cache hash values.
          */
-        final BufferedImage transitionImage = imageCache.getCachedImageOrGenerate(transitionKey, lib.getTileSize(), false, direction.ordinal(), () -> {
+        final boolean coastalTransition = tile.isLand() != borderingTile.isLand()
+            || beachTransitionNe || beachTransitionSw;
+        final boolean landExtension = !tile.isLand() && borderingTile.isLand();
+        final String cacheKey = transitionKey + (coastalTransition ? "$coast" : "");
+        final BufferedImage transitionImage = imageCache.getCachedImageOrGenerate(cacheKey, lib.getTileSize(), false, direction.ordinal(), () -> {
             
             /*
              * Uses variation 0 to get the same variation every time as this reduces the amount
@@ -201,10 +209,39 @@ public final class BaseTileTransitionImageCreator {
             }
             
             final BufferedImage terrainMaskImage = imageCache.getCachedImage(terrainMaskResource, lib.getTileSize(), false, maskVariationNumber);
-            return ImageUtils.imageWithAlphaFromMask(transitionTileImage, terrainMaskImage);
+            final BufferedImage result = ImageUtils.imageWithAlphaFromMask(transitionTileImage, terrainMaskImage);
+            if (coastalTransition) {
+                final BufferedImage shoreMask = landExtension
+                    ? imageCache.getSizedImage("image.mask.beach." + direction.toString().toLowerCase(), lib.getTileSize(), false)
+                    : null;
+                sharpenCoastalTransition(result, shoreMask);
+            }
+            return result;
         });
 
         return transitionImage;
+    }
+
+    /** Keep land-to-land blending soft, but avoid airbrushed sand/land borders. */
+    private static void sharpenCoastalTransition(BufferedImage image, BufferedImage shoreMask) {
+        final int width = image.getWidth(), height = image.getHeight();
+        final int[] pixels = image.getRGB(0, 0, width, height, null, 0, width);
+        final int[] shore = shoreMask == null ? null : shoreMask.getRGB(0, 0, width, height, null, 0, width);
+        for (int i = 0; i < pixels.length; i++) {
+            final int alpha = pixels[i] >>> 24;
+            if (alpha == 0) continue;
+            final float start = shore == null ? 0.34f : 0.08f;
+            final float t = Math.max(0f, Math.min(1f, (alpha / 255f - start) / (shore == null ? 0.32f : 0.34f)));
+            float coverage = t * t * (3f - 2f * t);
+            if (shore != null) {
+                // Stop the extended ground before the wet sand, surf and rocks.
+                final float edge = Math.max(0f, Math.min(1f, ((shore[i] >>> 24) / 255f - 0.18f) / 0.18f));
+                coverage *= 1f - edge * edge * (3f - 2f * edge);
+            }
+            final int opacity = Math.round(coverage * 255f);
+            pixels[i] = (pixels[i] & 0x00ffffff) | (opacity << 24);
+        }
+        image.setRGB(0, 0, width, height, pixels, 0, width);
     }
 
     /**

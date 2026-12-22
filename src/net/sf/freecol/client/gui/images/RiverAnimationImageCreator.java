@@ -1,9 +1,9 @@
 package net.sf.freecol.client.gui.images;
 
-import java.awt.AlphaComposite;
 import java.awt.Graphics2D;
-import java.awt.RenderingHints;
+import java.awt.Dimension;
 import java.awt.image.BufferedImage;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.stream.Collectors;
 
@@ -57,8 +57,8 @@ public final class RiverAnimationImageCreator {
         
         final String generatedKey = riverWaterImageResource.getCachingKey() + ".river." + minorString + directionsToString(minorToMajorTransitions) + "." + riverVariationKey + "$gen";
         final BufferedImage result = imageCache.getCachedImageOrGenerate(generatedKey, lib.getTileSize(), false, riverVariationNumber, () -> {
-            final BufferedImage riverPebblesImage = riverPebblesImageResource.getImage(lib.getTileSize(), false);
-            final BufferedImage riverWaterImage = riverWaterImageResource.getVariation(riverVariationNumber).getImage(lib.getTileSize(), false);
+            final BufferedImage riverPebblesImage = imageCache.getCachedImage(riverPebblesImageResource, lib.getTileSize(), false, 0);
+            final BufferedImage riverWaterImage = imageCache.getCachedImage(riverWaterImageResource, lib.getTileSize(), false, riverVariationNumber);
             final String riverMaskKey = "image.mask.river" + minorString + (riverVariationKey.isEmpty() ? "" : "." + riverVariationKey);
             final BufferedImage baseMaskImage = this.imageCache.getSizedImage(riverMaskKey, lib.getTileSize(), false);
             final BufferedImage maskImage = createRiverMaskImageWithTransitions(baseMaskImage, minorToMajorTransitions);
@@ -75,7 +75,39 @@ public final class RiverAnimationImageCreator {
         return ImageCache.getImageResource(key);
     }
 
+    /** Static editor thumbnail, composed from the same artwork as the map. */
+    public BufferedImage getRiverPreview(String style, Dimension size) {
+        if (style == null || !style.matches("[012]{4}")) {
+            throw new IllegalArgumentException("Invalid river style: " + style);
+        }
+        final List<Direction> connections = new ArrayList<>();
+        final List<Direction> widening = new ArrayList<>();
+        final boolean minor = style.indexOf('1') >= 0;
+        for (int i = 0; i < 4; i++) {
+            final Direction direction = Direction.longSides.get(i);
+            if (style.charAt(i) != '0') connections.add(direction);
+            if (minor && style.charAt(i) == '2') widening.add(direction);
+        }
+        final ImageResource water = ImageCache.getImageResource("image.tile.river.water");
+        return imageCache.getCachedImageOrGenerate(water.getCachingKey() + ".preview." + style,
+                size, false, 0, () -> {
+            final String directions = directionsToString(connections);
+            final String maskKey = "image.mask.river" + (minor ? ".minor" : "")
+                    + (directions.isEmpty() ? "" : "." + directions);
+            final BufferedImage mask = createRiverMaskImageWithTransitions(
+                    imageCache.getSizedImage(maskKey, size, false), widening, size);
+            return generateImage(imageCache.getCachedImage(getRiverPebblesImageResource(), size, false, 0),
+                    imageCache.getCachedImage(water, size, false, 0), 0, mask,
+                    imageCache.getSizedImage("image.mask", size, false));
+        });
+    }
+
     private BufferedImage createRiverMaskImageWithTransitions(BufferedImage baseMaskImage, List<Direction> minorToMajorTransitions) {
+        return createRiverMaskImageWithTransitions(baseMaskImage, minorToMajorTransitions, lib.getTileSize());
+    }
+
+    private BufferedImage createRiverMaskImageWithTransitions(BufferedImage baseMaskImage,
+            List<Direction> minorToMajorTransitions, Dimension size) {
         if (minorToMajorTransitions.isEmpty()) {
             return baseMaskImage;
         }
@@ -84,7 +116,7 @@ public final class RiverAnimationImageCreator {
         g2d.drawImage(baseMaskImage, 0, 0, null);
         for (Direction d : minorToMajorTransitions) {
             final String riverMaskKey = "image.mask.river.to_major." + d.toString().toLowerCase();
-            final BufferedImage maskImage = this.imageCache.getSizedImage(riverMaskKey, lib.getTileSize(), false);
+            final BufferedImage maskImage = this.imageCache.getSizedImage(riverMaskKey, size, false);
             g2d.drawImage(maskImage, 0, 0, null);
         }
         g2d.dispose();
@@ -137,8 +169,7 @@ public final class RiverAnimationImageCreator {
      *      water image given above.
      * @param riverMaskImage A mask to be applied to the water image in
      *      order to make the pebbles visible below the water. In addition, an
-     *      enlarged (and less transparent) version of this mask is used for
-     *      masking the pebbles.
+     *      fixed one-logical-pixel neighbourhood supplies the narrow earthy bank.
      * @param tileMask A center tile mask. This is used to ensure that
      *      no pixels are out of bounds of the base tile.
      * @return A base tile image fitting inside the standard "diamond".
@@ -161,34 +192,6 @@ public final class RiverAnimationImageCreator {
             throw new IllegalArgumentException("All images should be of the same size.");
         }
 
-        final BufferedImage maskedInputImage = ImageUtils.imageWithAlphaFromMask(waterImage, riverMaskImage);
-        
-        
-        final BufferedImage riverAndPebblesImage = ImageUtils.createBufferedImage(width, height);
-        final Graphics2D g2d = riverAndPebblesImage.createGraphics();
-        g2d.drawImage(pebblesImage, 0, 0, null); // TODO: Perhaps without pebbles for minor river?
-        g2d.setComposite(AlphaComposite.getInstance(AlphaComposite.SRC_OVER, 0.9f));
-        g2d.drawImage(maskedInputImage, 0, 0, null);
-        g2d.dispose();
-
-        final BufferedImage largerRiverMaskImage = toLargerMaskWithLessTransparency(riverMaskImage, width, height);
-        final BufferedImage resultImage = ImageUtils.imageWithAlphaFromMask(riverAndPebblesImage, largerRiverMaskImage);       
-
-        return ImageUtils.imageWithAlphaFromMask(resultImage, tileMask);
-    }
-    
-    private static BufferedImage toLargerMaskWithLessTransparency(BufferedImage riverMaskImage, int origWidth, int origHeight) {
-        final int largerWidth = (int) (origWidth * 1.25f);
-        final int largerHeight = (int) (origHeight * 1.25f);
-        final BufferedImage expandedRiverMaskImage = ImageUtils.createBufferedImage(largerWidth, largerHeight);
-        final Graphics2D expandedRiverMaskImageG2d = expandedRiverMaskImage.createGraphics();
-        expandedRiverMaskImageG2d.setRenderingHint(RenderingHints.KEY_INTERPOLATION, RenderingHints.VALUE_INTERPOLATION_BICUBIC);
-        expandedRiverMaskImageG2d.drawImage(riverMaskImage, 0, 0, largerWidth, largerHeight, null);
-
-        final int x = (largerWidth - origWidth) / 2;
-        final int y = (largerHeight - origHeight) / 2;
-        expandedRiverMaskImageG2d.drawImage(riverMaskImage, x, y, origWidth, origHeight, null);
-        expandedRiverMaskImageG2d.dispose();
-        return expandedRiverMaskImage.getSubimage(x, y, origWidth, origHeight);
+        return RiverSurfaceImageCreator.compose(pebblesImage, waterImage, riverMaskImage, null, tileMask);
     }
 }

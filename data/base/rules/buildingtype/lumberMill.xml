@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- One rules type per file; see data/base/how-to.md, "Rules folders". -->
+<building-types>
+  <building-type id="model.building.lumberMill"
+                 extends="model.building.carpenterHouse"
+                 upgrades-from="model.building.carpenterHouse"
+                 competence-factor="2" rebel-factor="2"
+                 required-population="3" upkeep="10">
+    <production>
+      <input goods-type="model.goods.lumber" value="6"/>
+      <output goods-type="model.goods.hammers" value="6"/>
+    </production>
+    <required-goods id="model.goods.hammers"
+                    value="52"/>
+    <modifier id="model.modifier.tileTypeChangeProduction"
+              type="multiplicative" value="3">
+      <scope type="model.goods.lumber"/>
+    </modifier>
+  </building-type>
+</building-types>

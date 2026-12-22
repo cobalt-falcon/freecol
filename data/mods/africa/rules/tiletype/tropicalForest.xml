@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<tile-types>
+  <tile-type id="model.tile.tropicalForest" basic-move-cost="6" basic-work-turns="6" is-forest="true">
+    <gen humidity-minimum="25" humidity-maximum="70" temperature-minimum="30" temperature-maximum="40" altitude-minimum="1" altitude-maximum="1" />
+    <modifier id="model.modifier.defence" index="50" type="percentage" value="50" />
+    <production unattended="true">
+      <output goods-type="model.goods.grain" value="2" />
+    </production>
+    <production>
+      <output goods-type="model.goods.grain" value="3" />
+    </production>
+    <production>
+      <output goods-type="model.goods.sugar" value="1" />
+    </production>
+    <production>
+      <output goods-type="model.goods.lumber" value="4" />
+    </production>
+    <resource type="model.resource.lumber" probability="100" />
+    <disaster id="model.disaster.hurricane" probability="100" />
+    <ability id="model.ability.ambushTerrain" value="true" />
+    <production>
+      <output goods-type="model.goods.ivory" value="1" />
+    </production>
+    <production>
+      <output goods-type="model.goods.spices" value="2" />
+    </production>
+    <resource type="model.resource.pepper" probability="24" />
+    <resource type="model.resource.elephants" probability="15" />
+  </tile-type>
+</tile-types>

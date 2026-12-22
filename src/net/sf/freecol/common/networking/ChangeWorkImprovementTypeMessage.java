@@ -24,6 +24,7 @@ import javax.xml.stream.XMLStreamException;
 import net.sf.freecol.common.io.FreeColXMLReader;
 import net.sf.freecol.common.model.Ability;
 import net.sf.freecol.common.model.Game;
+import net.sf.freecol.common.model.Fort;
 import net.sf.freecol.common.model.Tile;
 import net.sf.freecol.common.model.TileImprovement;
 import net.sf.freecol.common.model.TileImprovementType;
@@ -119,6 +120,12 @@ public class ChangeWorkImprovementTypeMessage extends AttributeMessage {
                 + improvementId);
         } else if (!type.isTileTypeAllowed(tile.getType())) {
             return serverPlayer.clientError("ImprovementType not allowed on tile: "
+                + improvementId);
+        } else if (Fort.isFortImprovement(type)
+            && tile.getTileImprovement(type) == null
+            && (!tile.isImprovementTypeAllowed(type)
+                || !Fort.canWork(unit, type))) {
+            return serverPlayer.clientError("Can not build a fort here: "
                 + improvementId);
         } else if ((improvement = tile.getTileImprovement(type)) == null) {
             if (!type.isWorkerAllowed(unit)) {

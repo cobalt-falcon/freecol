@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<goods-types>
+  <!-- What a mason makes. Counts as hammers, as grain and fish count as food. -->
+  <goods-type id="model.goods.stonework" is-farmed="false"
+              made-from="model.goods.stone" stored-as="model.goods.hammers"
+              ignore-limit="true" storable="false" price="20"/>
+</goods-types>

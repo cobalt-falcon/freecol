@@ -216,7 +216,7 @@ public abstract class UnitLocation extends FreeColGameObject implements Location
      *
      * @return The first {@code Unit}.
      */
-    public final Unit getFirstUnit() {
+    public Unit getFirstUnit() {
         return first(getUnits());
     }
 

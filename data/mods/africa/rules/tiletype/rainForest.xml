@@ -1,0 +1,34 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<tile-types>
+  <tile-type id="model.tile.rainForest" basic-move-cost="9" basic-work-turns="7" is-forest="true">
+    <gen humidity-minimum="50" humidity-maximum="100" temperature-minimum="10" temperature-maximum="40" altitude-minimum="1" altitude-maximum="1" />
+    <modifier id="model.modifier.defence" index="50" type="percentage" value="75" />
+    <production unattended="true">
+      <output goods-type="model.goods.grain" value="2" />
+      <output goods-type="model.goods.sugar" value="1" />
+    </production>
+    <production>
+      <output goods-type="model.goods.grain" value="2" />
+    </production>
+    <production>
+      <output goods-type="model.goods.sugar" value="1" />
+    </production>
+    <production>
+      <output goods-type="model.goods.lumber" value="4" />
+    </production>
+    <production>
+      <output goods-type="model.goods.ore" value="1" />
+    </production>
+    <resource type="model.resource.minerals" probability="100" />
+    <disaster id="model.disaster.disease" probability="100" />
+    <ability id="model.ability.ambushTerrain" value="true" />
+    <production>
+      <output goods-type="model.goods.ivory" value="1" />
+    </production>
+    <production>
+      <output goods-type="model.goods.spices" value="1" />
+    </production>
+    <resource type="model.resource.pepper" probability="18" />
+    <resource type="model.resource.elephants" probability="20" />
+  </tile-type>
+</tile-types>

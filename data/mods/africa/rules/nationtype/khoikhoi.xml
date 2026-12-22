@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<indian-nation-types>
+  <indian-nation-type number-of-settlements="high" id="model.nationType.khoikhoi" extends="camp" aggression="average">
+    <skill id="model.unit.expertFurTrapper" probability="22" />
+    <skill id="model.unit.expertFarmer" probability="14" />
+    <skill id="model.unit.seasonedScout" probability="8" />
+    <region id="model.region.south" />
+  </indian-nation-type>
+</indian-nation-types>

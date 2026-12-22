@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- One rules type per file; see data/base/how-to.md, "Rules folders". -->
+<european-nation-types>
+  <!-- this was the English player -->
+  <european-nation-type id="model.nationType.immigration"
+                        extends="model.nationType.default">
+    <modifier id="model.modifier.religiousUnrestBonus"
+              type="percentage" value="-33"/>
+    <!-- AI behaviour for this advantage (ids used by the AI; numbers are weights, 1 = neutral) -->
+    <ai-preference id="immigration" value="1.2"/> <!-- weight of immigration (crosses) production -->
+    <ai-preference id="aggressive" value="true"/> <!-- attack rather than defend -->
+  </european-nation-type>
+</european-nation-types>

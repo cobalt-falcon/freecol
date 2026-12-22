@@ -19,17 +19,19 @@
 
 package net.sf.freecol.client.gui.panel;
 
+import java.awt.Dimension;
 import java.awt.event.ActionEvent;
 import java.util.logging.Logger;
 
 import javax.swing.AbstractAction;
+import javax.swing.BorderFactory;
 import javax.swing.ImageIcon;
 import javax.swing.JLabel;
 
 import net.miginfocom.swing.MigLayout;
 import net.sf.freecol.client.FreeColClient;
 import net.sf.freecol.client.gui.FontLibrary;
-
+import net.sf.freecol.client.gui.ImageLibrary;
 
 /**
  * This panel is displayed when an imporantant event in the game has happened.
@@ -51,19 +53,34 @@ public final class EventPanel extends FreeColPanel {
                       String footer) {
         super(freeColClient, null,
               new MigLayout("wrap 1", "[center]", "[]20"));
-
+        
         JLabel headerLabel = new JLabel(header);
         headerLabel.setFont(FontLibrary.getScaledFont(Utility.FONTSPEC_TITLE, header));
-
-        JLabel imageLabel
-            = new JLabel(new ImageIcon(getImageLibrary().getScaledImage(key)));
-
+        
+        final Dimension available = getGUI().getMapViewDimension();
+        final float guiScale = getImageLibrary().getScaleFactor();
+        final var original = ImageLibrary.getUnscaledImage(key);
+        
+        final double scale = Math.min(1.0, Math.min(
+                Math.min(640 * guiScale, available.width * 0.85)
+                    / original.getWidth(),
+                Math.min(480 * guiScale, available.height * 0.65)
+                    / original.getHeight()));
+        
+        JLabel imageLabel = new JLabel(new ImageIcon(
+                getImageLibrary().getSizedImage(key, new Dimension(
+                        Math.max(1, (int) (original.getWidth() * scale)),
+                        Math.max(1, (int) (original.getHeight() * scale))))));
+        
+        imageLabel.setBorder(FreeColImageBorder.eventsBorder);
+        
         JLabel footerLabel = (footer == null) ? null : new JLabel(footer);
-
+        
         add(headerLabel);
         add(imageLabel);
         if (footerLabel != null) add(footerLabel);
-        add(okButton, "tag ok");
+        //add(okButton, "tag ok");
+        add(okButton, "align center");
 
         setEscapeAction(new AbstractAction() {
             @Override

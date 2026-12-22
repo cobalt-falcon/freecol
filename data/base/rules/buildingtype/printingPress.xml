@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- One rules type per file; see data/base/how-to.md, "Rules folders". -->
+<building-types>
+  <building-type id="model.building.printingPress"
+                 workplaces="0"
+                 upkeep="5">
+    <required-goods id="model.goods.hammers"
+                    value="52"/>
+    <required-goods id="model.goods.tools"
+                    value="20"/>
+    <modifier id="model.goods.bells" index="70"
+              type="percentage" value="50">
+      <scope ability-id="model.ability.person" match-negated="true"/>
+    </modifier>
+  </building-type>
+</building-types>

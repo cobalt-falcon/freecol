@@ -28,11 +28,14 @@ import net.sf.freecol.common.model.AbstractGoods;
 import net.sf.freecol.common.model.Building;
 import net.sf.freecol.common.model.BuildingType;
 import net.sf.freecol.common.model.Colony;
+import net.sf.freecol.common.model.FreeColGameObject;
 import net.sf.freecol.common.model.Game;
+import net.sf.freecol.common.model.Location;
 import net.sf.freecol.common.model.GoodsType;
 import net.sf.freecol.common.model.ModelMessage;
 import net.sf.freecol.common.model.Player;
 import net.sf.freecol.common.model.ProductionInfo;
+import net.sf.freecol.common.model.Stance;
 import net.sf.freecol.common.model.StringTemplate;
 import net.sf.freecol.common.model.Unit;
 import net.sf.freecol.common.model.UnitType;
@@ -202,9 +205,33 @@ public class ServerBuilding extends Building implements TurnTaker {
      * @param cs A {@code ChangeSet} to update.
      */
     private void csRepairUnits(ChangeSet cs) {
+        final Player owner = getOwner();
         for (Unit unit : transform(getTile().getUnits(), u ->
                 (u.isDamaged()
                     && getType().hasAbility(Ability.REPAIR_UNITS, u.getType())))) {
+            final Player shipOwner = unit.getOwner();
+            if (shipOwner != owner
+                && (owner.getStance(shipOwner) != Stance.ALLIANCE
+                    || shipOwner.getStance(owner) != Stance.ALLIANCE)) {
+                // No longer an ally: the ship must finish its repair
+                // elsewhere.
+                final Location repair = unit.getRepairLocation();
+                final Location loc = (repair instanceof Colony)
+                    ? repair.getTile() : repair;
+                unit.setLocation(loc);//-vis(shipOwner)
+                cs.add(See.only(shipOwner), (FreeColGameObject)loc);
+                cs.add(See.perhaps().always(shipOwner), getTile());
+                shipOwner.invalidateCanSeeTiles();//+vis(shipOwner)
+                cs.addMessage(shipOwner,
+                    new ModelMessage(ModelMessage.MessageType.UNIT_REPAIRED,
+                                     "model.unit.repairEvicted", unit)
+                        .addStringTemplate("%unit%", unit.getLabel())
+                        .addStringTemplate("%colony%",
+                            getColony().getLocationLabelFor(shipOwner))
+                        .addStringTemplate("%repairLocation%",
+                            repair.getLocationLabelFor(shipOwner)));
+                continue;
+            }
             ((ServerUnit) unit).csRepairUnit(cs);
         }
     }

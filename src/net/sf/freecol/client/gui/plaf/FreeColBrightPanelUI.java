@@ -24,16 +24,9 @@ import javax.swing.plaf.ComponentUI;
 import javax.swing.plaf.basic.BasicPanelUI;
 
 import net.sf.freecol.client.gui.ImageLibrary;
-import net.sf.freecol.common.util.ImageUtils;
 
 
-/**
- * Draw the "image.background.FreeColBrightPanel" resource as a tiled
- * background image.  BrightPanel is intended to provide a lighter
- * background than the default panel, and is used for panels that
- * might contain icons and text annotations, for example, many of the
- * subpanels in the ColonyPanel.
- */
+/** Shared wooden surface for the existing subpanel UI identifier. */
 public class FreeColBrightPanelUI extends BasicPanelUI {
 
     private static final FreeColBrightPanelUI sharedInstance = new FreeColBrightPanelUI();
@@ -45,9 +38,13 @@ public class FreeColBrightPanelUI extends BasicPanelUI {
     @Override
     public void paint(java.awt.Graphics g, javax.swing.JComponent c) {
         if (c.isOpaque()) {
-            ImageUtils.drawTiledImage(ImageLibrary.getBrightPanelBackground(),
-                                      g, c, null);
+            String key = (String) c.getClientProperty("backgroundImage");
+            LAFUtilities.drawTiledImage(
+                    key == null
+                        ? ImageLibrary.getBrightPanelBackground()
+                        : ImageLibrary.getUnscaledImage(key),
+                    g, c, null);
         }
     }
-
+    
 }

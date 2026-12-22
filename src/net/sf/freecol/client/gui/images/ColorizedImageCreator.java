@@ -24,6 +24,7 @@ import java.awt.Dimension;
 import java.awt.image.BufferedImage;
 
 import net.sf.freecol.common.resources.ImageCache;
+import net.sf.freecol.common.resources.ImageResource;
 
 /**
  * Colorizes an image.
@@ -46,10 +47,23 @@ public final class ColorizedImageCreator {
      * @return A new image with the hue of the given color applied.
      */
     public BufferedImage getColorizedImage(String key, float scalingFactor, Color color) {
+        final ImageCache.Generation token = imageCache.captureGeneration();
         final String compositeKey = "colorized##" + key + "##" + Integer.toHexString(color.getRGB());
         final BufferedImage image = this.imageCache.getScaledImage(key, scalingFactor, false);
         return imageCache.getCachedImageOrGenerate(compositeKey, new Dimension(image.getWidth(), image.getHeight()), false, 0, () -> {
             return colorize(image, color);
+        }, token);
+    }
+
+    /** Capture resource/scale/color on the caller; only immutable image work runs later. */
+    public void prepareColorizedImage(String key, float scale, Color color) {
+        final ImageResource resource = ImageCache.getImageResource(key);
+        final Dimension size = resource.getScaledImageSize(scale);
+        if (size == null) return;
+        final String compositeKey = "colorized##" + key + "##" + Integer.toHexString(color.getRGB());
+        imageCache.prepareGeneratedImage(compositeKey, size, token -> {
+            BufferedImage base = imageCache.getScaledImage(resource, scale, false, token);
+            return base == null ? null : colorize(base, color);
         });
     }
 

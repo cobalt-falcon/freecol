@@ -30,7 +30,10 @@ import java.awt.Insets;
 import java.awt.Rectangle;
 import java.awt.image.BufferedImage;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.List;
+import java.util.Map;
+import java.util.TreeMap;
 
 import javax.swing.border.AbstractBorder;
 
@@ -46,12 +49,13 @@ public class FreeColImageBorder extends AbstractBorder implements FreeColBorder 
     private static final List<FreeColImageBorder> borders = new ArrayList<>();
     
     public static final FreeColImageBorder panelWithoutShadowBorder = new FreeColImageBorder("image.border.panel.noshadow");
-    public static final FreeColImageBorder panelBorder = new FreeColImageBorder("image.border.panel");    
+    public static final FreeColImageBorder panelBorder = new FreeColImageBorder("image.border.panel");
+    public static final FreeColImageBorder eventsBorder = new FreeColImageBorder("image.border.events");
+    public static final FreeColImageBorder mainMenuBorder = new FreeColImageBorder("image.border.mainMenu");
     public static final FreeColImageBorder buttonBorder = new FreeColImageBorder("image.border.button");
     public static final FreeColImageBorder simpleButtonBorder = new FreeColImageBorder("image.border.button.simple");
     public static final FreeColImageBorder menuBarBorder = new FreeColImageBorder("image.border.menu");
     public static final FreeColImageBorder woodenPanelBorder = new FreeColImageBorder("image.border.wooden");
-    
     public static final FreeColImageBorder colonyWarehouseBorder = new FreeColImageBorder("image.border.colonyWarehouse");
     public static final FreeColImageBorder colonyPanelBorder = new FreeColImageBorder("image.border.colony.panel");
     public static final FreeColImageBorder innerColonyPanelBorder = new FreeColImageBorder("image.border.colony.panel.inner");
@@ -154,6 +158,13 @@ public class FreeColImageBorder extends AbstractBorder implements FreeColBorder 
 
     private FreeColImageBorder(String baseKey) {
         this(baseKey, false);
+    }
+
+    /** Existing border painters, identified by resource key for debug previews. */
+    public static Map<String, FreeColImageBorder> getRegisteredBorders() {
+        Map<String, FreeColImageBorder> result = new TreeMap<>();
+        for (FreeColImageBorder border : borders) result.put(border.baseKey, border);
+        return Collections.unmodifiableMap(result);
     }
     
 
@@ -447,24 +458,32 @@ public class FreeColImageBorder extends AbstractBorder implements FreeColBorder 
         final int bottomRightCornerWidth = getWidth(bottomRightCornerImage);
         final int bottomRightCornerHeight = getHeight(bottomRightCornerImage);
 
+        // A colony connector can be wider than its corner. Edges must join at
+        // the same reserved extent used to position that corner, not extend
+        // underneath its transparent margins.
+        final int topLeftExtent = Math.max(insets.left, topLeftCornerWidth);
+        final int topRightExtent = Math.max(insets.right, topRightCornerWidth);
+        final int bottomLeftExtent = Math.max(insets.left, bottomLeftCornerWidth);
+        final int bottomRightExtent = Math.max(insets.right, bottomRightCornerWidth);
+
         // Add the image border
         if (topStartImage != null) {
-            final int w = Math.min(topStartWidth, width - topLeftCornerWidth - topRightCornerWidth);
+            final int w = Math.min(topStartWidth, width - topLeftExtent - topRightExtent);
             fillTexture(g2, topStartImage,
-                        x + topLeftCornerWidth,
+                        x + topLeftExtent,
                         y + insets.top - topStartHeight,
                         w,
                         topStartHeight);
         }
         if (topImage != null) {
             fillTexture(g2, topImage,
-                        x + topLeftCornerWidth + topStartWidth,
+                        x + topLeftExtent + topStartWidth,
                         y + insets.top - topHeight,
-                        width - topLeftCornerWidth - topRightCornerWidth - topStartWidth - topEndWidth,
+                        width - topLeftExtent - topRightExtent - topStartWidth - topEndWidth,
                         topHeight);
         }
         if (topEndImage != null) {
-            final int w = Math.min(topEndWidth, width - topLeftCornerWidth - topRightCornerWidth - topStartWidth);
+            final int w = Math.min(topEndWidth, width - topLeftExtent - topRightExtent - topStartWidth);
             fillTexture(g2, topEndImage,
                         x + width - Math.max(insets.right, topRightCornerWidth) - w,
                         y + insets.top - topEndHeight,
@@ -495,22 +514,22 @@ public class FreeColImageBorder extends AbstractBorder implements FreeColBorder 
                         h);
         }
         if (bottomStartImage != null) {
-            final int w = Math.min(bottomStartWidth, width - bottomLeftCornerWidth - bottomRightCornerWidth);
+            final int w = Math.min(bottomStartWidth, width - bottomLeftExtent - bottomRightExtent);
             fillTexture(g2, bottomStartImage,
-                        x + bottomLeftCornerWidth,
+                        x + bottomLeftExtent,
                         y + height - insets.bottom,
                         w,
                         bottomStartHeight);
         }
         if (bottomImage != null) {
             fillTexture(g2, bottomImage,
-                        x + bottomLeftCornerWidth + bottomStartWidth,
+                        x + bottomLeftExtent + bottomStartWidth,
                         y + height - insets.bottom,
-                        width - bottomLeftCornerWidth - bottomRightCornerWidth - bottomStartWidth - bottomEndWidth,
+                        width - bottomLeftExtent - bottomRightExtent - bottomStartWidth - bottomEndWidth,
                         bottomHeight);
         }
         if (bottomEndImage != null) {
-            final int w = Math.min(bottomEndWidth, width - bottomLeftCornerWidth - bottomRightCornerWidth - bottomStartWidth);
+            final int w = Math.min(bottomEndWidth, width - bottomLeftExtent - bottomRightExtent - bottomStartWidth);
             fillTexture(g2, bottomEndImage,
                         x + width - Math.max(insets.right, bottomRightCornerWidth) - w,
                         y + height - insets.bottom,

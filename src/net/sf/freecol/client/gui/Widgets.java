@@ -34,7 +34,6 @@ import net.sf.freecol.client.FreeColClient;
 import net.sf.freecol.client.gui.SwingGUI.PopupPosition;
 import net.sf.freecol.client.gui.dialog.CaptureGoodsDialog;
 import net.sf.freecol.client.gui.dialog.ChooseFoundingFatherDialog;
-import net.sf.freecol.client.gui.dialog.ConfirmDeclarationDialog;
 import net.sf.freecol.client.gui.dialog.DifficultyDialog;
 import net.sf.freecol.client.gui.dialog.DumpCargoDialog;
 import net.sf.freecol.client.gui.dialog.EditOptionDialog;
@@ -46,6 +45,8 @@ import net.sf.freecol.client.gui.dialog.FreeColChoiceDialog;
 import net.sf.freecol.client.gui.dialog.FreeColConfirmDialog;
 import net.sf.freecol.client.gui.dialog.FreeColDialog;
 import net.sf.freecol.client.gui.dialog.FreeColStringInputDialog;
+import net.sf.freecol.client.gui.dialog.UnitTypeDialog;
+import net.sf.freecol.client.gui.dialog.ImageChoiceDialog;
 import net.sf.freecol.client.gui.dialog.GameOptionsDialog;
 import net.sf.freecol.client.gui.dialog.LoadDialog;
 import net.sf.freecol.client.gui.dialog.LoadingSavegameDialog;
@@ -82,6 +83,7 @@ import net.sf.freecol.client.gui.panel.PurchasePanel;
 import net.sf.freecol.client.gui.panel.RecruitPanel;
 import net.sf.freecol.client.gui.panel.ServerListPanel;
 import net.sf.freecol.client.gui.panel.StatisticsPanel;
+import net.sf.freecol.client.gui.panel.TestScreensPanel;
 import net.sf.freecol.client.gui.panel.TilePanel;
 import net.sf.freecol.client.gui.panel.TradeRouteInputPanel;
 import net.sf.freecol.client.gui.panel.TradeRoutePanel;
@@ -103,6 +105,7 @@ import net.sf.freecol.client.gui.panel.report.ReportIndianPanel;
 import net.sf.freecol.client.gui.panel.report.ReportLabourDetailPanel;
 import net.sf.freecol.client.gui.panel.report.ReportLabourPanel;
 import net.sf.freecol.client.gui.panel.report.ReportMilitaryPanel;
+import net.sf.freecol.client.gui.panel.report.ReportForcesPanel;
 import net.sf.freecol.client.gui.panel.report.ReportNavalPanel;
 import net.sf.freecol.client.gui.panel.report.ReportProductionPanel;
 import net.sf.freecol.client.gui.panel.report.ReportReligiousPanel;
@@ -260,6 +263,25 @@ public final class Widgets {
         return this.canvas.showFreeColDialog(dialog, pos);
     }
 
+    public Player getPlayerChoice(StringTemplate prompt, List<Player> players) {
+        if (players.isEmpty()) return null;
+        return this.canvas.showFreeColDialog(new net.sf.freecol.client.gui.dialog
+            .SwitchPlayerDialog(this.freeColClient, getFrame(), prompt, players), null);
+    }
+
+    public <T> T getImageChoice(StringTemplate prompt,
+                                List<ChoiceItem<T>> choices) {
+        if (choices.isEmpty()) return null;
+        return this.canvas.showFreeColDialog(new ImageChoiceDialog<T>(
+                this.freeColClient, getFrame(), prompt, choices), null);
+    }
+
+    public UnitType getUnitTypeChoice(List<UnitType> unitTypes) {
+        if (unitTypes.isEmpty()) return null;
+        return this.canvas.showFreeColDialog(
+            new UnitTypeDialog(this.freeColClient, getFrame(), unitTypes), null);
+    }
+
     /**
      * Show a modal dialog with a text field and a ok/cancel option.
      *
@@ -409,17 +431,6 @@ public final class Widgets {
     }
 
     /**
-     * Show a dialog to confirm a declaration of independence.
-     *
-     * @return A list of names for a new nation.
-     */
-    public List<String> showConfirmDeclarationDialog() {
-        ConfirmDeclarationDialog dialog
-            = new ConfirmDeclarationDialog(this.freeColClient, getFrame());
-        return this.canvas.showFreeColDialog(dialog, null);
-    }
-
-    /**
      * Show a panel showing the declaration of independence with
      * animated signature.
      *
@@ -543,8 +554,7 @@ public final class Widgets {
         EuropePanel panel
             = this.canvas.getExistingFreeColPanel(EuropePanel.class);
         if (panel == null) {
-            panel = new EuropePanel(this.freeColClient,
-                                    (this.canvas.getHeight() > 780));
+            panel = new EuropePanel(this.freeColClient);
             if (callback != null) panel.addClosingCallback(callback);
             this.canvas.showFreeColPanel(panel, PopupPosition.CENTERED, true);
         }
@@ -713,6 +723,20 @@ public final class Widgets {
      *
      * @param editable Should these options be editable.
      */
+    public void showOptionGroupDialog(OptionGroup group, boolean mapOptions,
+                                      boolean singlePlayer,
+                                      DialogHandler<OptionGroup> dialogHandler) {
+        final net.sf.freecol.client.gui.panel.FreeColPanel dialog = (mapOptions)
+            ? new MapGeneratorOptionsDialog(this.freeColClient, getFrame(), true, group)
+            : new GameOptionsDialog(this.freeColClient, getFrame(), true, group, singlePlayer);
+        if (dialog instanceof MapGeneratorOptionsDialog) {
+            ((MapGeneratorOptionsDialog)dialog).setDialogHandler(dialogHandler);
+        } else {
+            ((GameOptionsDialog)dialog).setDialogHandler(dialogHandler);
+        }
+        this.canvas.showFreeColPanel(dialog, PopupPosition.CENTERED, true);
+    }
+
     public void showMapGeneratorOptionsDialog(boolean editable, DialogHandler<OptionGroup> dialogHandler) {
         final MapGeneratorOptionsDialog dialog = new MapGeneratorOptionsDialog(this.freeColClient, getFrame(), editable);
         dialog.setDialogHandler(dialogHandler);
@@ -1024,6 +1048,11 @@ public final class Widgets {
                                             true);
     }
 
+    public FreeColPanel showTestScreensPanel() {
+        TestScreensPanel panel = new TestScreensPanel(this.freeColClient);
+        return this.canvas.showFreeColPanel(panel, PopupPosition.CENTERED, true);
+    }
+
     /**
      * Show the tile panel for a given tile.
      *
@@ -1224,6 +1253,17 @@ public final class Widgets {
             = this.canvas.getExistingFreeColPanel(ReportMilitaryPanel.class);
         if (panel == null) {
             panel = new ReportMilitaryPanel(this.freeColClient);
+            this.canvas.showFreeColPanel(panel, PopupPosition.CENTERED, true);
+        }
+        return panel;
+    }
+
+    public FreeColPanel showReportForcesPanel() {
+        Player player = this.freeColClient.getMyPlayer();
+        if (player == null || !(player.isColonial() || player.isRebel())) return null;
+        ReportForcesPanel panel = this.canvas.getExistingFreeColPanel(ReportForcesPanel.class);
+        if (panel == null) {
+            panel = new ReportForcesPanel(this.freeColClient);
             this.canvas.showFreeColPanel(panel, PopupPosition.CENTERED, true);
         }
         return panel;

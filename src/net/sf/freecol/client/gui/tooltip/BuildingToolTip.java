@@ -19,188 +19,126 @@
 
 package net.sf.freecol.client.gui.tooltip;
 
-import static net.sf.freecol.common.util.CollectionUtils.first;
-import static net.sf.freecol.common.util.CollectionUtils.sort;
-
+import java.awt.Color;
 import java.awt.Font;
+import java.awt.Graphics;
+import java.util.ArrayList;
 import java.util.List;
-
-import javax.swing.ImageIcon;
-import javax.swing.JLabel;
-import javax.swing.JToolTip;
-
+import javax.swing.*;
 import net.miginfocom.swing.MigLayout;
 import net.sf.freecol.client.FreeColClient;
-import net.sf.freecol.client.gui.FontLibrary;
-import net.sf.freecol.client.gui.ImageLibrary;
-import net.sf.freecol.client.gui.ModifierFormat;
-import net.sf.freecol.client.gui.label.ProductionLabel;
+import net.sf.freecol.client.gui.*;
 import net.sf.freecol.client.gui.label.UnitLabel;
-import net.sf.freecol.client.gui.panel.Utility;
+import net.sf.freecol.client.gui.panel.BuildingOutputLabel;
+import net.sf.freecol.client.gui.panel.FreeColImageBorder;
 import net.sf.freecol.common.debug.FreeColDebugger;
 import net.sf.freecol.common.i18n.Messages;
-import net.sf.freecol.common.model.AbstractGoods;
-import net.sf.freecol.common.model.Building;
-import net.sf.freecol.common.model.Game;
-import net.sf.freecol.common.model.GoodsType;
-import net.sf.freecol.common.model.Modifier;
-import net.sf.freecol.common.model.ProductionInfo;
+import net.sf.freecol.common.model.*;
 import net.sf.freecol.common.model.StringTemplate;
-import net.sf.freecol.common.model.Unit;
-import net.sf.freecol.common.resources.ResourceManager;
 
-
-/**
- * A tooltip for a single building in a Colony.
- */
+/** Readable current staffing and explicit, read-only production examples. */
 public class BuildingToolTip extends JToolTip {
+    private final ImageLibrary lib;
+    private static final Color TEXT = new Color(242, 229, 199);
+    private static final Color GOLD = new Color(250, 208, 119);
 
-    /**
-     * Creates this BuildingToolTip.
-     *
-     * @param freeColClient The {@code FreeColClient} for the game.
-     * @param building The building to display information from.
-     */
-    public BuildingToolTip(FreeColClient freeColClient, Building building) {
-        final ImageLibrary lib = freeColClient.getGUI().getFixedImageLibrary();
-        final Game game = building.getGame();
-        final int workplaces = building.getUnitCapacity();
-        // FIXME: consider several outputs
-        final AbstractGoods output = first(building.getOutputs());
-        final GoodsType outputType = (output == null) ? null : output.getType();
+    private JLabel text(String value, boolean bold) {
+        JLabel label = new JLabel(value);
+        label.setForeground(bold ? GOLD : TEXT);
+        label.setFont(lib.getScaledFont(bold ? "simple-bold-small" : "simple-plain-small", value));
+        return label;
+    }
+    private JLabel message(String key, boolean bold) { return text(Messages.message(key), bold); }
+    private JLabel note(String key, boolean bold) {
+        JLabel label = message(key, bold);
+        String value = label.getText().replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;");
+        label.setText("<html><div style='width:" + lib.scaleInt(400) + "px'>" + value + "</div></html>");
+        return label;
+    }
+    private void section(String key) { add(message(key, true), "span, growx, gaptop 8"); }
 
-        StringBuilder sb = new StringBuilder(64);
-        sb.append("[align center]");
-        for (int index = 0; index < workplaces; index++) sb.append("20[]5[]");
-        String columns = sb.toString();
-
-        MigLayout layout = new MigLayout("fill, insets 20, wrap "
-            + (2 * workplaces + 1), columns, "[][][align bottom]");
+    public BuildingToolTip(FreeColClient client, Building building) {
+        lib = client.getGUI().getFixedImageLibrary();
+        // This is a component-based tooltip, not a string tooltip painter.
+        setUI(new javax.swing.plaf.basic.BasicToolTipUI() {
+            @Override public void paint(Graphics g, JComponent c) {
+                g.setColor(new Color(48, 34, 24)); g.fillRect(0, 0, c.getWidth(), c.getHeight());
+            }
+        });
+        setBorder(FreeColImageBorder.woodenPanelBorder);
+        MigLayout layout = new MigLayout("ins 12, gap 8 4, wrap 3", "[center][grow,fill][right]", "");
         setLayout(layout);
-
-        JLabel buildingName = new JLabel(Messages.getName(building));
-        Font font = FontLibrary.getScaledFont("simple-bold-smaller");
-        buildingName.setFont(font);
-        add(buildingName, "span");
+        JLabel name = text(Messages.getName(building), true);
+        name.setFont(name.getFont().deriveFont(Font.BOLD, (float)lib.scaleInt(18)));
+        add(name, "span, align center");
+        add(text(Messages.message(StringTemplate.template("buildingToolTip.staffing")
+            .addAmount("%workers%", building.getUnitCount()).addAmount("%capacity%", building.getUnitCapacity())), false), "span, align center");
 
         ProductionInfo info = building.getProductionInfo();
-        AbstractGoods production = (info == null) ? null
-            : first(info.getProduction());
-        AbstractGoods consumption = (info == null) ? null
-            : first(info.getConsumption());
-        if (production == null || production.getAmount() <= 0) {
-            add(new JLabel(), "span");
-        } else {
-            JLabel arrow = new JLabel(ResourceManager.getString("arrow.E"));
-            arrow.setFont(FontLibrary.getScaledFont("simple-bold-small"));
-            AbstractGoods maxProduction = (info == null) ? null
-                : first(info.getMaximumProduction());
-            ProductionLabel productionOutput
-                = new ProductionLabel(freeColClient, production,
-                    ((maxProduction == null) ? production
-                        : maxProduction).getAmount());
-            if (consumption == null) {
-                add(productionOutput, "span");
-            } else if (consumption.getAmount() > 0) {
-                AbstractGoods maxConsumption = (info == null) ? null
-                    : first(info.getMaximumConsumption());
-                ProductionLabel productionInput
-                    = new ProductionLabel(freeColClient, consumption,
-                        ((maxConsumption == null) ? consumption
-                            : maxConsumption).getAmount());
-                add(productionInput, "span, split 3");
-                add(arrow);
-                add(productionOutput);
-            } else {
-                add(new JLabel(new ImageIcon(lib
-                            .getScaledGoodsTypeImage(consumption.getType()))),
-                    "span, split 3");
-                add(arrow);
-                add(new JLabel(new ImageIcon(lib
-                            .getScaledGoodsTypeImage(production.getType()))));
-            }
+        if (info == null) info = new ProductionInfo();
+        List<GoodsType> outputs = BuildingProductionPreview.outputTypes(building);
+        if (!outputs.isEmpty()) {
+            section("buildingToolTip.actual");
+            if (!info.getConsumption().isEmpty()) {
+                add(new BuildingOutputLabel(client, building, info, true));
+                add(text("\u2192", true), "align center");
+                add(new BuildingOutputLabel(client, building, info, false));
+            } else add(new BuildingOutputLabel(client, building, info, false), "span, align center");
+            boolean limited = false;
+            for (GoodsType type : outputs) if (BuildingProductionPreview.amount(info.getMaximumProduction(), type)
+                > BuildingProductionPreview.amount(info.getProduction(), type)) limited = true;
+            if (limited) add(note("buildingToolTip.limited", true), "span");
         }
 
-        add(new JLabel(new ImageIcon(lib.getScaledBuildingImage(building))));
+        section("buildingToolTip.workers");
+        if (building.getUnitCount() == 0) add(message("buildingToolTip.noWorkers", false), "span");
+        for (Unit unit : building.getUnitList()) {
+            add(new UnitLabel(client, unit, true, true));
+            String unitName = Messages.getName(unit.getType());
+            if (unit.getName() != null) unitName = unit.getName() + " (" + unitName + ")";
+            if (building.canTeach()) {
+                add(text(unitName, false));
+                add(unit.getStudent() == null ? message("buildingToolTip.noStudent", false)
+                    : text(unit.getTurnsOfTraining() + "/" + unit.getNeededTurnsOfTraining(), true));
+            } else add(text(unitName, false), "span 2");
+        }
 
-        if (outputType != null) {
-            for (Unit unit : building.getUnitList()) {
-                UnitLabel unitLabel = new UnitLabel(freeColClient, unit);
-                int amount = building.getUnitProduction(unit, outputType);
-                if (amount > 0) {
-                    add(unitLabel);
-                    JLabel pLabel = new ProductionLabel(freeColClient,
-                        new AbstractGoods(outputType, amount));
-                    add(pLabel, "split 2");
-                    add(new JLabel());
-                }
+        UnitType ordinary = building.getSpecification().getDefaultUnitType(building.getOwner());
+        UnitType expert = building.getExpertUnitType();
+        if (!outputs.isEmpty() && building.getUnitCapacity() > 0 && building.canAddType(ordinary)) {
+            section("buildingToolTip.potential");
+            add(message("buildingToolTip.workerCount", true));
+            add(text(Messages.getName(ordinary), true), "align center");
+            add(text(expert == null ? "" : Messages.getName(expert), true), "align center");
+            List<Integer> counts = new ArrayList<>();
+            for (int n = 0; n <= Math.min(6, building.getUnitCapacity()); n++) counts.add(n);
+            if (building.getUnitCapacity() > 6) counts.add(building.getUnitCapacity());
+            for (int n : counts) {
+                add(text(Integer.toString(n), false));
+                add(new BuildingOutputLabel(client, building, BuildingProductionPreview.forecast(building, ordinary, n), false));
+                if (expert != null && building.canAddType(expert))
+                    add(new BuildingOutputLabel(client, building, BuildingProductionPreview.forecast(building, expert, n), false));
+                else add(new JLabel());
             }
-        } else if (building.canTeach()) {
-            for (Unit unit : building.getUnitList()) {
-                UnitLabel unitLabel = new UnitLabel(freeColClient, unit);
-                if (unit.getStudent() != null) {
-                    JLabel progress = new JLabel(unit.getTurnsOfTraining() + "/"
-                        + unit.getNeededTurnsOfTraining());
-                    UnitLabel sLabel = new UnitLabel(freeColClient,
-                        unit.getStudent(), true, true);
-                    add(unitLabel);
-                    add(progress, "split 2, flowy");
-                    add(sLabel);
-                } else {
-                    add(unitLabel, "span 2");
+            add(note("buildingToolTip.forecastConditions", false), "span, gaptop 6");
+        }
+        for (GoodsType type : outputs) if (type.isBreedable()
+            && building.getColony().getGoodsCount(type) < type.getBreedingNumber()) {
+            add(text(Messages.message(StringTemplate.template("buildingToolTip.breeding")
+                .addAmount("%number%", type.getBreedingNumber()).addNamed("%goods%", type)), false), "span");
+        }
+        if (FreeColDebugger.isInDebugMode(FreeColDebugger.DebugMode.MENUS) && !outputs.isEmpty()) {
+            List<Modifier> mods = net.sf.freecol.common.util.CollectionUtils.sort(
+                building.getProductionModifiers(outputs.get(0), null), Modifier.ascendingModifierIndexComparator);
+            for (Modifier modifier : mods) {
+                JLabel[] labels = ModifierFormat.getModifierLabels(modifier, null, building.getGame().getTurn());
+                boolean first = true;
+                for (JLabel label : labels) if (label != null) {
+                    label.setForeground(TEXT);
+                    add(label, first ? "newline" : ""); first = false;
                 }
             }
         }
-
-        int diff = building.getUnitCapacity() - building.getUnitCount();
-        for (int index = 0; index < diff; index++) {
-            add(new JLabel(new ImageIcon(lib
-                        .getScaledImage("image.unit.placeholder"))),
-                "span 2");
-        }
-
-        int breed = (outputType == null || !outputType.isBreedable()) ? -1
-            : outputType.getBreedingNumber();
-        if (breed > building.getColony().getGoodsCount(outputType)) {
-            add(Utility.localizedLabel(StringTemplate
-                    .template("buildingToolTip.breeding")
-                    .addAmount("%number%", breed)
-                    .addNamed("%goods%", outputType)));
-        }
-
-        if (outputType != null
-            && FreeColDebugger.isInDebugMode(FreeColDebugger.DebugMode.MENUS)) {
-            List<Modifier> mods
-                = sort(building.getProductionModifiers(outputType, null),
-                       Modifier.ascendingModifierIndexComparator);
-            for (Modifier m : mods) {
-                JLabel[] mLabels = ModifierFormat.getModifierLabels(m, null,
-                    game.getTurn());
-                for (int i = 0; i < mLabels.length; i++) {
-                    if (mLabels[i] != null) {
-                        if (i == 0) {
-                            add(mLabels[i],"newline");
-                        } else {
-                            add(mLabels[i]);
-                        }
-                    }
-                }
-            }
-        }
-
         setPreferredSize(layout.preferredLayoutSize(this));
-    }
-
-
-    // Override Component
-
-    /**
-     * {@inheritDoc}
-     */
-    @Override
-    public void removeNotify() {
-        super.removeNotify();
-
-        setLayout(null);
     }
 }

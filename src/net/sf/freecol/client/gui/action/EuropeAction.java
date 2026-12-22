@@ -55,6 +55,14 @@ public class EuropeAction extends MapboardAction {
             && getFreeColClient().getMyPlayer().getEurope() != null;
     }
 
+    @Override public void update() {
+        super.update();
+        boolean world = getFreeColClient().getMyPlayer() != null
+            && getFreeColClient().getMyPlayer().hasWorldMarket();
+        putValue(javax.swing.Action.NAME, net.sf.freecol.common.i18n.Messages.message(
+            world ? "worldMarket.name" : id + ".name"));
+    }
+
 
     // Interface ActionListener
 

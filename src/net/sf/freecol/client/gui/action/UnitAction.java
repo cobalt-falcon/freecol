@@ -45,6 +45,12 @@ public abstract class UnitAction extends MapboardAction {
 
     // Override FreeColAction
 
+    /** Whether this order applies to the selected unit and its current location. */
+    public boolean isApplicable(Unit unit) {
+        Player player = getFreeColClient().getMyPlayer();
+        return unit != null && player != null && player.owns(unit);
+    }
+
     /**
      * {@inheritDoc}
      */

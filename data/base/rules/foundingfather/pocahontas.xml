@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- One rules type per file; see data/base/how-to.md, "Rules folders". -->
+<founding-fathers>
+  <founding-father id="model.foundingFather.pocahontas" type="political"
+                   weight1="7" weight2="5" weight3="3">
+    <modifier id="model.modifier.nativeAlarmModifier"
+              type="percentage" value="-50"/>
+    <event id="model.event.resetNativeAlarm"/>
+  </founding-father>
+</founding-fathers>

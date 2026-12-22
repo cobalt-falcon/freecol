@@ -51,6 +51,28 @@ public class Tension implements Named {
     public static final int TENSION_ADD_CAPITAL_ATTACKED = 600;
     // War inciter
     public static final int TENSION_ADD_WAR_INCITER = 250;
+    // A paid or favoured war declaration was agreed: goodwill between
+    // the one who asked and the one who declared.
+    public static final int INCITE_ACCEPTED_GOODWILL = -150;
+    // A request for a paid or favoured war declaration was refused:
+    // badwill of the one who asked towards the one who refused, and
+    // a little the other way.
+    public static final int INCITE_REFUSED_BADWILL = 150;
+    public static final int INCITE_REFUSED_BADWILL_OTHER = 50;
+    // Breaking an alliance by declaring war on the ally: on top of the
+    // war itself for the betrayed ally, and for every other nation with
+    // a treaty with the one who broke it.
+    public static final int BREAK_ALLIANCE_BETRAYED = 300;
+    public static final int BREAK_ALLIANCE_WITNESS = 100;
+
+    /** Goodwill on both sides when a trade agreement is made. */
+    public static final int TRADE_AGREEMENT_GOODWILL = -50;
+
+    /** Badwill of the other side when a trade agreement is ended. */
+    public static final int TRADE_AGREEMENT_ENDED = 50;
+
+    /** Most goodwill a gift between colonial players can buy. */
+    public static final int GIFT_GOODWILL_MAX = 100;
 
     // Tension modifiers
     public static final int CONTACT_MODIFIER = 0;

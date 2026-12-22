@@ -64,7 +64,8 @@ public final class ConnectController extends FreeColClientHolder {
     private static final List<String> savedKeys
         = makeUnmodifiableList(FreeColServer.OWNER_TAG,
                                FreeColServer.SINGLE_PLAYER_TAG,
-                               FreeColServer.PUBLIC_SERVER_TAG);
+                               FreeColServer.PUBLIC_SERVER_TAG,
+                               FreeColServer.OWNER_ID_TAG);
 
 
     /**
@@ -76,6 +77,92 @@ public final class ConnectController extends FreeColClientHolder {
         super(freeColClient);
     }
 
+
+    // Blocks further handovers until the filtered view has been installed.
+    private volatile Player debugSwitchTarget;
+
+    public boolean isDebugSwitchingPlayer() {
+        return debugSwitchTarget != null;
+    }
+
+    public boolean canDebugSwitchPlayer() {
+        return net.sf.freecol.common.debug.FreeColDebugger.isInDebugMode(
+                net.sf.freecol.common.debug.FreeColDebugger.DebugMode.MENUS)
+            && canSwitchState();
+    }
+
+    /**
+     * Can the user switch to another state right now?  Local single
+     * player, our own fully prepared turn, no other switch pending.
+     * Without debug menus only sibling states may be chosen.
+     */
+    public boolean canSwitchState() {
+        FreeColClient client = getFreeColClient();
+        FreeColServer server = client.getFreeColServer();
+        return debugSwitchTarget == null && client.isLoggedIn() && client.isInGame()
+            && !client.isMapEditor() && client.getSinglePlayer() && server != null
+            && server.getSinglePlayer() && server.getServerState() == ServerState.IN_GAME
+            && !igc().isChangingCurrentPlayer()
+            && client.currentPlayerIsMyPlayer()
+            && server.getGame().getCurrentPlayer() != null
+            && server.getGame().getCurrentPlayer().getId().equals(client.getMyPlayer().getId())
+            && server.getInGameController().getSkippedTurns() == 0;
+    }
+
+    /**
+     * Play another state of our own realm (same culture and mother
+     * country), immediately and without any turn transition.
+     *
+     * @param target The sibling state, from the client game.
+     * @return True if the switch was started.
+     */
+    public boolean switchToSiblingState(Player target) {
+        if (!canSwitchState() || !Player.areSiblingStates(getMyPlayer(), target)) return false;
+        return startSwitch(target);
+    }
+
+    /** Immediately possess another country without running any turn transition. */
+    public boolean debugSwitchPlayer(Player target) {
+        if (!canDebugSwitchPlayer()) return false;
+        return startSwitch(target);
+    }
+
+    private boolean startSwitch(Player target) {
+        if (target == null || target == getMyPlayer()
+            || target.isDead() || !target.isEuropean() || target.isREF()
+            || target.getGame() != getGame()) return false;
+        final FreeColClient client = getFreeColClient();
+        final String previous = getMyPlayer().getId();
+        final String next = target.getId();
+        debugSwitchTarget = target;
+        igc().resetForPlayerSwitch();
+        Thread handover = new Thread(() -> {
+            try {
+                // Keep the live connection: logout/login can run unrelated UI/turn work.
+                Game view = client.getFreeColServer().debugPossessPlayer(previous, next);
+                SwingUtilities.invokeLater(() -> {
+                    Player player = view.getFreeColGameObject(next, Player.class);
+                    client.login(true, view, player, true);
+                    FreeCol.setName(player.getName());
+                    player.resetIterators();
+                    client.restoreGUI(player);
+                    debugSwitchTarget = null;
+                    client.updateActions();
+                    logger.info("Debug possession complete: " + previous + " -> " + next
+                        + ", turn=" + view.getTurn().getNumber());
+                });
+            } catch (RuntimeException ex) {
+                logger.log(Level.SEVERE, "Debug possession failed", ex);
+                SwingUtilities.invokeLater(() -> {
+                    debugSwitchTarget = null;
+                    getGUI().showErrorPanel(StringTemplate.key("menuBar.debug.switchPlayer.failed"));
+                });
+            }
+        }, "Debug-player-possession");
+        handover.setDaemon(true);
+        handover.start();
+        return true;
+    }
 
     /**
      * Establish the user connection.
@@ -163,30 +250,31 @@ public final class ConnectController extends FreeColClientHolder {
             break;
         case MAIN_TITLE: // All the way back to the MainPanel
             fcc.logout(false);
-            /*
-             * This should not be needed as it was mainTitle that
-             * initiated the logout.
-             * 
-             * mainTitle();
-             */
+            SwingUtilities.invokeLater(() -> {
+                fcc.stopServer();
+                getGUI().showMainTitle();
+            });
             break;
         case NEW_GAME: // Back to the NewPanel
             fcc.logout(false);
-            /*
-             * This should not be needed as it was mainTitle that
-             * initiated the logout.
-             *
-             * newGame();
-             */
+            SwingUtilities.invokeLater(() -> {
+                fcc.stopServer();
+                getGUI().removeInGameComponents();
+                // Remove the in-game menu before refreshing mod resources.
+                getGUI().prepareShowingMainMenu();
+                fcc.restoreMenuMods();
+                getGUI().showNewPanel(null);
+            });
             break;
         case RECONNECT:
         default: // default "can not happen", but if so, reconnect is safest
             fcc.logout(false);
             SwingUtilities.invokeLater(() -> {
-                final String name = player.getName();
+                final Player loginPlayer = player;
+                final String name = loginPlayer.getName();
                 try {
                     if (askServer().reconnect() != null
-                        && askServer().login(name, player.getNationId(),
+                        && askServer().login(name, loginPlayer.getNationId(), loginPlayer.getId(),
                                              FreeCol.getVersion(),
                                              fcc.getSinglePlayer(),
                                              fcc.currentPlayerIsMyPlayer())) {
@@ -219,6 +307,10 @@ public final class ConnectController extends FreeColClientHolder {
      *     message was sent.
      */
     public boolean requestLogin(String user, String nationId, String host, int port) {
+        return requestLogin(user, nationId, null, host, port);
+    }
+
+    public boolean requestLogin(String user, String nationId, String playerId, String host, int port) {
         final FreeColClient fcc = getFreeColClient();
         if (fcc.isLoggedIn()) return true;
         fcc.setMapEditor(false);
@@ -233,7 +325,7 @@ public final class ConnectController extends FreeColClientHolder {
             // name.  Control effectively transfers through the server
             // back to PGIH.login() and then to login() below.
             logger.info("Login request for client " + FreeCol.getName());
-            if (askServer().login(user, nationId, FreeCol.getVersion(),
+            if (askServer().login(user, nationId, playerId, FreeCol.getVersion(),
                                   fcc.getSinglePlayer(),
                                   fcc.currentPlayerIsMyPlayer())) {
                 return true;
@@ -274,9 +366,25 @@ public final class ConnectController extends FreeColClientHolder {
      */
     public void login(ServerState state, Game game, String user,
                       boolean single, boolean current) {
-        final FreeColClient fcc = getFreeColClient();
+        login(state, game, user, null, single, current);
+    }
 
-        Player player = game.getPlayerByName(user);
+    public void login(ServerState state, Game game, String user, String playerId,
+                      boolean single, boolean current) {
+        final FreeColClient fcc = getFreeColClient();
+        try {
+            fcc.activateSessionMods(net.sf.freecol.common.io.ModManifest.resolve(
+                game.getSpecification().getModManifest()));
+        } catch (IllegalArgumentException ex) {
+            getGUI().showErrorPanel(StringTemplate.template("mods.loadFailed")
+                .addName("%reason%", ex.getMessage()));
+            askServer().disconnect();
+            fcc.restoreMenuMods();
+            return;
+        }
+
+        Player player = playerId == null ? game.getPlayerByName(user)
+            : game.getPlayer(p -> playerId.equals(p.getId()));
         if (player == null) {
             StringTemplate err = StringTemplate.template("server.noSuchPlayer")
                 .addName("%player%", user);
@@ -337,19 +445,50 @@ public final class ConnectController extends FreeColClientHolder {
             requestLogout(LogoutReason.LOGIN);
         }
 
-        // Load the player mods into the specification that is about to be
-        // used to initialize the server.
-        //
-        // ATM we only allow mods in single player games.
-        // FIXME: allow in stand alone server starts?
-        List<FreeColModFile> mods = getClientOptions().getActiveMods();
-        spec.loadMods(mods);
-        Messages.loadActiveModMessageBundle(mods, FreeCol.getLocale());
+        activateNewGameMods(spec);
 
         FreeColServer fcs = fcc.startServer(false, true, spec, null, -1);
-        return (fcs == null) ? false
-            : requestLogin(FreeCol.getName(), null,
-                           fcs.getHost(), fcs.getPort());
+        boolean started = fcs != null && requestLogin(FreeCol.getName(), null,
+            fcs.getHost(), fcs.getPort());
+        if (!started) fcc.restoreMenuMods();
+        return started;
+    }
+
+    private void activateNewGameMods(Specification spec) {
+        if (spec.getModManifest() == null) spec.loadMods(getClientOptions().getActiveMods());
+        getFreeColClient().activateSessionMods(net.sf.freecol.common.io.ModManifest.resolve(
+            spec.getModManifest()));
+    }
+
+    /**
+     * Tell the player which mods a saved game uses before loading it.
+     * The game runs with exactly those mods; the menu choice returns
+     * afterwards.  Nothing is asked when neither the game nor the menu
+     * uses mods.
+     *
+     * @param required The mods the saved game needs.
+     * @param menu The mods chosen in the main menu.
+     * @return True to go on loading.
+     */
+    private boolean confirmSavegameMods(List<FreeColModFile> required,
+                                        List<FreeColModFile> menu) {
+        if (required.isEmpty() && menu.isEmpty()) return true;
+        final String need = net.sf.freecol.common.io.ModManifest.describe(required);
+        final String have = net.sf.freecol.common.io.ModManifest.describe(menu);
+        StringTemplate t;
+        if (required.isEmpty()) {
+            t = StringTemplate.template("mods.load.none")
+                .addName("%active%", have);
+        } else if (need.equals(have)) {
+            t = StringTemplate.template("mods.load.same")
+                .addName("%mods%", need);
+        } else {
+            t = StringTemplate.template("mods.load.switch")
+                .addName("%mods%", need)
+                .addName("%active%", menu.isEmpty()
+                    ? Messages.message("mods.load.noActive") : have);
+        }
+        return getGUI().confirm(t, "mods.load.ok", "cancel");
     }
 
     /**
@@ -359,7 +498,9 @@ public final class ConnectController extends FreeColClientHolder {
      * @return True if the game starts successully.
      */
     public boolean startSavedGame(File file) {
+        final long loadStarted = System.nanoTime();
         final FreeColClient fcc = getFreeColClient();
+        fcc.beginSavedGameLoad(loadStarted);
         final GUI gui = getGUI();
         fcc.setMapEditor(false);
 
@@ -370,8 +511,15 @@ public final class ConnectController extends FreeColClientHolder {
         final boolean defaultSinglePlayer;
         final boolean defaultPublicServer;
         FreeColSavegameFile fis = null;
+        final List<FreeColModFile> requiredMods;
         try {
             fis = new FreeColSavegameFile(file);
+            FreeColModFile.reloadMods();
+            requiredMods = fis.getRequiredMods();
+        } catch (IllegalArgumentException | javax.xml.stream.XMLStreamException ex) {
+            gui.showErrorPanel(StringTemplate.template("mods.loadFailed")
+                .addName("%reason%", ex.getMessage()));
+            return false;
         } catch (FileNotFoundException fnfe) {
             logger.log(Level.WARNING, "Can not find file: " + file.getName(),
                        fnfe);
@@ -385,6 +533,7 @@ public final class ConnectController extends FreeColClientHolder {
                 FreeCol.badFile("error.couldNotLoad", file));
             return false;
         }
+        if (!confirmSavegameMods(requiredMods, options.getMenuMods())) return false;
         options.merge(fis);
         options.fixClientOptions();       
         
@@ -433,18 +582,28 @@ public final class ConnectController extends FreeColClientHolder {
             address = null;
             port = -1;
         }
-        Messages.loadActiveModMessageBundle(options.getActiveMods(),
-            FreeCol.getLocale());
+        fcc.activateSessionMods(requiredMods);
+
+        final long optionsReady = System.nanoTime();
 
         FreeColServer fcs = fcc.startServer(publicServer, singlePlayer, file,
                 address, port, serverName);
-        if (fcs == null) return false;
+        if (fcs == null) { fcc.restoreMenuMods(); return false; }
+        final long serverReady = System.nanoTime();
         
         getGUI().refreshGuiUsingClientOptions();
+        final long interfaceReady = System.nanoTime();
 
         fcc.setFreeColServer(fcs);
-        fcc.setSinglePlayer(true);
-        return requestLogin(FreeCol.getName(), null, fcs.getHost(), fcs.getPort());
+        fcc.setSinglePlayer(singlePlayer);
+        String ownerId = values == null || values.size() < 4 ? null : values.get(3);
+        final boolean requested = requestLogin(FreeCol.getName(), null, ownerId, fcs.getHost(), fcs.getPort());
+        if (!requested) fcc.restoreMenuMods();
+        logger.info(String.format(java.util.Locale.ROOT,
+            "Saved game load: options_ms=%.1f server_ms=%.1f interface_ms=%.1f login_request_ms=%.1f",
+            (optionsReady - loadStarted) / 1e6, (serverReady - optionsReady) / 1e6,
+            (interfaceReady - serverReady) / 1e6, (System.nanoTime() - interfaceReady) / 1e6));
+        return requested;
     }
 
     /**
@@ -470,12 +629,18 @@ public final class ConnectController extends FreeColClientHolder {
             requestLogout(LogoutReason.LOGIN);
         }
 
+        activateNewGameMods(specification);
         FreeColServer fcs = fcc.startServer(publicServer, false,
                                             specification, address, port);
-        if (fcs == null) return false;
+        if (fcs == null) {
+            fcc.restoreMenuMods();
+            return false;
+        }
         fcc.setFreeColServer(fcs);
         fcc.setSinglePlayer(false);
-        return requestLogin(FreeCol.getName(), null, fcs.getHost(), fcs.getPort());
+        boolean started = requestLogin(FreeCol.getName(), null, fcs.getHost(), fcs.getPort());
+        if (!started) fcc.restoreMenuMods();
+        return started;
     }
 
     /**
@@ -505,6 +670,7 @@ public final class ConnectController extends FreeColClientHolder {
         askServer().disconnect();
         
         String nationId = null;
+        String selectedPlayerId = null;
         switch (fcc.getServerState()) {
         case PRE_GAME: case LOAD_GAME:
             // Name is good
@@ -524,19 +690,22 @@ public final class ConnectController extends FreeColClientHolder {
             if (names.isEmpty()) return false;
             if (names.contains(name)) break; // Already there, use it
             StringTemplate tmpl = StringTemplate.template("client.choicePlayer");
-            nationId = getGUI().getChoice(tmpl, "cancel",
+            String selection = getGUI().getChoice(tmpl, "cancel",
                     transform(names, alwaysTrue(), n ->
-                        new ChoiceItem<>(Messages.message(StringTemplate
-                                .template("countryName")
+                        new ChoiceItem<>(fcc.getVacantPlayerLabel(n) != null
+                            ? fcc.getVacantPlayerLabel(n)
+                            : Messages.message(StringTemplate.template("countryName")
                                 .add("%nation%", Messages.nameKey(n))), n)));
-            if (nationId == null) return false; // User cancelled
+            if (selection == null) return false;
+            if (fcc.getVacantPlayerLabel(selection) != null) selectedPlayerId = selection;
+            else nationId = selection; // Older server, unique cultural slot.
             break;
 
         case END_GAME: default:
             getGUI().showErrorPanel(StringTemplate.template("client.ending"));
             return false;
         }
-        return requestLogin(name, nationId, host, port);
+        return requestLogin(name, nationId, selectedPlayerId, host, port);
     }
 
     /**
@@ -554,15 +723,13 @@ public final class ConnectController extends FreeColClientHolder {
             fcc.setMapEditor(false);
         }
         
-        getGUI().showMainTitle();
-
         if (fcc.isLoggedIn()) {
             requestLogout(LogoutReason.MAIN_TITLE);
         } else {
             fcc.logout(false);
+            fcc.stopServer();
+            getGUI().showMainTitle();
         }
-        
-        fcc.stopServer();
     }
     
     /**
@@ -580,13 +747,13 @@ public final class ConnectController extends FreeColClientHolder {
             return;
         }
 
-        getGUI().removeInGameComponents();
-        getGUI().showNewPanel(null);
-        
         if (fcc.isLoggedIn()) {
             requestLogout(LogoutReason.NEW_GAME);
+        } else {
+            fcc.stopServer();
+            getGUI().prepareShowingMainMenu();
+            fcc.restoreMenuMods();
+            getGUI().showNewPanel(null);
         }
-
-        fcc.stopServer();
     }
 }

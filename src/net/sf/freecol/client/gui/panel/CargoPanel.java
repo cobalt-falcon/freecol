@@ -48,6 +48,7 @@ public class CargoPanel extends FreeColPanel
         implements DropTarget, PropertyChangeListener {
 
     private static final Logger logger = Logger.getLogger(CargoPanel.class.getName());
+    protected static final int CARGO_HOLDS_PER_ROW = 6;
 
     /** The carrier that contains cargo. */
     private Unit carrier;
@@ -263,47 +264,30 @@ public class CargoPanel extends FreeColPanel
         defaultTransferHandler = null;
     }
     
+    protected int getCargoHoldGap() {
+        return 0;
+    }
+
     @Override
     protected void paintComponent(Graphics g) {
         super.paintComponent(g);
-        
-        if (!withStyling) {
-            return;
-        }
-        
-        final Dimension size = getSize();
-        
-        final int cargoHoldsPerRow = 6;
+        if (!withStyling) return;
+
         final BufferedImage available = getImageLibrary().getScaledCargoHold(true);
         final BufferedImage unavailable = getImageLibrary().getScaledCargoHold(false);
-        
-        final int totalAvailableHolds = (carrier != null) ? carrier.getCargoCapacity() : 0;
-        final int rows = totalAvailableHolds / cargoHoldsPerRow + ((totalAvailableHolds % cargoHoldsPerRow > 0) ? 1 : 0);
-
-        if (rows == 0) {
-            int x = 0;
-            while (x < size.width) {
-                g.drawImage(unavailable, x, 0, null);
-                x += unavailable.getWidth();
+        final int gap = getCargoHoldGap();
+        final int dx = available.getWidth() + gap;
+        final int dy = available.getHeight() + gap;
+        final int capacity = (carrier == null) ? 0 : carrier.getCargoCapacity();
+        final int rows = Math.max(1, (capacity + CARGO_HOLDS_PER_ROW - 1) / CARGO_HOLDS_PER_ROW);
+        final int columns = Math.max(CARGO_HOLDS_PER_ROW, (getWidth() + dx - 1) / dx);
+        for (int row = 0; row < rows; row++) {
+            int remaining = capacity - row * CARGO_HOLDS_PER_ROW;
+            int open = Math.min(CARGO_HOLDS_PER_ROW, remaining);
+            for (int column = 0; column < columns; column++) {
+                g.drawImage(column < open ? available : unavailable,
+                    column * dx, row * dy, null);
             }
-            g.drawImage(unavailable, x, 0, null);
-            return;
         }
-        
-        int y = 0;
-        for (int row=0; row<rows; row++) {
-            final int availableHolds = (row < rows - 1) ? cargoHoldsPerRow : totalAvailableHolds - cargoHoldsPerRow * row;
-            int x = 0;
-            for (int i=0; i<availableHolds; i++) {
-                g.drawImage(available, x, y, null);
-                x += available.getWidth();
-            }
-            while (x < size.width) {
-                g.drawImage(unavailable, x, y, null);
-                x += unavailable.getWidth();
-            }
-            g.drawImage(unavailable, x, y, null);
-            y += available.getHeight();
-        }        
     }
 }

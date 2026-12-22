@@ -182,6 +182,15 @@ public final class UnitLabel extends FreeColLabel
     }
 
     /**
+     * Controls whether location-specific badges are painted over the unit.
+     *
+     * @param ignoreLocation Whether the view supplies its own status display.
+     */
+    public void setIgnoreLocation(boolean ignoreLocation) {
+        this.ignoreLocation = ignoreLocation;
+    }
+
+    /**
      * Sets whether or not this unit should be selected.
      *
      * @param b Whether or not this unit should be selected.

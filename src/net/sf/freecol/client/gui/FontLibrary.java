@@ -111,11 +111,19 @@ public class FontLibrary {
      * @return The new {@code Font}.
      */
     public static Font createMainFont(String fontName) {
+        mainFontName = fontName;
         Font font = null;
         if (fontName != null) font = Font.decode(fontName);
         if (font == null) font = ResourceManager.getFont("font.normal");
         mainFont = font = font.deriveFont(mainFontSize);
         return font;
+    }
+
+    private static String mainFontName;
+
+    public static synchronized void refreshResources() {
+        fontCache.clear();
+        createMainFont(mainFontName);
     }
     
     public static Font getMainFont() {
@@ -142,8 +150,7 @@ public class FontLibrary {
      */
     private static Font tryFont(FontType type, String text) {        
         String fontKey = getFontKey(type);
-        if (fontKey == null) return null;
-        Font ret = ResourceManager.getFont(fontKey);
+        Font ret = (fontKey == null) ? mainFont : ResourceManager.getFont(fontKey);
         return (displayTest(ret, text)) ? ret : null;
     }
 
@@ -184,7 +191,7 @@ public class FontLibrary {
             if (displayTest(ret, text)) return ret;
             // Failed the display test.  Try to fix these by changing the
             // spec at the call site.
-            logger.warning("Fontlibrary cached font for " + spec
+            logger.fine("Fontlibrary cached font for " + spec
                 + " failed to display: " + text);
         }
 
@@ -211,6 +218,21 @@ public class FontLibrary {
         if (ret == null && type != FontType.SIMPLE) {
             ret = tryFont(FontType.SIMPLE, text);
         }
+        String cacheKey = spec;
+        if (ret == null && text != null) {
+            // Some Windows installations lack these optional scripts. Keep the
+            // bundled fallback separate so it never replaces the normal UI font.
+            for (String key : new String[] {"font.fallback.tamil", "font.fallback.khmer"}) {
+                net.sf.freecol.common.resources.FontResource resource = ResourceManager.getFontResource(key, false);
+                if (resource != null && displayTest(resource.getFont(), text)) {
+                    cacheKey = spec + "@" + key;
+                    Font cached = FontLibrary.fontCache.get(cacheKey);
+                    if (displayTest(cached, text)) return cached;
+                    ret = resource.getFont();
+                    break;
+                }
+            }
+        }
         if (ret == null) {
             if (text != null) {
                 // Fall back to the main font, we are out of options.
@@ -224,7 +246,7 @@ public class FontLibrary {
         if (ret == null) {
             logger.warning("FontLibrary could not derive font for: " + spec);
         } else {
-            FontLibrary.fontCache.put(spec, ret);
+            FontLibrary.fontCache.put(cacheKey, ret);
         }
         return ret;
     }

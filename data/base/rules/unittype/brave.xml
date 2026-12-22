@@ -1,0 +1,36 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- One rules type per file; see data/base/how-to.md, "Rules folders". -->
+<unit-types>
+  <unit-type id="model.unit.brave"
+             offence="1" defence="1"
+             default-unit="true" movement="3" line-of-sight="1" space="1"
+             hit-points="5">
+    <required-ability id="model.ability.native"/>
+    <consumes id="model.goods.food" value="2"/>
+    <consumes id="model.goods.rum" value="1"/>
+    <consumes id="model.goods.tradeGoods" value="1"/>
+    <consumes id="model.goods.ore" value="1"/>
+    <consumes id="model.goods.silver" value="1"/>
+    <consumes id="model.goods.cigars" value="1"/>
+    <consumes id="model.goods.coats" value="1"/>
+    <consumes id="model.goods.cloth" value="1"/>
+    <ability id="model.ability.person"
+             value="true"/>
+    <ability id="model.ability.carryGoods"
+             value="true"/>
+    <ability id="model.ability.bornInIndianSettlement"
+             value="true"/>
+    <ability id="model.ability.pillageUnprotectedColony"
+             value="true"/>
+    <ability id="model.ability.disposeOnCombatLoss"
+             value="true"/>
+    <ability id="model.ability.captureUnits"
+             value="false"/>
+    <ability id="model.ability.captureEquipment"
+             value="true"/>
+    <ability id="model.ability.canBeEquipped"
+             value="true"/>
+    <ability id="model.ability.foundColony"
+             value="true"/>
+  </unit-type>
+</unit-types>

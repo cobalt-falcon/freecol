@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- One rules type per file; see data/base/how-to.md, "Rules folders". -->
+<building-types>
+  <building-type id="model.building.magazine"
+                 extends="model.building.armory"
+                 upgrades-from="model.building.armory"
+                 competence-factor="2"
+                 required-population="8" upkeep="10">
+    <production>
+      <input goods-type="model.goods.tools" value="6"/>
+      <output goods-type="model.goods.muskets" value="6"/>
+    </production>
+    <required-goods id="model.goods.hammers"
+                    value="120"/>
+    <required-goods id="model.goods.tools"
+                    value="50"/>
+  </building-type>
+</building-types>

@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<unit-types>
+  <unit-type id="model.unit.expertGoldMiner" extends="colonist" price="900" skill="1" expert-production="model.goods.gold" recruit-probability="1" score-value="4">
+    <modifier id="model.goods.gold" index="30" type="multiplicative" value="2" />
+  </unit-type>
+</unit-types>

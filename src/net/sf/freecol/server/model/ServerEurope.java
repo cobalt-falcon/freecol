@@ -121,9 +121,10 @@ public class ServerEurope extends Europe implements TurnTaker {
      * @param random A pseudo-random number source.
      */
     public void initializeMigration(Random random) {
+        if (!getExpandedRecruitables(false).isEmpty()) return;
         final Specification spec = getGame().getSpecification();
-        for (AbstractUnit au : spec.getUnitList(GameOptions.IMMIGRANTS)) {
-            addRecruitable(au, true);
+        if (!getOwner().hasWorldMarket()) {
+            for (AbstractUnit au : spec.getUnitList(GameOptions.IMMIGRANTS)) addRecruitable(au, true);
         }
         fillRecruitables(random);
     }
@@ -196,7 +197,7 @@ public class ServerEurope extends Europe implements TurnTaker {
         final Player owner = getOwner();
         return transform(getSpecification().getUnitTypeList(),
                          ut -> ut.isRecruitable()
-                             && owner.hasAbility(Ability.CAN_RECRUIT_UNIT, ut)
+                             && (owner.hasWorldMarket() || owner.hasAbility(Ability.CAN_RECRUIT_UNIT, ut))
                              && ut.isAvailableTo(owner),
                          ut -> new RandomChoice<>(ut, ut.getRecruitProbability()));
     }

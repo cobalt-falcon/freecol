@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- One rules type per file; see data/base/how-to.md, "Rules folders". -->
+<goods-types>
+  <goods-type id="model.goods.muskets" is-farmed="false" is-military="true"
+              made-from="model.goods.tools">
+    <market initial-amount="1000" initial-price="1" price-difference="2" />
+  </goods-type>
+</goods-types>

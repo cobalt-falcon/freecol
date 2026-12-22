@@ -39,6 +39,8 @@ import java.util.Collection;
 import java.util.Collections;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.LinkedHashMap;
+import java.util.Set;
 import java.util.List;
 import java.util.Map;
 import java.util.function.Function;
@@ -58,6 +60,9 @@ import net.sf.freecol.common.io.FreeColModFile;
 import net.sf.freecol.common.io.FreeColRules;
 import net.sf.freecol.common.io.FreeColXMLReader;
 import net.sf.freecol.common.io.FreeColXMLWriter;
+import net.sf.freecol.common.io.FreeColDataFile;
+import net.sf.freecol.common.io.NationSettings;
+import net.sf.freecol.common.model.heraldry.HeraldryLibrary;
 import net.sf.freecol.common.model.NationOptions.Advantages;
 import net.sf.freecol.common.option.AbstractOption;
 import net.sf.freecol.common.option.AbstractUnitOption;
@@ -84,6 +89,51 @@ import net.sf.freecol.common.util.LogBuilder;
 public final class Specification implements OptionContainer {
 
     private static final Logger logger = Logger.getLogger(Specification.class.getName());
+
+    /** Static resource layers are part of the shared save/network contract, not image data. */
+    private final List<String> heraldryMods = new ArrayList<>();
+    private String modManifest;
+
+    public String getModManifest() { return modManifest; }
+    private transient HeraldryLibrary heraldryLibrary;
+
+    public List<String> getHeraldryMods() {
+        return Collections.unmodifiableList(heraldryMods);
+    }
+
+    /** Adopt resource-only mods without reapplying gameplay specifications to a loaded game. */
+    public synchronized void setHeraldryMods(List<FreeColModFile> mods) {
+        List<String> ids = mods.stream().map(FreeColModFile::getId).collect(Collectors.toList());
+        if (!ids.equals(heraldryMods)) {
+            heraldryMods.clear(); heraldryMods.addAll(ids); heraldryLibrary = null;
+        }
+    }
+
+    /** Read the heraldry again when next asked (after it was edited). */
+    public synchronized void resetHeraldryLibrary() {
+        heraldryLibrary = null;
+    }
+
+    /** Identical loading on clients and dedicated servers; never depends on Swing or client state. */
+    public synchronized HeraldryLibrary getHeraldryLibrary() {
+        if (heraldryLibrary == null) {
+            try {
+                List<FreeColDataFile> layers = new ArrayList<>();
+                layers.add(new FreeColDataFile(FreeColDirectories.getBaseDirectory()));
+                FreeColModFile rules = FreeColRules.getFreeColRulesFile(getId());
+                if (rules != null) layers.add(rules);
+                for (String id : heraldryMods) {
+                    FreeColModFile mod = FreeColModFile.getFreeColModFile(id);
+                    if (mod == null) throw new IOException("Required heraldry mod is missing: " + id);
+                    layers.add(mod);
+                }
+                heraldryLibrary = HeraldryLibrary.load(layers);
+            } catch (IOException e) {
+                throw new IllegalStateException("Unable to load shared heraldry resources", e);
+            }
+        }
+        return heraldryLibrary;
+    }
 
     /** Fixed class array argument used in newType(). */
     private static final Class[] newTypeClasses
@@ -219,6 +269,7 @@ public final class Specification implements OptionContainer {
                     } else {
                         logger.warning("Delete " + id + " failed");
                     }
+                    xr.closeTag(tag);
 
                 } else {
                     T object = getAlreadyInitializedType(id, type);
@@ -233,8 +284,13 @@ public final class Specification implements OptionContainer {
                     // inclusive read.  This allows mods and spec
                     // extensions to not have to re-specify all the
                     // attributes when just changing the children.
+                    // With PRESERVE and further attributes (a mod
+                    // changing a price, say) those attributes are
+                    // applied as well; attributes left out keep their
+                    // value and the children are not cleared.
                     if (object.getId() != null
-                        && xr.getAttribute(FreeColSpecObjectType.PRESERVE_TAG, false)) {
+                        && xr.getAttribute(FreeColSpecObjectType.PRESERVE_TAG, false)
+                        && !hasChangedAttributes(xr)) {
                         object.readChildren(xr);
                     } else {
                         object.readFromXML(xr);
@@ -247,6 +303,26 @@ public final class Specification implements OptionContainer {
                 }
             }
         }
+    }
+
+    /**
+     * Does a preserved element carry attributes beyond its identifier,
+     * parent and the preserve flags?
+     *
+     * @param xr The {@code FreeColXMLReader} at the element.
+     * @return True if there are attributes to apply.
+     */
+    private static boolean hasChangedAttributes(FreeColXMLReader xr) {
+        for (int i = 0; i < xr.getAttributeCount(); i++) {
+            String name = xr.getAttributeLocalName(i);
+            if (!FreeColObject.ID_ATTRIBUTE_TAG.equals(name)
+                && !FreeColSpecObjectType.PRESERVE_TAG.equals(name)
+                && !FreeColSpecObjectType.PRESERVE_ATTRIBUTES_TAG.equals(name)
+                && !FreeColSpecObjectType.EXTENDS_TAG.equals(name)) {
+                return true;
+            }
+        }
+        return false;
     }
 
     /** Sources.  Special static spec objects. */
@@ -557,8 +633,10 @@ public final class Specification implements OptionContainer {
         this();
         initialized = false;
         readFromXML(xr);
+        fillFortImprovements();
         prepare(null, difficultyLevel);
         clean("load from stream");
+        fillSettlementPatterns();
         initialized = true;
     }
 
@@ -572,7 +650,13 @@ public final class Specification implements OptionContainer {
     public Specification(InputStream in) throws XMLStreamException {
         this();
         initialized = false;
-        load(in);
+        loadingRules = true;
+        try {
+            load(in);
+        } finally {
+            loadingRules = false;
+        }
+        applyNationSettings(nationLayers(null));
         prepare(null, difficultyLevel);
         clean("load from InputStream");
         initialized = true;
@@ -600,6 +684,11 @@ public final class Specification implements OptionContainer {
      * @return True if any mod was loaded.
      */
     public boolean loadMods(List<FreeColModFile> mods) {
+        String requested = net.sf.freecol.common.io.ModManifest.encode(mods);
+        if (modManifest != null) {
+            if (modManifest.equals(requested)) return false;
+            throw new IllegalStateException("A different mod selection requires a fresh specification");
+        }
         initialized = false;
         boolean loadedMod = false;
         for (FreeColModFile mod : mods) {
@@ -609,7 +698,10 @@ public final class Specification implements OptionContainer {
                     // Some mods are resource only
                     load(sis);
                 }
+                loadRulesFolders(mod);
                 loadedMod = true;
+                if (!heraldryMods.contains(mod.getId())) heraldryMods.add(mod.getId());
+                heraldryLibrary = null;
                 logger.info("Loaded mod " + mod.getId());
             } catch (FreeColUserMessageException e) {
                 throw e;
@@ -627,9 +719,144 @@ public final class Specification implements OptionContainer {
                 );
             }
         }
-        if (loadedMod) clean("mod loading");
+        if (loadedMod) {
+            initialized = false;
+            applyNationSettings(nationLayers(mods));
+            clean("mod loading");
+        }
         initialized = true;
+        modManifest = requested;
         return loadedMod;
+    }
+
+    /** The base data, this rules set and the given mods, as nation settings layers. */
+    /**
+     * A specification from an older save lacks the settlement pattern of
+     * its native nations: take it from the nation settings of the rules.
+     */
+    private void fillSettlementPatterns() {
+        List<Nation> missing = new ArrayList<>();
+        for (Nation n : getIndianNations()) {
+            if (!n.hasSettlementPattern() || !n.hasNomadic()) missing.add(n);
+        }
+        if (missing.isEmpty()) return;
+        try {
+            NationSettings settings = NationSettings.load(nationLayers(null));
+            for (Nation n : missing) {
+                java.util.Properties p = settings.get(n.getSuffix());
+                if (p == null) continue;
+                if (!n.hasSettlementPattern()) {
+                    n.setSettlementPattern(p.getProperty("settlementPattern"));
+                }
+                if (!n.hasNomadic()) {
+                    n.setNomadic(Boolean.parseBoolean(p.getProperty("nomadic", "false").trim()));
+                }
+            }
+        } catch (RuntimeException ex) {
+            logger.log(Level.WARNING, "No nation settings for settlement patterns", ex);
+        }
+    }
+
+    /**
+     * A specification from an older save lacks the fort improvements
+     * (2026-12-13): read them from the base rules, so pioneers can build
+     * forts in games saved before forts existed.
+     */
+    private void fillFortImprovements() {
+        // { id, rules section, rules file }: types added after a save
+        // may have been made (forts; native auxiliaries 2026-12-13).
+        final String[][] forts = {
+            { Fort.BUILD_IMPROVEMENT, "tile-improvement-types", "tileimprovementtype/fort.xml" },
+            { Fort.UPGRADE_IMPROVEMENT, "tile-improvement-types", "tileimprovementtype/fortUpgrade.xml" },
+            { NativeHire.AUXILIARY, "unit-types", "unittype/nativeAuxiliary.xml" } };
+        for (String[] f : forts) {
+            ChildReader reader = readerMap.get(f[1]);
+            if (reader == null || getType(f[0]) != null) continue;
+            try {
+                File base = FreeColDirectories.getBaseDirectory();
+                if (base == null || !base.exists()) return;
+                FreeColDataFile layer = new FreeColDataFile(base);
+                try (InputStream in = layer.getInputStream("rules/" + f[2]);
+                     FreeColXMLReader xr = new FreeColXMLReader(in)) {
+                    xr.nextTag();
+                    reader.readChildren(xr);
+                }
+                logger.info("Added " + f[0] + " to an older specification.");
+            } catch (IOException | XMLStreamException | RuntimeException ex) {
+                logger.log(Level.WARNING, "No fort improvement " + f[0], ex);
+            }
+        }
+    }
+
+    private List<FreeColDataFile> nationLayers(List<FreeColModFile> mods) {
+        List<FreeColDataFile> layers = new ArrayList<>();
+        try {
+            File base = FreeColDirectories.getBaseDirectory();
+            if (base != null && base.exists()) layers.add(new FreeColDataFile(base));
+        } catch (IOException | RuntimeException ex) {
+            logger.log(Level.WARNING, "No base data for nation settings", ex);
+        }
+        FreeColModFile rules = (getId() == null) ? null : FreeColRules.getFreeColRulesFile(getId());
+        if (rules != null) layers.add(rules);
+        if (mods != null) layers.addAll(mods);
+        return layers;
+    }
+
+    /**
+     * Apply rules/nations/*.properties: rules values of existing nations, and
+     * new nations for files that name a nation type.  Files with names
+     * only do not create nations.  Only for rules and mods, never for the
+     * specification stored in a saved game.
+     *
+     * @param layers The settings layers, base first.
+     */
+    public void applyNationSettings(List<? extends FreeColDataFile> layers) {
+        NationSettings settings = NationSettings.load(layers);
+        java.util.Map<String, Nation> touched = new java.util.LinkedHashMap<>();
+        for (String id : settings.ids()) {
+            java.util.Properties p = settings.get(id);
+            String nid = NationSettings.NATION_PREFIX + id;
+            Nation nation = getAlreadyInitializedType(nid, Nation.class);
+            // A replacement setting must also suppress the base definition:
+            // XML deletion alone would recreate it from the base properties.
+            if (!Boolean.parseBoolean(p.getProperty("enabled", "true").trim())) {
+                if (nation != null) {
+                    nations.remove(nation);
+                    removeType(nid);
+                }
+                continue;
+            }
+            if (nation == null) {
+                String type = p.getProperty("nationType");
+                if (type == null) continue; // names only
+                nation = new Nation(nid, this);
+                addType(nid, nation);
+                nations.add(nation);
+            }
+            touched.put(id, nation);
+        }
+        for (java.util.Map.Entry<String, Nation> e : touched.entrySet()) {
+            java.util.Properties p = settings.get(e.getKey());
+            NationType type = null;
+            String t = p.getProperty("nationType");
+            if (t != null) {
+                t = t.trim();
+                String tid = t.startsWith("model.") ? t : "model.nationType." + t;
+                type = getAlreadyInitializedType(tid, NationType.class);
+                if (type == null) {
+                    logger.warning("rules/nations/" + e.getKey() + ".properties: unknown nationType " + t);
+                    continue;
+                }
+            }
+            Nation homeland = null;
+            String h = p.getProperty("homeland");
+            if (h != null && !h.isBlank()) {
+                homeland = getAlreadyInitializedType(NationSettings.NATION_PREFIX + h.trim(), Nation.class);
+                if (homeland == null) logger.warning("rules/nations/" + e.getKey()
+                    + ".properties: unknown homeland " + h);
+            }
+            e.getValue().applySettings(p, type, homeland);
+        }
     }
 
     /**
@@ -3089,9 +3316,6 @@ public final class Specification implements OptionContainer {
         ret |= checkOp(GameOptions.ALARM_BONUS_GIFT,
                        GameOptions.GAMEOPTIONS_MAP,
                        40, PercentageOption.class);
-        ret |= checkOp(GameOptions.CLAIM_ALL_TILES,
-                       GameOptions.GAMEOPTIONS_COLONY,
-                       Boolean.FALSE, BooleanOption.class);
         // end @compat 0.11.6
 
         // @compat 1.1.0
@@ -3114,12 +3338,13 @@ public final class Specification implements OptionContainer {
      * @return True if an option was missing and added.
      */
     private boolean fixMapGeneratorOptions() {
-        boolean ret = false;
-        // SAVEGAME_VERSION == 11
-        // SAVEGAME_VERSION == 12
-        // SAVEGAME_VERSION == 13
-        // SAVEGAME_VERSION == 14
-        return ret;
+        // Older maps always imported starting areas and region names.
+        String group = MapGeneratorOptions.MAPGENERATOROPTIONS_IMPORT;
+        boolean added = checkOp(MapGeneratorOptions.IMPORT_START_POSITIONS,
+            group, true, BooleanOption.class);
+        added |= checkOp(MapGeneratorOptions.IMPORT_REGION_NAMES,
+            group, true, BooleanOption.class);
+        return added;
     }
 
     /**
@@ -3198,6 +3423,8 @@ public final class Specification implements OptionContainer {
 
         // Add attributes
         xw.writeAttribute(FreeColObject.ID_ATTRIBUTE_TAG, getId());
+        if (modManifest != null) xw.writeAttribute("modManifest", modManifest);
+        if (!heraldryMods.isEmpty()) xw.writeAttribute("heraldryMods", String.join(",", heraldryMods));
         if (difficultyLevel != null) {
             xw.writeAttribute(DIFFICULTY_LEVEL_TAG, difficultyLevel);
         }
@@ -3258,6 +3485,22 @@ public final class Specification implements OptionContainer {
         // root specification.
         String newId = xr.readId();
         if (id == null) id = newId;
+        String manifest = xr.getAttribute("modManifest", (String)null);
+        if (manifest != null) {
+            try { net.sf.freecol.common.io.ModManifest.validate(manifest); }
+            catch (IllegalArgumentException ex) { throw new XMLStreamException(ex); }
+            modManifest = manifest;
+        }
+        String mods = xr.getAttribute("heraldryMods", (String)null);
+        if (mods != null && heraldryMods.isEmpty()) {
+            if (mods.length() > 8192) throw new XMLStreamException("Too many heraldry resource layers");
+            for (String mod : mods.split(",")) {
+                if (!mod.matches("[A-Za-z0-9][A-Za-z0-9_.-]{0,127}") || heraldryMods.contains(mod))
+                    throw new XMLStreamException("Invalid heraldry resource layer: " + mod);
+                heraldryMods.add(mod);
+            }
+            heraldryLibrary = null;
+        }
 
         if (difficultyLevel == null) {
             difficultyLevel = xr.getAttribute(DIFFICULTY_LEVEL_TAG,
@@ -3297,6 +3540,7 @@ public final class Specification implements OptionContainer {
             }
         }
 
+        final boolean rulesRoot = loadingRules && parentId == null;
         while (xr.moreTags()) {
             String childName = xr.getLocalName();
             // @compat 0.11.0
@@ -3312,6 +3556,115 @@ public final class Specification implements OptionContainer {
                 reader.readChildren(xr);
             }
         }
+        // Rules kept one file per type: first the shared base rules
+        // (data/base/rules/...), after the root rules set, then the rules
+        // set's own folders, before any rules set extending this one.
+        if (loadingRules) {
+            if (rulesRoot) loadRulesFolders(baseDataLayer());
+            loadRulesFolders(FreeColRules.getFreeColRulesFile(newId));
+        }
+    }
+
+    /** True while reading a rules set (not a saved game or mod). */
+    private boolean loadingRules = false;
+
+    /**
+     * Folders under rules/ holding one file per type, in the order the
+     * sections appear in a specification.  Each file is an XML fragment
+     * whose root is the section element, e.g. {@code <european-nation-types>}
+     * with one or more type elements.  A type with an existing id
+     * replaces that type; a new id adds one; {@code <delete id="..."/>}
+     * removes one.  rules/nations holds .properties, see NationSettings.
+     */
+    public static final List<String> RULES_FOLDERS = List.of(
+        "event", "goodstype", "resourcetype", "tiletype", "disaster", "role",
+        "tileimprovementtype", "unitchangetype", "unittype", "buildingtype",
+        "foundingfather", "nationtype");
+
+    /** The base data directory as a layer, or null. */
+    private static FreeColDataFile baseDataLayer() {
+        try {
+            File base = FreeColDirectories.getBaseDirectory();
+            return (base != null && base.exists()) ? new FreeColDataFile(base) : null;
+        } catch (IOException | RuntimeException ex) {
+            logger.log(Level.WARNING, "No base data for rules folders", ex);
+            return null;
+        }
+    }
+
+    /**
+     * Load the rules folders of one layer.  Within a folder, files are
+     * read so that a type is read after the types it extends or
+     * upgrades from; otherwise in file name order.
+     *
+     * @param layer The layer (base data, rules set or mod), may be null.
+     */
+    public void loadRulesFolders(FreeColDataFile layer) {
+        if (layer == null) return;
+        boolean wasInitialized = initialized;
+        initialized = false;
+        try {
+            for (String folder : RULES_FOLDERS) {
+                List<String> names = new ArrayList<>();
+                for (String n : layer.listFiles("rules/" + folder)) if (n.endsWith(".xml")) names.add(n);
+                if (names.isEmpty()) continue;
+                Map<String, String> text = new LinkedHashMap<>();
+                for (String n : names) {
+                    try (InputStream in = layer.getInputStream("rules/" + folder + "/" + n)) {
+                        text.put(n, new String(in.readAllBytes(), java.nio.charset.StandardCharsets.UTF_8));
+                    }
+                }
+                for (String n : dependencyOrder(text)) {
+                    try (FreeColXMLReader xr = new FreeColXMLReader(new java.io.ByteArrayInputStream(
+                             text.get(n).getBytes(java.nio.charset.StandardCharsets.UTF_8)))) {
+                        xr.nextTag();
+                        String section = xr.getLocalName();
+                        ChildReader reader = readerMap.get(section);
+                        if (reader == null) {
+                            logger.warning("rules/" + folder + "/" + n + ": no section " + section);
+                            continue;
+                        }
+                        reader.readChildren(xr);
+                    } catch (XMLStreamException ex) {
+                        throw new RuntimeException("rules/" + folder + "/" + n + " in "
+                            + layer.getPath() + ": " + ex.getMessage(), ex);
+                    }
+                }
+            }
+        } catch (IOException ex) {
+            throw new RuntimeException("Reading rules folders in " + layer.getPath(), ex);
+        } finally {
+            initialized = wasInitialized;
+        }
+    }
+
+    private static final java.util.regex.Pattern TYPE_ID
+        = java.util.regex.Pattern.compile("<[a-z-]+\\s+id=\"([^\"]+)\"");
+    private static final java.util.regex.Pattern DEPENDS
+        = java.util.regex.Pattern.compile("\\s(?:extends|upgradesFrom)=\"([^\"]+)\"");
+
+    /** Order files so that each comes after the files defining what it extends. */
+    private static List<String> dependencyOrder(Map<String, String> text) {
+        Map<String, String> definedIn = new HashMap<>();
+        for (Map.Entry<String, String> e : text.entrySet()) {
+            java.util.regex.Matcher m = TYPE_ID.matcher(e.getValue());
+            while (m.find()) definedIn.putIfAbsent(m.group(1), e.getKey());
+        }
+        List<String> order = new ArrayList<>();
+        Set<String> visiting = new HashSet<>();
+        for (String n : text.keySet()) visit(n, text, definedIn, order, visiting);
+        return order;
+    }
+
+    private static void visit(String n, Map<String, String> text, Map<String, String> definedIn,
+                              List<String> order, Set<String> visiting) {
+        if (order.contains(n) || !visiting.add(n)) return;
+        java.util.regex.Matcher m = DEPENDS.matcher(text.get(n));
+        while (m.find()) {
+            String dep = definedIn.get(m.group(1));
+            if (dep != null && !dep.equals(n)) visit(dep, text, definedIn, order, visiting);
+        }
+        order.add(n);
     }
 
     /**

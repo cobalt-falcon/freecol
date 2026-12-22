@@ -29,7 +29,6 @@ import net.sf.freecol.common.model.Game;
 import net.sf.freecol.common.model.IndianSettlement;
 import net.sf.freecol.common.model.Map;
 import net.sf.freecol.common.model.Map.Layer;
-import net.sf.freecol.common.model.Nation;
 import net.sf.freecol.common.model.Player;
 import net.sf.freecol.common.model.Region;
 import net.sf.freecol.common.model.Tile;
@@ -37,7 +36,6 @@ import net.sf.freecol.common.model.TileItemContainer;
 import net.sf.freecol.common.model.TileType;
 import net.sf.freecol.server.FreeColServer;
 import net.sf.freecol.server.model.ServerIndianSettlement;
-import net.sf.freecol.server.model.ServerPlayer;
 import net.sf.freecol.server.model.ServerRegion;
 
 import javax.xml.stream.XMLStreamException;
@@ -62,7 +60,11 @@ public class FreeColMapLoader implements MapLoader {
      */
     public FreeColMapLoader(File file)
         throws FreeColException, IOException, XMLStreamException {
-        this.importMap = FreeColServer.readMap(file, null);
+        this(FreeColServer.readMap(file, null));
+    }
+
+    FreeColMapLoader(Map map) {
+        this.importMap = map;
     }
 
     /**
@@ -108,26 +110,10 @@ public class FreeColMapLoader implements MapLoader {
                         }
                         if (highestLayer.compareTo(Layer.RIVERS) >= 0) {
                             // import tile improvements
-                            TileItemContainer newTic = new TileItemContainer(game, tile);
-                            newTic.copyFrom(template.getTileItemContainer(), layer);
-                            tile.setTileItemContainer(newTic);
-                            if (layer.compareTo(Layer.NATIVES) >= 0) {
-                                // import native settlements
-                                if (template.getOwner() != null) {
-                                    String nationId = template.getOwner().getNationId();
-                                    Player player = game.getPlayerByNationId(nationId);
-                                    if (player == null) {
-                                        Nation nation = game.getSpecification().getNation(nationId);
-                                        player = new ServerPlayer(game, false, nation);
-                                        game.addPlayer(player);
-                                    }
-                                    tile.setOwner(player);
-                                    if (template.getOwningSettlement() != null) {
-                                        IndianSettlement is = (IndianSettlement) template.getOwningSettlement();
-                                        tile.setOwningSettlement(new ServerIndianSettlement(game,
-                                            player, tile, is));
-                                    }
-                                }
+                            if (template.getTileItemContainer() != null) {
+                                TileItemContainer newTic = new TileItemContainer(game, tile);
+                                newTic.copyFrom(template.getTileItemContainer(), layer);
+                                tile.setTileItemContainer(newTic);
                             }
                         }
                     }
@@ -139,6 +125,37 @@ public class FreeColMapLoader implements MapLoader {
         }
         map.setLayer(highestLayer);
         game.setMap(map);
+        if (highestLayer.compareTo(Layer.NATIVES) >= 0) {
+            // Build each settlement at its centre once, then reconnect its land.
+            // The former per-tile copy also lost which of two same-culture states
+            // owned the settlement (and copied it once per owned tile).
+            java.util.List<Player> sources = new java.util.ArrayList<>(
+                importMap.getGame().getLiveNativePlayerList());
+            for (Tile t : importMap.getTileList(t -> true)) {
+                IndianSettlement settlement = t.getIndianSettlement();
+                if (settlement != null && settlement.getMissionary() != null)
+                    sources.add(settlement.getMissionary().getOwner());
+            }
+            java.util.Map<Player, Player> owners = MapLoader.importPlayers(game, sources);
+            java.util.Map<IndianSettlement, ServerIndianSettlement> settlements = new HashMap<>();
+            for (Tile source : importMap.getTileList(t -> true)) {
+                IndianSettlement original = source.getIndianSettlement();
+                if (original == null) continue;
+                Player owner = owners.get(original.getOwner());
+                if (owner == null) continue;
+                ServerIndianSettlement copy = new ServerIndianSettlement(game, owner,
+                    map.getTile(source.getX(), source.getY()), original, owners);
+                owner.addSettlement(copy);
+                copy.placeSettlement(false);
+                settlements.put(original, copy);
+            }
+            for (Tile source : importMap.getTileList(t -> true)) {
+                Player owner = owners.get(source.getOwner());
+                if (owner == null) continue;
+                map.getTile(source.getX(), source.getY()).changeOwnership(owner,
+                    settlements.get(source.getOwningSettlement()));
+            }
+        }
         return highestLayer;
     }
 

@@ -19,7 +19,6 @@
 
 package net.sf.freecol.client.gui.panel;
 
-import static net.sf.freecol.common.util.CollectionUtils.first;
 import static net.sf.freecol.common.util.CollectionUtils.sort;
 
 import java.awt.LayoutManager;
@@ -58,9 +57,6 @@ public class NewUnitPanel extends FreeColPanel {
 
     /** A comparator by ascending unit price. */
     private final Comparator<UnitType> priceComparator;
-
-    /** Is there at least one available unit? */
-    private boolean shouldEnable = false;
 
 
     /**
@@ -111,7 +107,7 @@ public class NewUnitPanel extends FreeColPanel {
             JButton newButton = new JButton();
             newButton.setLayout(new MigLayout("wrap 2", "[60]", "[30][30]"));
             ImageIcon icon = new ImageIcon(getImageLibrary()
-                .getSmallUnitTypeImage(ut, !enable));
+                .getSmallUnitTypeImage(ut, player, !enable));
             JLabel name = Utility.localizedLabel(ut);
             name.setEnabled(enable);
             JLabel gold = Utility.localizedLabel(StringTemplate
@@ -132,8 +128,6 @@ public class NewUnitPanel extends FreeColPanel {
 
         setSize(getPreferredSize());
         revalidate();
-
-        shouldEnable = player.checkGold(europe.getUnitPrice(first(units)));
     }
 
 
@@ -149,10 +143,10 @@ public class NewUnitPanel extends FreeColPanel {
             super.actionPerformed(ae);
         } else {
             UnitType unitType = getSpecification().getUnitType(command);
-            igc().trainUnitInEurope(unitType);
-            // Close early if there is nothing affordable remaining.
+            if (igc().trainUnitInEurope(unitType)) {
+                getGUI().removeComponent(this);
+            }
             getGUI().updateEuropeanSubpanels();
-            if (!shouldEnable) getGUI().removeComponent(this);            
         }
     }
 

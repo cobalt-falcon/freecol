@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<tile-improvement-types>
+  <tile-improvement-type id="model.improvement.road" add-work-turns="0" magnitude="1" required-role="model.role.pioneer" expended-amount="1" movement-cost="1" zIndex="350">
+    <scope method-name="isWater" method-value="false" />
+    <modifier id="model.goods.furs" index="50" type="additive" value="2" />
+    <modifier id="model.goods.lumber" index="50" type="additive" value="2" />
+    <modifier id="model.goods.ore" index="50" type="additive" value="1" />
+  </tile-improvement-type>
+</tile-improvement-types>

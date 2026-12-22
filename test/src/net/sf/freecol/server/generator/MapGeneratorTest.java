@@ -192,7 +192,7 @@ public class MapGeneratorTest extends FreeColTestCase {
             }
         } else {
             // This test all the maps
-            mapFiles.addAll(FreeColDirectories.getMapFileList());
+            mapFiles.addAll(FreeColDirectories.getMapFileList(java.util.List.of()));
         }
         for (File importFile : mapFiles) {
             Game game = getStandardGame();

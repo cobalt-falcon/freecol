@@ -170,9 +170,9 @@ public final class UnitImageAnimation extends Animation {
                                  Animations.Procedure paintCallback) {
         final ImageIcon icon = (ImageIcon)unitLabel.getIcon();
 
-        // Step through the animation, chaning the image
+        // Absolute deadlines account for previous oversleep as well as paint time.
+        long deadline = System.nanoTime();
         for (AnimationEvent event : animation) {
-            long time = System.nanoTime();
             if (event instanceof ImageAnimationEvent) {
                 final ImageAnimationEvent ievent = (ImageAnimationEvent)event;
                 Image image = ievent.getImage();
@@ -184,9 +184,9 @@ public final class UnitImageAnimation extends Animation {
                 paintCallback.execute(); // paint now
 
                 // Time accounting
-                time = ievent.getDurationInMs()
-                    - (System.nanoTime() - time) / 1000000;
-                if (time > 0) Utils.delay(time, "Animation delayed.");
+                deadline += ievent.getDurationInMs() * 1_000_000L;
+                long remaining = deadline - System.nanoTime();
+                if (remaining > 0) Utils.delay((remaining + 999_999L) / 1_000_000L, "Animation delayed.");
             }
         }
     }

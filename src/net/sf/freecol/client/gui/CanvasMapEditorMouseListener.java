@@ -19,9 +19,8 @@
 
 package net.sf.freecol.client.gui;
 
-import java.awt.Color;
-import java.awt.Graphics2D;
 import java.awt.Point;
+import java.awt.Rectangle;
 import java.awt.event.MouseEvent;
 import java.awt.event.MouseListener;
 import java.awt.event.MouseMotionListener;
@@ -46,9 +45,9 @@ public final class CanvasMapEditorMouseListener extends FreeColClientHolder
 
     private static final Logger logger = Logger.getLogger(CanvasMapEditorMouseListener.class.getName());
 
-    private final Scrolling scrolling;
     private Point endPoint;
     private Point startPoint;
+    private boolean editing, areaSelection;
 
 
     /**
@@ -56,10 +55,9 @@ public final class CanvasMapEditorMouseListener extends FreeColClientHolder
      *
      * @param freeColClient The enclosing {@code FreeColClient}.
      */
-    public CanvasMapEditorMouseListener(FreeColClient freeColClient, Scrolling scrolling) {
+    public CanvasMapEditorMouseListener(FreeColClient freeColClient) {
         super(freeColClient);
         
-        this.scrolling = scrolling;
     }
 
 
@@ -72,18 +70,12 @@ public final class CanvasMapEditorMouseListener extends FreeColClientHolder
      */
     private void drawBox(JComponent component,
                          Point startPoint, Point endPoint) {
-        if (startPoint == null || endPoint == null
-            || startPoint.distance(endPoint) == 0
-            || getFreeColClient().getMapEditorController() == null)
-            return;
-
-        Graphics2D graphics = (Graphics2D)component.getGraphics();
-        graphics.setColor(Color.WHITE);
-        int x = Math.min(startPoint.x, endPoint.x);
-        int y = Math.min(startPoint.y, endPoint.y);
-        int width = Math.abs(startPoint.x - endPoint.x);
-        int height = Math.abs(startPoint.y - endPoint.y);
-        graphics.drawRect(x, y, width, height);
+        Rectangle selection = null;
+        if (areaSelection && startPoint != null && endPoint != null && !startPoint.equals(endPoint)) {
+            selection = new Rectangle(Math.min(startPoint.x, endPoint.x), Math.min(startPoint.y, endPoint.y),
+                Math.abs(startPoint.x - endPoint.x), Math.abs(startPoint.y - endPoint.y));
+        }
+        if (component instanceof Canvas) ((Canvas) component).setEditorSelection(selection);
     }
 
 
@@ -94,6 +86,7 @@ public final class CanvasMapEditorMouseListener extends FreeColClientHolder
      */
     @Override
     public void mouseClicked(MouseEvent e) {
+        if (e.isConsumed() || ((e.getButton() == MouseEvent.BUTTON1 || e.getButton() == MouseEvent.BUTTON3) && e.isControlDown())) return;
         if (getMap() == null) return;
 
         try {
@@ -113,28 +106,26 @@ public final class CanvasMapEditorMouseListener extends FreeColClientHolder
      */
     @Override
     public void mousePressed(MouseEvent e) {
+        if (e.isConsumed() || ((e.getButton() == MouseEvent.BUTTON1 || e.getButton() == MouseEvent.BUTTON3) && e.isControlDown())) return;
         if (getMap() == null || !e.getComponent().isEnabled()) return;
 
         try {
+            editing = areaSelection = false;
+            startPoint = endPoint = null;
             if (e.getButton() == MouseEvent.BUTTON1) {
                 Tile tile = getGUI().tileAt(e.getX(), e.getY());
-                if (tile != null) getGUI().changeView(tile);
-                startPoint = endPoint = null;
-
-            } else if (e.getButton() == MouseEvent.BUTTON2) {
-                startPoint = endPoint = e.getPoint();
-                JComponent component = (JComponent)e.getSource();
-                drawBox(component, startPoint, endPoint);
-
-            } else if (e.getButton() == MouseEvent.BUTTON3
-                || e.isPopupTrigger()) {
-                startPoint = endPoint = e.getPoint();
+                if (tile != null) getGUI().selectTile(tile);
+            } else if (e.getButton() == MouseEvent.BUTTON3 && !e.isControlDown()) {
+                final MapEditorController controller = getFreeColClient().getMapEditorController();
                 Tile tile = getGUI().tileAt(e.getX(), e.getY());
-                if (tile != null) {
-                    if (tile.getIndianSettlement() != null) {
-                        getGUI().showEditSettlementDialog(tile.getIndianSettlement());
-                    }
+                if (tile == null) return;
+                if (controller.getMapTransform() == null) {
+                    if (tile.getIndianSettlement() != null) getGUI().showEditSettlementDialog(tile.getIndianSettlement());
+                    return;
                 }
+                editing = true;
+                areaSelection = e.isShiftDown();
+                startPoint = endPoint = e.getPoint();
             }
         } catch (Exception ex) {
             logger.log(Level.WARNING, "Error in mousePressed!", ex);
@@ -146,23 +137,33 @@ public final class CanvasMapEditorMouseListener extends FreeColClientHolder
      */
     @Override
     public void mouseReleased(MouseEvent e) {
-        if (getMap() == null || e.getButton() == MouseEvent.BUTTON1) return;
+        if (e.isConsumed() || ((e.getButton() == MouseEvent.BUTTON1 || e.getButton() == MouseEvent.BUTTON3) && e.isControlDown())) return;
+        if (getMap() == null || !editing || e.getButton() != MouseEvent.BUTTON3) return;
+        editing = false;
         final JComponent component = (JComponent)e.getSource();
-        final MapEditorController controller
-            = getFreeColClient().getMapEditorController();
-        final boolean isTransformActive = controller.getMapTransform() != null;
+        endPoint = areaSelection ? e.getPoint() : startPoint;
+        areaSelection = false;
+        drawBox(component, null, null);
+        applyTransform(startPoint, endPoint);
+    }
 
-        endPoint = e.getPoint();
-        if (startPoint == null) startPoint = endPoint;
-        drawBox(component, startPoint, endPoint);
-        Tile start = getGUI().tileAt(startPoint.x, startPoint.y);
-        Tile end = (startPoint == endPoint) ? start
-            : getGUI().tileAt(endPoint.x, endPoint.y);
-
-        if (!isTransformActive) {
-            if (end.getX() >= 0 && end.getY() >= 0) getGUI().setFocus(end);
+    /** Ordinary right click paints one tile; Ctrl-left drag is reserved for camera movement. */
+    public void clickAt(Point point) {
+        if (getMap() == null) return;
+        Tile tile = getGUI().tileAt(point.x, point.y);
+        if (tile == null) return;
+        if (getFreeColClient().getMapEditorController().getMapTransform() == null) {
+            if (tile.getIndianSettlement() != null) getGUI().showEditSettlementDialog(tile.getIndianSettlement());
             return;
         }
+        applyTransform(point, point);
+    }
+
+    private void applyTransform(Point first, Point last) {
+        final MapEditorController controller = getFreeColClient().getMapEditorController();
+        Tile start = getGUI().tileAt(first.x, first.y);
+        Tile end = getGUI().tileAt(last.x, last.y);
+        if (controller.getMapTransform() == null || start == null || end == null) return;
 
         // find the area to transform
         int min_x, max_x, min_y, max_y;
@@ -225,16 +226,10 @@ public final class CanvasMapEditorMouseListener extends FreeColClientHolder
      */
     @Override
     public void mouseDragged(MouseEvent e) {
-        if (getMap() == null) return;
-        final JComponent component = (JComponent)e.getSource();
-
-        drawBox(component, startPoint, endPoint);
+        if (e.isConsumed() || ((e.getButton() == MouseEvent.BUTTON1 || e.getButton() == MouseEvent.BUTTON3) && e.isControlDown())) return;
+        if (getMap() == null || !editing || !areaSelection) return;
         endPoint = e.getPoint();
-        drawBox(component, startPoint, endPoint);
-
-        scrolling.performDragScrollIfActive(e);
-
-        getGUI().repaint();
+        drawBox((JComponent) e.getSource(), startPoint, endPoint);
     }
 
     /**
@@ -242,8 +237,8 @@ public final class CanvasMapEditorMouseListener extends FreeColClientHolder
      */
     @Override
     public void mouseMoved(MouseEvent e) {
+        if (e.isConsumed() || ((e.getButton() == MouseEvent.BUTTON1 || e.getButton() == MouseEvent.BUTTON3) && e.isControlDown())) return;
         if (getMap() == null) return;
 
-        scrolling.performAutoScrollIfActive(e);
     }
 }

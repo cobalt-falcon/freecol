@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- One rules type per file; see data/base/how-to.md, "Rules folders". -->
+<unit-change-types>
+  <unit-change-type id="model.unitChange.promotion">
+    <unit-type-change id="model.unitChange.promotion.pettyCriminal"
+                      from="model.unit.pettyCriminal"
+                      to="model.unit.indenturedServant" probability="100"/>
+    <unit-type-change id="model.unitChange.promotion.indenturedServant"
+                      from="model.unit.indenturedServant"
+                      to="model.unit.freeColonist" probability="100"/>
+    <unit-type-change id="model.unitChange.promotion.freeColonist"
+                      from="model.unit.freeColonist"
+                      to="model.unit.veteranSoldier" probability="100"/>
+    <unit-type-change id="model.unitChange.promotion.veteranSoldier"
+                      from="model.unit.veteranSoldier"
+                      to="model.unit.colonialRegular" probability="100"/>
+  </unit-change-type>
+</unit-change-types>

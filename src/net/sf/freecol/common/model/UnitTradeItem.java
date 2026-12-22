@@ -84,6 +84,14 @@ public class UnitTradeItem extends TradeItem {
     public boolean isUnique() {
         return false;
     }
+
+    /**
+     * {@inheritDoc}
+     */
+    @Override
+    public boolean isPhysical() {
+        return true;
+    }
     
     /**
      * {@inheritDoc}

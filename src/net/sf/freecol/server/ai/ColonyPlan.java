@@ -33,9 +33,11 @@ import java.util.function.Predicate;
 import java.util.function.ToIntFunction;
 import java.util.logging.Logger;
 
+import net.sf.freecol.common.model.AIProfile;
 import net.sf.freecol.common.model.Ability;
 import net.sf.freecol.common.model.AbstractGoods;
 import net.sf.freecol.common.model.BuildableType;
+import net.sf.freecol.common.model.Building;
 import net.sf.freecol.common.model.BuildingType;
 import net.sf.freecol.common.model.Colony;
 import net.sf.freecol.common.model.FreeColObject;
@@ -126,6 +128,28 @@ public class ColonyPlan {
      * input goods.
      */
     private static final int PRODUCTION_TURNOVER_TURNS = 5;
+
+    /**
+     * The food that a growing colony has left over each turn before it
+     * puts people to other work, with its own people fed.
+     */
+    private static final int GROWTH_FOOD = 4;
+
+    /**
+     * The most workers that make building materials before a colony
+     * grows.  A small colony spares one, to fell trees until there is
+     * enough to build with.
+     */
+    private static final int BUILDERS = 2;
+
+    /** A colony of this size, less the development preference, has a teacher. */
+    private static final int TEACHING_SIZE = 8;
+
+    /** From this "production" weight on, market goods go before liberty. */
+    private static final double TRADER = 1.25;
+
+    /** A colony that wants immigrants has a preacher from this size. */
+    private static final int PREACHING_SIZE = 4;
 
     /** The profile of the colony (a sort of general flavour). */
     private static enum ProfileType {
@@ -325,9 +349,9 @@ public class ColonyPlan {
             WorkLocationPlan wlp = plans.get(i);
             GoodsType g = wlp.getGoodsType();
             if ((rawBuildingGoodsTypes.contains(g)
-                    && !required.contains(g.getOutputType()))
+                    && !required.contains(g.getOutputType().getStoredAs()))
                 || (buildingGoodsTypes.contains(g)
-                    && !required.contains(g))) {
+                    && !required.contains(g.getStoredAs()))) {
                 workPlans.remove(i - offset);
                 offset++;
                 wls = suppressed.get(g);
@@ -520,6 +544,11 @@ public class ColonyPlan {
             if (nationType.hasModifier(g.getId())) {
                 value = (value * 12) / 10; // Bonus for national advantages
             }
+            final AIPlayer aip = getAIMain().getAIPlayer(player);
+            if (aip instanceof EuropeanAIPlayer) { // Preferred goods
+                value = (int)Math.round(value
+                    * ((EuropeanAIPlayer)aip).getGoodsWeight(g));
+            }
             if (value > secondaryValue && secondaryRawMaterial != null) {
                 production.remove(secondaryRawMaterial);
                 production.remove(secondaryRawMaterial.getOutputType());
@@ -570,7 +599,7 @@ public class ColonyPlan {
     // BuildableTypes that improve the colony fortifications.
     private static final double FORTIFY_WEIGHT     = 0.3;
     // BuildableTypes that improve immigration production.
-    private static final double IMMIGRATION_WEIGHT = 0.05;
+    private static final double IMMIGRATION_WEIGHT = 0.5;
     // BuildableTypes that improve liberty production.
     private static final double LIBERTY_WEIGHT     = 0.75;
     // BuildableTypes that improve military goods production.
@@ -632,7 +661,7 @@ public class ColonyPlan {
                                          GoodsType goodsType) {
         Player player = colony.getOwner();
         NationType nationType = player.getNationType();
-        String advantage = getAIMain().getAIPlayer(player).getAIAdvantage();
+        final AIPlayer aiPlayer = getAIMain().getAIPlayer(player);
         boolean ret = false;
         double factor = 1.0;
         if (nationType.hasModifier(goodsType.getId())) {
@@ -640,22 +669,29 @@ public class ColonyPlan {
             factor *= 1.2;
         }
         if (goodsType.getMilitary()) {
-            if ("conquest".equals(advantage)) factor = 1.2;
+            factor = aiPlayer.getAIWeight("military", factor);
             ret = prioritize(type, MILITARY_WEIGHT * factor,
                 1.0/*FIXME: amount present wrt amount to equip*/);
         } else if (goodsType.isBuildingMaterial() && !goodsType.isStorable()) {
+            factor = aiPlayer.getAIWeight("construct", factor);
             ret = prioritize(type, BUILDING_WEIGHT * factor,
                 1.0/*FIXME: need for this type*/);
         } else if (goodsType.isLibertyType()) {
             if (player.isREF()) return false; // no bells for REF colonies
-            ret = prioritize(type, LIBERTY_WEIGHT,
-                (colony.getSonsOfLiberty() >= 100) ? 0.01 : 1.0);
+            factor = aiPlayer.getAIWeight("liberty", 1.0);
+            // Twice as much needed where liberty holds back growth.
+            ret = prioritize(type, LIBERTY_WEIGHT * factor,
+                (colony.getSonsOfLiberty() >= 100) ? 0.01
+                    : (canGrow()) ? 1.0 : 2.0);
         } else if (goodsType.isImmigrationType()) {
-            if ("immigration".equals(advantage)) factor = 1.2;
+            // Nobody comes over for the sake of religion any more
+            if (!player.isColonial()) return false;
+            factor = aiPlayer.getAIWeight("immigration", factor);
             ret = prioritize(type, IMMIGRATION_WEIGHT * factor,
                 1.0/*FIXME: Brewster?*/);
         } else if (produce.contains(goodsType)) {
-            if ("trade".equals(advantage)) factor = 1.2;
+            factor = aiPlayer.getAIWeight("production", factor)
+                * aiPlayer.getAIWeight(goodsType.getId(), 1.0);
             double f = 0.1 * colony.getTotalProductionOf(goodsType.getInputType());
             ret = prioritize(type, PRODUCTION_WEIGHT * factor,
                 f/*FIXME: improvement?*/);
@@ -669,7 +705,6 @@ public class ColonyPlan {
     private void updateBuildableTypes() {
         final EuropeanAIPlayer euaip = (EuropeanAIPlayer) getAIMain()
             .getAIPlayer(colony.getOwner());
-        String advantage = euaip.getAIAdvantage();
         buildPlans.clear();
 
         int maxLevel;
@@ -691,14 +726,15 @@ public class ColonyPlan {
 
             // Exempt defence and export from the level check.
             if (type.hasModifier(Modifier.DEFENCE)) {
-                double factor = 1.0;
-                if ("conquest".equals(advantage)) factor = 1.1;
+                // Strongholds want walls soon, but no great fortress.
+                double factor = (type.getLevel() > 1
+                    && euaip.getAIWeight("stronghold", 0.0) > 0.0) ? 0.2
+                    : euaip.getAIWeight("fortify", 1.0);
                 prioritize(type, FORTIFY_WEIGHT * factor,
                     1.0/*FIXME: 0 if FF underway*/);
             }
             if (type.hasAbility(Ability.EXPORT)) {
-                double factor = 1.0;
-                if ("trade".equals(advantage)) factor = 1.1;
+                double factor = euaip.getAIWeight("export", 1.0);
                 prioritize(type, EXPORT_WEIGHT * factor,
                     1.0/*FIXME: weigh production v transport*/);
             }
@@ -731,7 +767,7 @@ public class ColonyPlan {
             }
 
             if (type.hasAbility(Ability.BUILD)) {
-                double factor = ("building".equals(advantage)) ? 1.1 : 1.0;
+                double factor = euaip.getAIWeight("build", 1.0);
                 double support = (any(type.getAbilities(Ability.BUILD),
                                       Ability::hasScope)) ? 0.1 : 1.0;
                 prioritize(type, BUILDING_WEIGHT * factor,
@@ -739,13 +775,17 @@ public class ColonyPlan {
             }
 
             if (type.hasAbility(Ability.TEACH)) {
-                prioritize(type, TEACH_WEIGHT,
-                    1.0/*FIXME: #students, #specialists here, #wanted*/);
+                double factor = euaip.getAIWeight("teach", 1.0);
+                // Twice as useful with a teacher and students at hand.
+                prioritize(type, TEACH_WEIGHT * factor,
+                    (euaip.getAIProfile() != null
+                        && any(colony.getUnits(), u -> type.canAdd(u.getType())
+                            && getStudentCount(colony, u) > 0)) ? 2.0
+                        : 1.0);
             }
 
             if (type.hasAbility(Ability.REPAIR_UNITS)) {
-                double factor = 1.0;
-                if ("naval".equals(advantage)) factor = 1.1;
+                double factor = euaip.getAIWeight("repair", 1.0);
                 prioritize(type, REPAIR_WEIGHT * factor,
                     1.0/*FIXME: #units-to-repair, has-Europe etc*/);
             }
@@ -766,8 +806,7 @@ public class ColonyPlan {
                 }
                 // Hacks.  No good way to make this really generic.
                 if (type.hasModifier(Modifier.WAREHOUSE_STORAGE)) {
-                    double factor = 1.0;
-                    if ("trade".equals(advantage)) factor = 1.1;
+                    double factor = euaip.getAIWeight("storage", 1.0);
                     prioritize(type, STORAGE_WEIGHT * factor,
                         1.0/*FIXME: amount of goods*/);
                 }
@@ -799,10 +838,13 @@ public class ColonyPlan {
                 }
             } else if (wagonNeed > 0.0
                 && unitType.hasAbility(Ability.CARRY_GOODS)) {
-                double factor = 1.0;
-                if ("trade".equals(advantage)) factor = 1.1;
+                double factor = euaip.getAIWeight("transport", 1.0);
                 prioritize(unitType, TRANSPORT_WEIGHT * factor,
                     wagonNeed/*FIXME: type.getSpace()*/);
+            } else if (unitType.hasAbility(Ability.CARRY_GOODS)
+                && euaip.wantsTradeWagon(colony)) {
+                prioritize(unitType, EXPORT_WEIGHT
+                    * euaip.getAIWeight("transport", 1.0), 1.0);
             }
         }
 
@@ -897,15 +939,28 @@ public class ColonyPlan {
                 sum(production.get(gt).values(), Integer::intValue))
                 .reversed();
 
-        // If we need liberty put it before the new world production.
+        // The new world production, for now all there is.
+        final List<GoodsType> trade = new ArrayList<>(produce);
+
+        // If we need liberty put it before the new world production,
+        // or for a trader in a colony that can still grow, after the
+        // best goods for the market.
         if (colony.getSonsOfLiberty() < 100) {
-            produce.addAll(0, transform(libertyGoodsTypes,
+            final int at = (getAIMain().getAIPlayer(colony.getOwner())
+                    .getAIWeight("production", 1.0) < TRADER
+                || !canGrow() || trade.isEmpty()) ? 0
+                : (trade.size() > 1
+                    && trade.get(1) == trade.get(0).getOutputType()) ? 2 : 1;
+            produce.addAll(at, transform(libertyGoodsTypes,
                     gt -> production.containsKey(gt),
                     Function.<GoodsType>identity(), productionComparator));
         }
 
-        // Always add raw/building materials first.
-        rawBuildingGoodsTypes.sort(productionComparator);
+        // Always add raw/building materials first, beginning with the
+        // raw material that has the best single place to work.
+        rawBuildingGoodsTypes.sort(cachingIntComparator((GoodsType gt) ->
+                max(production.get(gt).values(), Integer::intValue))
+            .reversed());
         final ToIntFunction<GoodsType> indexer = gt ->
             rawBuildingGoodsTypes.indexOf(gt.getInputType());
         List<GoodsType> toAdd = new ArrayList<>();
@@ -917,10 +972,14 @@ public class ColonyPlan {
                 Function.<GoodsType>identity(),
                 Comparator.comparingInt(indexer).reversed()));
 
-        for (int i = toAdd.size()-1; i >= 0; i--) {
-            GoodsType make = toAdd.get(i);
+        // The best one is last and goes to the front.  If there are
+        // others they are for the hands that are left.
+        for (GoodsType make : toAdd) {
             GoodsType raw = make.getInputType();
-            if (production.containsKey(raw)) {
+            if (make != toAdd.get(toAdd.size() - 1)) {
+                if (production.containsKey(raw)) produce.add(raw);
+                produce.add(make);
+            } else if (production.containsKey(raw)) {
                 if (colony.getGoodsCount(raw) >= GoodsContainer.CARGO_SIZE/2) {
                     produce.add(raw); // Add at the end, enough in stock
                     produce.add(0, make);
@@ -939,9 +998,17 @@ public class ColonyPlan {
                                  Function.<GoodsType>identity(),
                                  productionComparator));
 
-        // Immigration last.
-        if (colony.getOwner().getEurope() != null) {
-            produce.addAll(transform(immigrationGoodsTypes,
+        // Immigration last, but in larger colonies of a nation that
+        // wants immigrants right after construction.
+        if (colony.getOwner().getEurope() != null
+            && colony.getOwner().isColonial()) {
+            final double weight = getAIMain().getAIPlayer(colony.getOwner())
+                .getAIWeight("immigration", 1.0);
+            final int at = (colony.getUnitCount()
+                    >= ((weight > 1.0) ? PREACHING_SIZE : TEACHING_SIZE)
+                && !trade.isEmpty() && produce.contains(trade.get(0)))
+                ? produce.indexOf(trade.get(0)) : produce.size();
+            produce.addAll(at, transform(immigrationGoodsTypes,
                                      gt -> production.containsKey(gt),
                                      Function.<GoodsType>identity(),
                                      productionComparator));
@@ -1103,6 +1170,145 @@ public class ColonyPlan {
     }
 
     /**
+     * Get the personality of the owner of the colony.
+     *
+     * @return An {@code AIProfile}, or null if it has none.
+     */
+    private AIProfile getAIProfile() {
+        final AIPlayer aiPlayer = getAIMain().getAIPlayer(colony.getOwner());
+        return (aiPlayer instanceof EuropeanAIPlayer)
+            ? ((EuropeanAIPlayer)aiPlayer).getAIProfile() : null;
+    }
+
+    /**
+     * How much food should be left over each turn?  Children are born
+     * from it, as long as there is room for them.  Development is about
+     * large colonies.
+     *
+     * @return The surplus wanted, zero without an AI profile.
+     */
+    private int getFoodGoal() {
+        final AIProfile profile = getAIProfile();
+        return (profile == null
+            || colony.governmentChange(colony.getUnitCount() + 1) < 0) ? 0
+            : GROWTH_FOOD + profile.getDevelopment() - AIProfile.NEUTRAL;
+    }
+
+    /**
+     * Can the colony take one more without a worse government?
+     *
+     * @return True if one more makes no difference or is better.
+     */
+    private boolean canGrow() {
+        return colony.getSonsOfLiberty() >= 100
+            || colony.governmentChange(colony.getUnitCount() + 1) >= 0;
+    }
+
+    private static boolean isTeaching(Unit unit) {
+        return unit.getLocation() instanceof WorkLocation
+            && ((WorkLocation)unit.getLocation()).canTeach();
+    }
+
+    /**
+     * How many people in a colony do the work of an expert without being
+     * one, and can learn it from him?
+     *
+     * @param col The {@code Colony} to check.
+     * @param teacher The expert {@code Unit}.
+     * @return The number of useful students.
+     */
+    private static int getStudentCount(Colony col, Unit teacher) {
+        final GoodsType trade = teacher.getType().getExpertProduction();
+        return (trade == null) ? 0 : count(col.getUnits(), u ->
+            u.getWorkType() == trade && !isTeaching(u) && u.canBeStudent(teacher));
+    }
+
+    /**
+     * Put a teacher in a school.
+     *
+     * @param col The {@code Colony} with the school.
+     * @param teacher The {@code Unit} to put there.
+     * @return True if there is a place for him.
+     */
+    private static boolean startSchool(Colony col, Unit teacher) {
+        final Building school = find(col.getBuildings(),
+            b -> b.canTeach() && b.canAdd(teacher));
+        if (school == null) return false;
+        teacher.setLocation(school);
+        teacher.changeWorkType(null);
+        return true;
+    }
+
+    /**
+     * Let the expert with the most useful students teach, if the colony
+     * is large enough to miss his work.  The more a player cares for
+     * development, the smaller that is.
+     *
+     * @param col The scratch {@code Colony}, with the workers in place.
+     * @param idle The {@code Unit}s without work, updated if one of them
+     *     becomes the teacher.
+     * @param lb A {@code LogBuilder} to log to.
+     */
+    private void appointTeacher(Colony col, List<Unit> idle, LogBuilder lb) {
+        final AIProfile profile = getAIProfile();
+        if (profile == null || !any(col.getBuildings(), Building::canTeach)
+            || col.getUnitCount() < TEACHING_SIZE - profile.getDevelopment()) return;
+        final List<Unit> candidates = col.getUnitList();
+        candidates.addAll(idle);
+        Unit best = null;
+        int most = 0;
+        for (Unit u : candidates) {
+            final int n = (isTeaching(u) || !any(col.getBuildings(),
+                    b -> b.canTeach() && b.canAdd(u))) ? 0
+                : getStudentCount(col, u);
+            if (n > most) {
+                most = n;
+                best = u;
+            }
+        }
+        if (best == null) return;
+        final Location old = best.getLocation();
+        final GoodsType work = best.getWorkType();
+        final GoodsType food = spec().getPrimaryFoodType();
+        if (!startSchool(col, best)) return;
+        if (col.getAdjustedNetProductionOf(food) < 0
+            && !replaceFarmer(col, old, work)) {
+            best.setLocation(old);
+            best.changeWorkType(work);
+            return;
+        }
+        idle.remove(best);
+        lb.add("    ", best.getId(), "(", best.getType().getSuffix(),
+               ") -> teacher\n");
+    }
+
+    /**
+     * Let somebody else grow the food that a new teacher no longer does.
+     *
+     * @param col The scratch {@code Colony}, with the workers in place.
+     * @param place Where the teacher worked.
+     * @param work What the teacher made there.
+     * @return True if the colony can feed itself again.
+     */
+    private static boolean replaceFarmer(Colony col, Location place,
+                                         GoodsType work) {
+        if (work == null || !work.isFoodType()) return false;
+        final GoodsType food = col.getSpecification().getPrimaryFoodType();
+        for (Unit u : col.getUnitList()) {
+            final Location from = u.getLocation();
+            final GoodsType job = u.getWorkType();
+            if (job == null || job.isFoodType() || isTeaching(u)
+                || u.getType().getExpertProduction() == job) continue;
+            u.setLocation(place);
+            u.changeWorkType(work);
+            if (col.getAdjustedNetProductionOf(food) >= 0) return true;
+            u.setLocation(from);
+            u.changeWorkType(job);
+        }
+        return false;
+    }
+
+    /**
      * Tries to apply a colony plan given a list of workers.
      *
      * @param workers A list of {@code Unit}s to assign.
@@ -1124,6 +1330,12 @@ public class ColonyPlan {
         Colony col = colony.copyColony();
         Tile tile = col.getTile();
 
+        // Lessons that have started go on.
+        final List<Unit> teachers = new ArrayList<>();
+        for (Unit u : workers) {
+            if (u.getStudent() != null) teachers.add(col.getCorresponding(u));
+        }
+
         // Replace the given workers with those in the scratch colony.
         List<Unit> otherWorkers = new ArrayList<>(workers);
         workers.clear();
@@ -1135,6 +1347,13 @@ public class ColonyPlan {
         for (Unit u : workers) {
             u.setLocation(tile);
             col.equipForRole(u, spec().getDefaultRole(), 0);
+        }
+
+        for (Unit u : teachers) {
+            if (u != null && workers.size() > 1 && startSchool(col, u)) {
+                workers.remove(u);
+                lb.add("    ", u.getId(), " teaches on\n");
+            }
         }
 
         // Move outdoor experts outside if possible.
@@ -1183,6 +1402,26 @@ public class ColonyPlan {
                     produce.indexOf(u.getType().getExpertProduction()))
                 .reversed()
                 .thenComparingInt(Unit::getExperience);
+        // Some nations always keep a guard, if there are arms.
+        final AIPlayer aiPlayer = getAIMain().getAIPlayer(colony.getOwner());
+        int guards = (aiPlayer instanceof EuropeanAIPlayer)
+            ? ((EuropeanAIPlayer)aiPlayer).getGarrison()
+                - count(tile.getUnits(), u -> u.isOffensiveUnit() && !u.isNaval())
+            : 0;
+        for (Unit u : sort(workers, Comparator.comparingInt(Unit::getSkillLevel))) {
+            if (guards <= 0 || workers.size() < 3) break;
+            if (u.getSkillLevel() > 0) continue;
+            for (Role role : u.getSortedMilitaryRoles()) {
+                if (role != null && fullEquipUnit(spec(), u, role, col)) {
+                    workers.remove(u);
+                    guards--;
+                    lb.add(u.getId(), "(", u.getType().getSuffix(), ") -> ",
+                            u.getRoleSuffix(), " on guard\n");
+                    break;
+                }
+            }
+        }
+
         /* 
          * Defence is now handled by the military coordinator.
          * 
@@ -1211,13 +1450,24 @@ public class ColonyPlan {
         List<WorkLocationPlan> wlps;
         WorkLocationPlan wlp;
         boolean done = false;
+        final int foodGoal = getFoodGoal();
+        final int eaten = colony.getOwner().getMaximumFoodConsumption();
+        int builders = (foodGoal > 0 && build != null)
+            ? Math.min(BUILDERS, colony.getUnitCount() / 2) : 0;
         while (!done && !workers.isEmpty()) {
             // Decide what to produce: set the work location plan to
             // try (wlp), and the list the plan came from so it can
             // be recycled if successful (wlps).
             wlps = null;
             wlp = null;
-            if (col.getAdjustedNetProductionOf(foodType) > 0) {
+            final int food = col.getAdjustedNetProductionOf(foodType);
+            final WorkLocationPlan foodPlan = first(foodPlans);
+            // First the builders, then growth, and then the market.
+            // Only grow with workers that make more than they eat.
+            if (food > 0 && (food >= foodGoal || builders > 0
+                    || foodPlan == null
+                    || foodPlan.getWorkLocation().getGenericPotential(
+                        foodPlan.getGoodsType()) <= eaten)) {
                 // Try to produce something.
                 wlps = workPlans;
                 while (!produce.isEmpty()) {
@@ -1322,7 +1572,12 @@ public class ColonyPlan {
                     workers.remove(best);
                     lb.add("    ", best.getId(), "(",
                            best.getType().getSuffix(),")\n");
-                    if (!goodsType.isFoodType() && produce.remove(goodsType)) {
+                    if (!goodsType.isFoodType()) builders--;
+                    // Liberty stays first in a colony that can not grow
+                    // without a worse government.
+                    if (!goodsType.isFoodType()
+                        && !(goodsType.isLibertyType() && !canGrow())
+                        && produce.remove(goodsType)) {
                         produce.add(goodsType);
                     }
                     break;
@@ -1410,7 +1665,9 @@ plans:          for (WorkLocationPlan w : getFoodPlans()) {
         List<Unit> experts = new ArrayList<>();
         List<Unit> nonExperts = new ArrayList<>();
         for (Unit u : col.getUnitList()) {
-            if (u.getType().getExpertProduction() != null) {
+            if (isTeaching(u)) {
+                ; // Stays in school
+            } else if (u.getType().getExpertProduction() != null) {
                 if (u.getType().getExpertProduction() != u.getWorkType()) {
                     experts.add(u);
                 }
@@ -1445,6 +1702,8 @@ plans:          for (WorkLocationPlan w : getFoodPlans()) {
                 }
             }
         }
+
+        appointTeacher(col, workers, lb);
 
         // Rearm what remains as far as possible.
         for (Unit u : sort(workers, soldierComparator)) {

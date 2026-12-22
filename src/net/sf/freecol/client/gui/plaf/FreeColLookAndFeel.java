@@ -46,73 +46,134 @@ public class FreeColLookAndFeel extends MetalLookAndFeel {
     private static final Logger logger = Logger.getLogger(FreeColLookAndFeel.class.getName());
 
     private static class FreeColMetalTheme extends DefaultMetalTheme {
-
+        
         private static ColorUIResource getColor(String resourceName) {
             return new ColorUIResource(ImageLibrary.getColor(resourceName));
         }
-
-        /**
-         * {@inheritDoc}
-         */
-        @Override
-        protected ColorUIResource getPrimary1() {
+        
+        @Override protected ColorUIResource getPrimary1() {
             return getColor("color.primary1.LookAndFeel");
         }
-
-        /**
-         * {@inheritDoc}
-         */
-        @Override
-        protected ColorUIResource getPrimary2() {
-            return getColor("color.backgroundSelect.LookAndFeel");
+        
+        @Override protected ColorUIResource getPrimary2() {
+            return getColor("color.primary2.LookAndFeel");
         }
-
-        /**
-         * {@inheritDoc}
-         */
-        @Override
-        protected ColorUIResource getPrimary3() {
+        
+        @Override protected ColorUIResource getPrimary3() {
             return getColor("color.primary3.LookAndFeel");
         }
-
-        /**
-         * {@inheritDoc}
-         */
-        @Override
-        protected ColorUIResource getSecondary1() {
+        
+        @Override protected ColorUIResource getSecondary1() {
             return getColor("color.secondary1.LookAndFeel");
         }
-
-        /**
-         * {@inheritDoc}
-         */
-        @Override
-        protected ColorUIResource getSecondary2() {
+        
+        @Override protected ColorUIResource getSecondary2() {
             return getColor("color.disabled.LookAndFeel");
         }
-
-        /**
-         * {@inheritDoc}
-         */
-        @Override
-        protected ColorUIResource getSecondary3() {
+        
+        @Override protected ColorUIResource getSecondary3() {
             return getColor("color.background.LookAndFeel");
         }
-
-        /**
-         * {@inheritDoc}
-         */
-        @Override
-        public ColorUIResource getMenuDisabledForeground() {
+        
+        @Override protected ColorUIResource getBlack() {
+            return getColor("color.black.LookAndFeel");
+        }
+        
+        @Override protected ColorUIResource getWhite() {
+            return getColor("color.white.LookAndFeel");
+        }
+        
+        @Override public ColorUIResource getControlHighlight() {
+            return getColor("color.control.highlight");
+        }
+        
+        @Override public ColorUIResource getPrimaryControlHighlight() {
+            return getColor("color.control.primaryHighlight");
+        }
+        
+        @Override public ColorUIResource getControlShadow() {
+            return getColor("color.control.shadow");
+        }
+        
+        @Override public ColorUIResource getControlDarkShadow() {
+            return getColor("color.control.darkShadow");
+        }
+        
+        @Override public ColorUIResource getControlDisabled() {
+            return getColor("color.text.Wood.disabled");
+        }
+        
+        @Override public ColorUIResource getMenuDisabledForeground() {
             return getColor("color.disabledMenu.LookAndFeel");
         }
-    };
         
+        // Text colors
+
+        @Override public ColorUIResource getControlTextColor() {
+            return getColor("color.text.Normal");
+        }
+
+        @Override public ColorUIResource getSystemTextColor() {
+            return getColor("color.text.Normal");
+        }
+
+        @Override public ColorUIResource getUserTextColor() {
+            return getColor("color.text.Normal");
+        }
+
+        @Override public ColorUIResource getInactiveControlTextColor() {
+            return getColor("color.text.Wood.disabled");
+        }
+
+        @Override public ColorUIResource getInactiveSystemTextColor() {
+            return getColor("color.text.Wood.disabled");
+        }
+
+        // Menu colors
+
+        @Override public ColorUIResource getMenuForeground() {
+            return getColor("color.text.Normal");
+        }
+
+        @Override public ColorUIResource getMenuSelectedForeground() {
+            return getColor("color.selection.foreground");
+        }
+
+        @Override public ColorUIResource getMenuSelectedBackground() {
+            return getColor("color.selection.background");
+        }
+        
+        @Override public ColorUIResource getAcceleratorForeground() {
+            return getColor("color.menu.accelerator");
+        }
+        
+        @Override public ColorUIResource getAcceleratorSelectedForeground() {
+            return getColor("color.menu.accelerator.selected");
+        }
+
+        // Text selection
+
+        @Override public ColorUIResource getHighlightedTextColor() {
+            return getColor("color.selection.foreground");
+        }
+
+        @Override public ColorUIResource getTextHighlightColor() {
+            return getColor("color.selection.background");
+        }
+
+        // Window and field backgrounds
+
+        @Override public ColorUIResource getWindowBackground() {
+            return getColor("color.background.Field");
+        }
+        
+    };
+    
     private static final String brightPanelUI
         = "net.sf.freecol.client.gui.plaf.FreeColBrightPanelUI";
     private static final String transparentPanelUI
         = "net.sf.freecol.client.gui.plaf.FreeColTransparentPanelUI";
-
+    
     private static final Class uiClasses[] = {
         FreeColButtonUI.class,
         FreeColCheckBoxMenuItemUI.class,
@@ -131,6 +192,7 @@ public class FreeColLookAndFeel extends MetalLookAndFeel {
         FreeColRadioButtonMenuItemUI.class,
         FreeColRadioButtonUI.class,
         FreeColScrollPaneUI.class,
+        FreeColScrollBarUI.class,
         FreeColTableHeaderUI.class,
         FreeColTableUI.class,
         FreeColTextAreaUI.class,
@@ -223,9 +285,46 @@ public class FreeColLookAndFeel extends MetalLookAndFeel {
         u.put("RadioButton.icon", (LazyValue) t -> FreeColRadioButtonUI.createRadioButtonIcon());
         u.put("RadioButtonMenuItem.checkIcon", (LazyValue) t -> FreeColRadioButtonUI.createRadioButtonIcon());
         
-        // TODO: We might want to allow overriding font colors for the menu:
-        //u.put("Menu.foreground", java.awt.Color.WHITE);
+        // Component-specific color overrides
 
+        ColorUIResource normal = FreeColMetalTheme.getColor("color.text.Normal");
+        ColorUIResource active = FreeColMetalTheme.getColor("color.text.Wood.active");
+        ColorUIResource field = FreeColMetalTheme.getColor("color.background.Field");
+        ColorUIResource shadow = FreeColMetalTheme.getColor("color.control.shadow");
+        ColorUIResource highlight = FreeColMetalTheme.getColor("color.control.highlight");
+
+        // Text
+        u.put("Button.foreground", active);
+        u.put("TableHeader.foreground", active);
+        u.put("TitledBorder.titleColor", active);
+        u.put("ToolTip.foreground", normal);
+
+        // Backgrounds
+        for (String widget : new String[] {
+                "Panel", "Viewport", "ScrollPane", "SplitPane",
+                "Spinner", "ToolTip", "TableHeader"
+        }) {
+            u.put(widget + ".background", field);
+        }
+
+        // Text cursors
+        for (String widget : new String[] {
+                "TextField", "FormattedTextField",
+                "TextArea", "TextPane", "EditorPane"
+        }) {
+            u.put(widget + ".caretForeground", active);
+        }
+
+        // Scrollbars
+        u.put("ScrollBar.background", field);
+        u.put("ScrollBar.track", field);
+        u.put("ScrollBar.thumb", shadow);
+        u.put("ScrollBar.thumbHighlight", highlight);
+        u.put("ScrollBar.thumbShadow", shadow);
+
+        // Tree selection
+        u.put("Tree.selectionBorderColor", active);
+        
         return u;
     }
 

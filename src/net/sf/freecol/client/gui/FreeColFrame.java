@@ -29,10 +29,13 @@ import java.util.logging.Logger;
 
 import javax.swing.JFrame;
 import javax.swing.JMenuBar;
+import javax.swing.JLayeredPane;
+import javax.swing.JRootPane;
 
 import net.sf.freecol.FreeCol;
 import net.sf.freecol.client.FreeColClient;
 import net.sf.freecol.client.gui.menu.FreeColMenuBar;
+import net.sf.freecol.client.gui.menu.InGameMenuBar;
 
 
 /**
@@ -71,7 +74,9 @@ public class FreeColFrame extends JFrame {
         addWindowListener(windowed
             ? new WindowedFrameListener(freeColClient)
             : new FullScreenFrameListener(freeColClient, this));
-        setIconImage(ImageLibrary.getUnscaledImage("image.miscicon.FrameIcon"));
+        java.util.List<java.awt.Image> applicationIcons = ApplicationIcon.getImages();
+        setIconImages(applicationIcons);
+        ApplicationIcon.installTaskbarIcon(applicationIcons);
 
         pack(); // necessary for getInsets
         Insets insets = getInsets();
@@ -107,6 +112,45 @@ public class FreeColFrame extends JFrame {
             });
         }
         */
+    }
+
+    @Override
+    protected JRootPane createRootPane() {
+        return new JRootPane() {
+            @Override
+            protected JLayeredPane createLayeredPane() {
+                return new JLayeredPane() {
+                    @Override
+                    public boolean isOptimizedDrawingEnabled() {
+                        // Map repaints intersect the part of the menu bar
+                        // occupied by the status display.
+                        return !(getJMenuBar() instanceof InGameMenuBar)
+                            && super.isOptimizedDrawingEnabled();
+                    }
+                };
+            }
+
+            @Override
+            public void doLayout() {
+                super.doLayout();
+                JMenuBar bar = getJMenuBar();
+                if (bar instanceof InGameMenuBar && bar.isVisible()) {
+                    // The status display projects over the canvas below the menu strip.
+                    Rectangle bounds = getContentPane().getBounds();
+                    int stripHeight = ((InGameMenuBar) bar).getMenuStripHeight();
+                    getContentPane().setBounds(bounds.x, stripHeight, bounds.width,
+                        bounds.height + bounds.y - stripHeight);
+                }
+            }
+        };
+    }
+
+    @Override
+    public void setJMenuBar(JMenuBar bar) {
+        super.setJMenuBar(bar);
+        if (bar instanceof InGameMenuBar) {
+            getLayeredPane().setLayer(bar, JLayeredPane.FRAME_CONTENT_LAYER + 1);
+        }
     }
 
     public void exitFullScreen() {

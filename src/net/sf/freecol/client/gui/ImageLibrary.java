@@ -46,6 +46,8 @@ import javax.swing.JLabel;
 
 import net.sf.freecol.client.gui.images.ColorizedImageCreator;
 import net.sf.freecol.client.gui.images.ImageCreators;
+import net.sf.freecol.client.gui.images.UnitImages;
+import net.sf.freecol.client.gui.images.ShipImages;
 import net.sf.freecol.common.io.sza.SimpleZippedAnimation;
 import net.sf.freecol.common.model.Ability;
 import net.sf.freecol.common.model.BuildableType;
@@ -122,16 +124,15 @@ public final class ImageLibrary {
                                UNIT_SELECT = "image.tile.unitSelect",
                                TILE_SELECT = "image.tile.tileSelect",
                                TILE_TAKEN = "image.tile.tileTaken",
+                               TILE_UNAVAILABLE = "image.tile.tileUnavailable",
+                               TILE_GRID = "image.tile.grid",
                                TILE_OWNED_BY_INDIANS = "image.tileitem.nativeLand",
                                LOST_CITY_RUMOUR = "image.tileitem.lostCityRumour",
-                               DARKNESS = "image.halo.dark",
+
                                ICON_LOCK = "image.icon.lock",
                                ICON_COIN = "image.icon.coin",
                                BELLS = "image.icon.model.goods.bells";
-    private static String RIVER_STYLE_PREFIX
-        = "image.tile.model.improvement.river.s";
-
-    /** The action button key prefixes. */
+/** The action button key prefixes. */
     private static final List<String> buttonKeys
         = makeUnmodifiableList("image.miscicon.button.normal.",
                                "image.miscicon.button.highlighted.",
@@ -239,6 +240,37 @@ public final class ImageLibrary {
         return this.scaleFactor;
     }
 
+    /** Shares the existing bounded image cache and generation worker. */
+    public net.sf.freecol.client.gui.images.HeraldryRenderer getHeraldryRenderer() {
+        return new net.sf.freecol.client.gui.images.HeraldryRenderer(imageCache);
+    }
+
+    /** Bounded prefetch jobs yield to visible image requests; never decode on the EDT. */
+    public void prepareHeraldryImages(java.util.List<Player> players, boolean defaults) {
+        var catalog = net.sf.freecol.client.gui.images.HeraldryImages.library();
+        var renderer = getHeraldryRenderer();
+        if (defaults) {
+            for (String id : catalog.attributions(false).keySet())
+                net.sf.freecol.client.gui.images.MiniFlagImages.prepare(
+                    net.sf.freecol.client.gui.images.MiniFlagImages.PREFIX + id, imageCache);
+            for (var entry : catalog.attributions(true).entrySet())
+                renderer.withBackground(catalog.nationColor(entry.getKey())).prepareDisplay(catalog, entry.getValue(), net.sf.freecol.client.gui.images.HeraldryRenderer.Form.SHIELD, 64,64);
+        }
+        for (Player player : players) {
+            net.sf.freecol.client.gui.images.MiniFlagImages.prepare(
+                net.sf.freecol.client.gui.images.MiniFlagImages.flagKey(player), imageCache);
+            renderer.withBackground(player.getNationColor()).prepareDisplay(catalog, player.getHeraldryAttribution(true),
+                net.sf.freecol.client.gui.images.HeraldryRenderer.Form.SHIELD,64,64);
+        }
+    }
+
+    public BufferedImage getDecorativeFlagImage(
+            Player player, int width, int height) {
+
+        return imageCreators.getFlagImageCreator().getDecorativeFlagImage(
+                net.sf.freecol.client.gui.images.MiniFlagImages.flagKey(player), width, height);
+    }
+
     /**
      * Change the scale factor for this image library.
      *
@@ -248,9 +280,13 @@ public final class ImageLibrary {
      */
     public void changeScaleFactor(float scaleFactor) {
         this.scaleFactor = scaleFactor;
-        this.tileSize = scale(TILE_SIZE);
-        this.tileOverlaySize = scale(TILE_OVERLAY_SIZE);
-        this.tileForestSize = scale(TILE_FOREST_SIZE);
+        // An isometric row advances half a tile. Independent rounding of width
+        // and height leaves uncovered pixels at intermediate wheel zoom levels.
+        int halfHeight = Math.max(1, Math.round(TILE_SIZE.height * scaleFactor / 2));
+        this.tileSize = new Dimension(halfHeight * 4, halfHeight * 2);
+        float tileScale = this.tileSize.width / (float) TILE_SIZE.width;
+        this.tileOverlaySize = scaleDimension(TILE_OVERLAY_SIZE, tileScale);
+        this.tileForestSize = scaleDimension(TILE_FOREST_SIZE, tileScale);
         this.stringImageCache = new HashMap<>();
     }
 
@@ -444,16 +480,6 @@ public final class ImageLibrary {
         return getColor(key);
     }
 
-    /**
-     * Get the road color.
-     *
-     * @return The road color.
-     */
-    public static Color getRoadColor() {
-        return getColor("color.map.road");
-    }
-
-
     // Scaled font wrapper
     
     /**
@@ -500,6 +526,13 @@ public final class ImageLibrary {
     public BufferedImage getScaledImage(String key) {
         return this.imageCache.getScaledImage(key, this.scaleFactor, false);
     }
+
+    /** Cached ownership tile with only its green stripes replaced by the tribe color. */
+    public BufferedImage getNativeLandImage(Player owner) {
+        Color color = owner == null ? null : owner.getNationColor();
+        return imageCreators.getNativeLandImageCreator().getImage(this.scaleFactor,
+            color == null ? new Color(50, 140, 65) : color);
+    }
     
     public BufferedImage getRangedTargetCrosshair() {
         return getScaledImage("image.rangedTarget");
@@ -513,7 +546,62 @@ public final class ImageLibrary {
      * @return The {@code BufferedImage} found by the {@code ResourceManager}.
      */
     public BufferedImage getSizedImage(String key, Dimension size) {
+        if (key.startsWith("heraldry-shield:")) {
+            int width = size.width > 0 ? size.width : Math.max(1, (int)Math.round(size.height * .8));
+            int height = size.height > 0 ? size.height : Math.max(1, (int)Math.round(width / .8));
+            String identity = "heraldry:" + key.substring("heraldry-shield:".length());
+            return getHeraldryRenderer().withBackground(net.sf.freecol.client.gui.images.MiniFlagImages.backgroundColor(identity)).renderDisplay(net.sf.freecol.client.gui.images.HeraldryImages.library(),
+                net.sf.freecol.client.gui.images.MiniFlagImages.attribution(identity),
+                net.sf.freecol.client.gui.images.HeraldryRenderer.Form.SHIELD,width,height);
+        }
         return this.imageCache.getSizedImage(key, size, false);
+    }
+
+
+    public int getOutlinedColonyStatusIconExtent(int size) {
+        return size + 2 * (Math.max(2, scaleInt(2)) + 1);
+    }
+
+    /** Returns a centered colony status icon with a soft dark outline for map labels. */
+    public BufferedImage getOutlinedColonyStatusIcon(String status, int size) {
+        final String key = "image.icon.colony.workStats." + status;
+        final ImageResource resource = ImageCache.getImageResource(key);
+        final int radius = Math.max(2, scaleInt(2));
+        final int extent = getOutlinedColonyStatusIconExtent(size);
+        return this.imageCache.getCachedImageOrGenerate(
+            resource.getCachingKey() + "##colony-status-outline##" + radius,
+            new Dimension(extent, extent), false, 0, () -> {
+                final BufferedImage source = this.imageCache.getSizedImage(key,
+                    new Dimension(3 * size, 3 * size), false);
+                if (source == null) return null;
+
+                // Center the visible artwork rather than each asset's transparent canvas.
+                int left = source.getWidth(), right = -1;
+                int top = source.getHeight(), bottom = -1;
+                for (int y = 0; y < source.getHeight(); y++) {
+                    for (int x = 0; x < source.getWidth(); x++) {
+                        if ((source.getRGB(x, y) >>> 24) < 32) continue;
+                        left = Math.min(left, x);
+                        right = Math.max(right, x);
+                        top = Math.min(top, y);
+                        bottom = Math.max(bottom, y);
+                    }
+                }
+                final BufferedImage icon = ImageUtils.createBufferedImage(size, size);
+                if (right >= left) {
+                    final int width = right - left + 1;
+                    final int height = bottom - top + 1;
+                    final double scale = (double) size / Math.max(width, height);
+                    final int w = Math.max(1, (int) Math.round(width * scale));
+                    final int h = Math.max(1, (int) Math.round(height * scale));
+                    final BufferedImage fitted = ImageUtils.createQualityScaledImage(
+                        source.getSubimage(left, top, width, height), w, h);
+                    final Graphics2D g = icon.createGraphics();
+                    g.drawImage(fitted, (size - w) / 2, (size - h) / 2, null);
+                    g.dispose();
+                }
+                return ImageUtils.createShadowedImage(icon, radius, 1f);
+            });
     }
 
 
@@ -530,13 +618,39 @@ public final class ImageLibrary {
      * @return The list of button images found.
      */
     public List<BufferedImage> getButtonImages(final String key) {
+        String iconKey = "image.miscicon.order.icon." + key;
+        String minimapKey = "image.miscicon.minimap.icon." + key;
+        boolean minimap = ResourceManager.getImageResource(minimapKey, false) != null;
+        if (minimap) iconKey = minimapKey;
+        if (ResourceManager.getImageResource(iconKey, false) != null) {
+            List<BufferedImage> images = new ArrayList<>();
+            float buttonScale = minimap ? scaleFactor * 0.72f : scaleFactor;
+            boolean selected = "toggle_view_politics".equals(key) || "toggle_fog_of_war".equals(key);
+            for (String state : List.of("normal", "highlighted", "pressed", "disabled")) {
+                String plateState = selected && "normal".equals(state) ? "highlighted" : state;
+                BufferedImage plate = imageCache.getScaledImage("image.miscicon.order.plate." + plateState,
+                    buttonScale, false);
+                BufferedImage icon = imageCache.getScaledImage(iconKey, buttonScale, "disabled".equals(state));
+                BufferedImage image = new BufferedImage(plate.getWidth(), plate.getHeight(), BufferedImage.TYPE_INT_ARGB);
+                Graphics2D g = image.createGraphics();
+                g.drawImage(plate, 0, 0, null);
+                if ("disabled".equals(state)) {
+                    g.setComposite(java.awt.AlphaComposite.SrcOver.derive(0.65f));
+                }
+                g.drawImage(icon, (plate.getWidth() - icon.getWidth()) / 2,
+                    (plate.getHeight() - icon.getHeight()) / 2 + ("pressed".equals(state) ? scaleInt(1) : 0), null);
+                g.dispose();
+                images.add(image);
+            }
+            return images;
+        }
         List<BufferedImage> ret = new ArrayList<>();
         for (String base : buttonKeys) {
             String k = base + key;
-            final BufferedImage image = imageCache.getScaledImage(k, scaleFactor, false);
-            if (image != null) {
-                ret.add(image);
+            if (ResourceManager.getImageResource(k, false) == null) {
+                return List.of();
             }
+            ret.add(imageCache.getScaledImage(k, scaleFactor, false));
         }
         return ret;
     }
@@ -546,7 +660,7 @@ public final class ImageLibrary {
     }
 
     public static BufferedImage getCanvasBackgroundImage() {
-        final String key = "image.flavor.Canvas.map";
+        final String key = "image.mainmenu.canvasmap";
         return (ResourceManager.getImageResource(key, false) == null) ? null
             : getUnscaledImage(key);
     }
@@ -597,25 +711,12 @@ public final class ImageLibrary {
         return this.imageCache.getScaledImage(key, scaleFactor, grayscale);
     }
 
-    public BufferedImage getInformationPanelSkin(Player player) {
-        String key = determineInformationPanelSkinKey(player);
-        return getScaledImage(key);
-    }
-
-    private String determineInformationPanelSkinKey(Player player) {
-        String key = (player == null) ? "image.skin.InformationPanel"
-            : (player.isRebel()) ? "image.skin.InformationPanel.rebel"
-            : "image.skin.InformationPanel." + player.getNationResourceKey();
-        if (ResourceManager.getImageResource(key, false) == null) {
-            key = "image.skin.InformationPanel";
-        }
-        return key;
-    }
-    
-    public int getInformationPanelSkinTopInset(Player player) {
-        final String key = determineInformationPanelSkinKey(player) + ".insets.top";
-        final StringResource s = ResourceManager.getStringResource(key, false);
-        return (s != null) ? Integer.parseInt(s.getString()) : 0;
+    /** Adviser cutout, composed over the shared parchment by InformationPanel. */
+    public BufferedImage getInformationPanelPortrait(Player player) {
+        String adviser = player != null && player.isRebel() ? "general"
+            : player != null && "spanish".equals(player.getCultureResourceKey())
+                ? "conquistador" : "doctor";
+        return getUnscaledImage("image.flavor.information." + adviser);
     }
 
     public BufferedImage getLCRImage(Dimension size) {
@@ -638,7 +739,7 @@ public final class ImageLibrary {
 
     public static BufferedImage getMeetingImage(Player meet) {
         final String base = "image.flavor.event.meeting.";
-        String key = base + meet.getNationResourceKey();
+        String key = base + meet.getCultureResourceKey();
         if (ResourceManager.getImageResource(key, false) == null) {
             key = base + "natives";
         }
@@ -657,11 +758,6 @@ public final class ImageLibrary {
         return getUnscaledImage("image.background.MiniMap");
     }
 
-    public BufferedImage getMiniMapSkin() {
-        final String key = "image.skin.MiniMap";
-        return imageCache.getScaledImage(key, scaleFactor, false);
-    }
-
     /**
      * Get the appropriate BufferedImage for a FreeColObject.
      *
@@ -671,6 +767,7 @@ public final class ImageLibrary {
      */
     private BufferedImage getObjectImageInternal(FreeColObject display,
                                                  Dimension size) {
+        if (display instanceof Player) return getNationImage((Player)display, size);
         final FreeColObject derived = display.getDisplayObject();
         // Not all types have a meaningful image.
         BufferedImage image = (derived instanceof BuildingType)
@@ -804,6 +901,13 @@ public final class ImageLibrary {
     private static String getBuildingTypeKey(BuildingType buildingType) {
         return "image.buildingicon." + buildingType.getId();
     }
+
+    /** Drawing and layout must resolve culture/mod overrides identically. */
+    private static String getBuildingTypeKey(BuildingType buildingType, Player player) {
+        String key = getBuildingTypeKey(buildingType);
+        String extraKey = key + "." + player.getCultureResourceKey();
+        return ResourceManager.getImageResource(extraKey, false) != null ? extraKey : key;
+    }
     
     public BufferedImage getBuildableTypeImage(BuildableType buildable,
                                                Dimension size) {
@@ -813,6 +917,10 @@ public final class ImageLibrary {
     }
     
     public BufferedImage getBuildableTypeImage(BuildableType buildable, Player player, Dimension size) {
+        if (buildable instanceof UnitType && ((UnitType)buildable).isNaval()) {
+            UnitType type = (UnitType)buildable;
+            return getUnitTypeImage(type, player, type.getDisplayRoleId(), false, size);
+        }
         return (buildable instanceof BuildingType)
                 ? getBuildingTypeImage((BuildingType)buildable, player, size)
                         : getUnitTypeImage((UnitType)buildable, size);
@@ -821,6 +929,10 @@ public final class ImageLibrary {
     public BufferedImage getSmallBuildableTypeImage(BuildableType buildable,
                                                     Player player) {
         float scale = this.scaleFactor * SMALL_SCALE;
+        if (buildable instanceof UnitType && ((UnitType)buildable).isNaval()) {
+            UnitType type = (UnitType)buildable;
+            return getUnitTypeImage(type, player, type.getDisplayRoleId(), false, false, scale);
+        }
         return (buildable instanceof BuildingType)
             ? getScaledBuildingTypeImage((BuildingType)buildable, player, scale)
             : getUnitTypeImage((UnitType)buildable, scale);
@@ -851,11 +963,7 @@ public final class ImageLibrary {
     }
     
     private BufferedImage getBuildingTypeImage(BuildingType buildingType, Player player, Dimension size) {
-        String key = getBuildingTypeKey(buildingType);
-        final String extraKey = key + "." + player.getNationResourceKey();
-        if (ResourceManager.getImageResource(extraKey, false) != null) {
-            key = extraKey;
-        }
+        String key = getBuildingTypeKey(buildingType, player);
         return this.imageCache.getSizedImage(key, size, false);
     }
 
@@ -874,11 +982,7 @@ public final class ImageLibrary {
     private BufferedImage getScaledBuildingTypeImage(BuildingType buildingType,
                                                      Player player,
                                                      float scale) {
-        String key = getBuildingTypeKey(buildingType);
-        final String extraKey = key + "." + player.getNationResourceKey();
-        if (ResourceManager.getImageResource(extraKey, false) != null) {
-            key = extraKey;
-        }
+        String key = getBuildingTypeKey(buildingType, player);
         return this.imageCache.getScaledImage(key, scale, false);
     }
     
@@ -889,12 +993,11 @@ public final class ImageLibrary {
             buildingType = buildingType.getUpgradesFrom();
         }
         do {
-            final Image buildingImage = getScaledBuildingTypeImage(buildingType, player, getScaleFactor());
-            if (buildingImage.getWidth(null) > maxWidth) {
-                maxWidth = buildingImage.getWidth(null);
-            }
-            if (buildingImage.getHeight(null) > maxHeight) {
-                maxHeight = buildingImage.getHeight(null);
+            final Dimension size = this.imageCache.getScaledImageSize(
+                getBuildingTypeKey(buildingType, player), getScaleFactor());
+            if (size != null) {
+                maxWidth = Math.max(maxWidth, size.width);
+                maxHeight = Math.max(maxHeight, size.height);
             }
             buildingType = buildingType.getUpgradesTo();
         } while (buildingType != null);
@@ -919,6 +1022,131 @@ public final class ImageLibrary {
                                           building.getOwner(),
                                           this.scaleFactor * SMALL_SCALE);
     }
+
+    /** Capture resource identity on the UI thread; the worker never sees a Building. */
+    public ImageCache.PreparedImage requestBuildingImage(Building building) {
+        return imageCache.requestScaledImage(getBuildingTypeKey(building.getType(), building.getOwner()), scaleFactor, false);
+    }
+
+    public ImageCache.PreparedImage requestBuildingImage(Building building, float enlargement) {
+        final String key = getBuildingTypeKey(building.getType(), building.getOwner());
+        final float scale = scaleFactor * enlargement;
+        final ImageResource resource = ImageCache.getImageResource(key);
+        final int radius = Math.max(1, Math.round(8 * scaleFactor * enlargement));
+        final Dimension sourceSize = resource.getScaledImageSize(scale);
+        final Dimension size = new Dimension(sourceSize.width + 2 * (radius + 1),
+            sourceSize.height + 2 * (radius + 1));
+        // Reuse the game's silhouette-based black halo. Blur once on the
+        // preparation worker, never in paint; the worker captures no model.
+        return imageCache.requestGeneratedImage("colony-building-halo##" + resource.getCachingKey()
+            + "##" + radius, size, token -> {
+                BufferedImage source = imageCache.getScaledImage(resource, scale, false, token);
+                return source == null ? null : ImageUtils.createShadowedImage(source, radius, .95f);
+            });
+    }
+
+    /** Metadata only, for fitting art without shrinking readable colony information. */
+    public Dimension getBuildingImageSize(Building building, float enlargement) {
+        ImageResource resource = ImageCache.getImageResource(getBuildingTypeKey(building.getType(), building.getOwner()));
+        Dimension source = resource.getScaledImageSize(scaleFactor * enlargement);
+        int padding = 2 * (Math.max(1, Math.round(8 * scaleFactor * enlargement)) + 1);
+        return new Dimension(source.width + padding, source.height + padding);
+    }
+
+    public ImageCache.PreparedImage requestEmptyBuildingImage() {
+        return imageCache.requestScaledImage("image.buildingicon.model.building.BuildingSite", scaleFactor, false);
+    }
+
+    private static BufferedImage constructionPreview(ImageCache cache, ImageResource resource,
+            float scale, Dimension maxSize, ImageCache.Generation token) {
+        BufferedImage image = cache.getScaledImage(resource, scale * SMALL_SCALE, false, token);
+        if (image == null) return null;
+        // Preserve the existing preview fitting and centering exactly.
+        double widthProportion = image.getWidth() / maxSize.width;
+        double heightProportion = image.getHeight() / maxSize.height;
+        if (widthProportion >= heightProportion) {
+            if (image.getWidth() > maxSize.width) image = cache.getCachedImage(resource, new Dimension(maxSize.width, 0), false, 0, token);
+        } else if (image.getHeight() > maxSize.height) {
+            image = cache.getCachedImage(resource, new Dimension(0, maxSize.height), false, 0, token);
+        }
+        return image == null ? null : ImageUtils.createCenteredImage(image, maxSize);
+    }
+
+    private String constructionResourceKey(BuildableType buildable, Player owner) {
+        if (buildable instanceof BuildingType) return getBuildingTypeKey((BuildingType)buildable, owner);
+        UnitType type = (UnitType)buildable;
+        return getUnitTypeImageKey(type, type.isNaval() ? owner : null, type.getDisplayRoleId(), false);
+    }
+
+    private static String shipConstructionKey(String imageKey, String flagKey, Color colour, float scale) {
+        return "construction-ship:" + imageKey + "|" + net.sf.freecol.client.gui.images.MiniFlagImages.identityKey(flagKey)
+            + "|" + (colour == null ? "authored" : colour.getRGB()) + "|" + Float.floatToIntBits(scale)
+            + "|" + ResourceManager.getResourceVersion();
+    }
+
+    /** Inputs are captured on the UI thread; image workers never inspect a Player/Unit. */
+    private static BufferedImage shipConstructionPreview(ImageCache cache, String imageKey,
+            String flagKey, Color colour, float scale, Dimension target, ImageCache.Generation token) {
+        if (!cache.isCurrent(token)) return null;
+        BufferedImage image = ShipImages.getScaledImage(imageKey, flagKey, colour, scale * SMALL_SCALE, false, cache);
+        if (image == null || !cache.isCurrent(token)) return null;
+        double widthRatio = image.getWidth() / (double)target.width;
+        double heightRatio = image.getHeight() / (double)target.height;
+        // Compose directly at the fitted size, matching synchronous previews.
+        // Resampling a finished composite a second time shifts small flag edges.
+        if (widthRatio >= heightRatio && widthRatio > 1) {
+            image = ShipImages.getSizedImage(imageKey, flagKey, colour,
+                new Dimension(target.width, 0), false, cache);
+        } else if (heightRatio > 1) {
+            image = ShipImages.getSizedImage(imageKey, flagKey, colour,
+                new Dimension(0, target.height), false, cache);
+        }
+        return image != null && cache.isCurrent(token) ? ImageUtils.createCenteredImage(image, target) : null;
+    }
+
+    public ImageCache.PreparedImage requestConstructionImage(BuildableType buildable, Player owner, Dimension size) {
+        final String imageKey = constructionResourceKey(buildable, owner);
+        final ImageResource resource = ImageCache.getImageResource(imageKey);
+        final float scale = scaleFactor; final ImageCache cache = imageCache;
+        final Dimension target = new Dimension(size);
+        if (ShipImages.supports(imageKey)) {
+            final String flagKey = ShipImages.flagKey((UnitType)buildable, owner);
+            final Color colour = owner == null ? null : owner.getNationColor();
+            return cache.requestGeneratedImage(shipConstructionKey(imageKey, flagKey, colour, scale), target,
+                token -> shipConstructionPreview(cache, imageKey, flagKey, colour, scale, target, token));
+        }
+        String key = "construction-preview." + resource.getCachingKey() + ".s" + Float.floatToIntBits(scale);
+        return cache.requestGeneratedImage(key, target, token -> constructionPreview(cache, resource, scale, target, token));
+    }
+
+    /** Called on the UI thread after the map is ready; queued actions contain no live model. */
+    public void prepareColonyImages(Colony colony) {
+        final Player owner = colony.getOwner(); final float scale = scaleFactor;
+        for (BuildingType type : colony.getSpecification().getBuildingTypeList()) {
+            imageCache.prepareImageMetadata(getBuildingTypeKey(type, owner), scale);
+        }
+        for (Building building : colony.getBuildings()) {
+            imageCache.prepareScaledImage(getBuildingTypeKey(building.getType(), owner), scale, false);
+        }
+        imageCache.prepareScaledImage("image.buildingicon.model.building.BuildingSite", scale, false);
+        final Color color = owner.getNationColor();
+        for (String part : new String[] { "left", "middle", "right" })
+            imageCache.prepareScaledImage("image.scroll.regular." + part, scale, false);
+        BuildableType buildable = colony.getCurrentlyBuilding();
+        if (buildable != null) {
+            final String imageKey = constructionResourceKey(buildable, owner);
+            final ImageResource resource = ImageCache.getImageResource(imageKey);
+            final Dimension target = new Dimension(scaleInt(100), scaleInt(96)); final ImageCache cache = imageCache;
+            if (ShipImages.supports(imageKey)) {
+                final String flagKey = ShipImages.flagKey((UnitType)buildable, owner);
+                cache.prepareGeneratedImage(shipConstructionKey(imageKey, flagKey, color, scale), target,
+                    token -> shipConstructionPreview(cache, imageKey, flagKey, color, scale, target, token));
+            } else {
+                String key = "construction-preview." + resource.getCachingKey() + ".s" + Float.floatToIntBits(scale);
+                cache.prepareGeneratedImage(key, target, token -> constructionPreview(cache, resource, scale, target, token));
+            }
+        }
+    }
     
     public BufferedImage getScaledBuildingEmptyLandImage() {
         final String key = "image.buildingicon.model.building.BuildingSite";
@@ -936,6 +1164,11 @@ public final class ImageLibrary {
      * @return The image, resized to the given {@code size} without honoring the aspect ratio.
      */
     public static BufferedImage getUncachedOutsideColonyBackground(BuildingType defensiveBuilding, String nation, Dimension size) {
+        ImageResource resource = outsideColonyResource(defensiveBuilding, nation);
+        return resource == null ? null : resource.getSizedImageIgnoringProportions(size);
+    }
+
+    private static ImageResource outsideColonyResource(BuildingType defensiveBuilding, String nation) {
         final String key;
         if (defensiveBuilding == null) {
             key = "image.buildingOutside.background.default";
@@ -950,7 +1183,16 @@ public final class ImageLibrary {
         if (ir == null) {
             return null;
         }
-        return ir.getSizedImageIgnoringProportions(size);
+        return ir;
+    }
+
+    public ImageCache.PreparedImage requestOutsideColonyBackground(BuildingType defensiveBuilding, String nation, Dimension size) {
+        final ImageResource resource = outsideColonyResource(defensiveBuilding, nation);
+        final Dimension target = new Dimension(size);
+        final String key = "colony-outside." + (resource == null ? "empty" : resource.getCachingKey());
+        return imageCache.requestGeneratedImage(key, target, token -> resource == null
+            ? ImageUtils.createBufferedImage(Math.max(1, target.width), Math.max(1, target.height))
+            : resource.getSizedImageIgnoringProportions(target));
     }
 
     // Colony Panel
@@ -970,96 +1212,25 @@ public final class ImageLibrary {
         return this.imageCache.getScaledImage(key, this.scaleFactor, false);
     }
     
-    public BufferedImage getColonyUpperRightBackground() {
-        final String key = "image.colony.upperRight.background";
-        return this.imageCache.getScaledImage(key, this.scaleFactor, false);
-    }
-    
     public BufferedImage getColonyWarehouseBackground() {
         final String key = "image.colony.warehouse.background";
         return this.imageCache.getScaledImage(key, this.scaleFactor, false);
     }
     
     public BufferedImage createColonyTitleImage(Graphics2D g2d, String title, Player owner, boolean poles) {
-        final Color backgroundColor = owner.getNationColor();
-        final Color foregroundColor = makeForegroundColor(backgroundColor);
-        
-        final Font font = FontLibrary.getScaledFont("header-plain-large", title);
-        final FontMetrics fm = g2d.getFontMetrics(font);
-        final int textWidth = fm.stringWidth(title);
-        final int textHeight = fm.getMaxAscent() + fm.getMaxDescent();
-
-        final ColorizedImageCreator cic = imageCreators.getColorizedImageCreator();
-        final float bannerScaleFactor = FontLibrary.getFontScaling() / 2;
-        final BufferedImage westImage = cic.getColorizedImage("image.colony.banner.w", bannerScaleFactor, backgroundColor);
-        final BufferedImage centerImage = cic.getColorizedImage("image.colony.banner.center", bannerScaleFactor, backgroundColor);
-        final BufferedImage eastImage = cic.getColorizedImage("image.colony.banner.e", bannerScaleFactor, backgroundColor);
-        
-        final BufferedImage poleLeft = this.imageCache.getScaledImage("image.colony.banner.pole.w", bannerScaleFactor, false);
-        final BufferedImage poleRight = this.imageCache.getScaledImage("image.colony.banner.pole.e", bannerScaleFactor, false);
-
-        int imageWidth = (westImage != null) ? westImage.getWidth() : 0;
-        imageWidth += (eastImage != null) ? eastImage.getWidth() : 0;
-        final int numCenterImages = Math.max(0, (int) Math.ceil((textWidth - imageWidth / 2) / ((double) centerImage.getWidth())));
-        imageWidth += centerImage.getWidth() * numCenterImages;
-        
-        final int imageHeight;
-        final int y;
-        if (poles) {
-            imageHeight = poleLeft.getHeight();
-            y = (poleLeft.getHeight() - centerImage.getHeight()) / 2;
-        } else {
-            imageHeight = centerImage.getHeight();
-            y = 0;
-        }
-        
-        final BufferedImage result = ImageUtils.createBufferedImage(imageWidth, imageHeight);
-        final Graphics2D resultG2D = result.createGraphics();
-        try {
-            resultG2D.setRenderingHint(RenderingHints.KEY_RENDERING, RenderingHints.VALUE_RENDER_QUALITY);
-            resultG2D.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
-            resultG2D.setRenderingHint(RenderingHints.KEY_TEXT_ANTIALIASING, RenderingHints.VALUE_TEXT_ANTIALIAS_ON);
-            resultG2D.setRenderingHint(RenderingHints.KEY_ALPHA_INTERPOLATION, RenderingHints.VALUE_ALPHA_INTERPOLATION_QUALITY);            
-            resultG2D.setRenderingHint(RenderingHints.KEY_COLOR_RENDERING, RenderingHints.VALUE_COLOR_RENDER_QUALITY);
-            resultG2D.setRenderingHint(RenderingHints.KEY_DITHERING, RenderingHints.VALUE_DITHER_ENABLE);
-            resultG2D.setRenderingHint(RenderingHints.KEY_FRACTIONALMETRICS, RenderingHints.VALUE_FRACTIONALMETRICS_ON);
-            resultG2D.setRenderingHint(RenderingHints.KEY_INTERPOLATION, RenderingHints.VALUE_INTERPOLATION_BICUBIC);
-            resultG2D.setRenderingHint(RenderingHints.KEY_RENDERING, RenderingHints.VALUE_RENDER_QUALITY);
-
-            int x = 0;
-            if (westImage != null) {
-                resultG2D.drawImage(westImage, x, y, null);
-                
-                if (poles && poleLeft != null) {
-                    resultG2D.drawImage(poleLeft, x, 0, null);
-                }
-                
-                x += westImage.getWidth();
-            }
-            for (int i=0; i<numCenterImages; i++) {
-                resultG2D.drawImage(centerImage, x, y, null);
-                x += centerImage.getWidth();
-            }
-            if (eastImage != null) {
-                resultG2D.drawImage(eastImage, x, y, null);
-                if (poles && poleRight != null) {
-                    resultG2D.drawImage(poleRight, x, 0, null);
-                }
-                x += eastImage.getWidth();
-            }
-            x = (imageWidth - textWidth) / 2;
-            final int textY = y + (centerImage.getHeight() - textHeight) / 2 + fm.getAscent();
-
-            resultG2D.setFont(font);
-            resultG2D.setColor(foregroundColor);
-            resultG2D.drawString(title, x, textY);
-        } finally {
-            resultG2D.dispose();
-        }
-
+        final javax.swing.JLabel titleLabel = new javax.swing.JLabel(title);
+        titleLabel.setFont(FontLibrary.getScaledFont("header-plain-large", title));
+        final net.sf.freecol.client.gui.panel.FreeColScrollLabel scroll =
+            new net.sf.freecol.client.gui.panel.FreeColScrollLabel(titleLabel, "regular",
+                scaleInt(52), scaleInt(120));
+        scroll.setSize(scroll.getPreferredSize());
+        final BufferedImage result = ImageUtils.createBufferedImage(scroll.getWidth(), scroll.getHeight());
+        final Graphics2D graphics = result.createGraphics();
+        try { scroll.paint(graphics); }
+        finally { graphics.dispose(); }
         return result;
     }
-   
+
 
     // Goods image handling
 
@@ -1095,13 +1266,13 @@ public final class ImageLibrary {
     }
 
     /**
-     * Returns the monarch-image for the given tile.
+     * Returns the monarch portrait shared by a nation and its royal counterpart.
      *
      * @param nation The nation this monarch rules.
      * @return the monarch-image for the given nation.
      */
     public static BufferedImage getMonarchImage(Nation nation) {
-        final String key = getMonarchKey(nation.getId());
+        final String key = getMonarchKey(nation.getCulture().getId());
         return getUnscaledImage(key);
     }
 
@@ -1118,24 +1289,100 @@ public final class ImageLibrary {
         String key;
         try {
             int n = Integer.parseInt(monarchKey);
-            key = getMercenaryLeaderKey(n);
-        } catch (Exception e) {
+            ImageResource resource = ResourceManager.getImageResource(getMercenaryLeaderKey(n), false);
+            BufferedImage portrait = (resource == null) ? null : resource.getImage();
+            return (portrait == null)
+                ? getUnscaledImage("image.flavor.model.mercenaries.placeholder")
+                : portrait;
+        } catch (NumberFormatException e) {
             key = getMonarchKey(monarchKey);
+            if (monarchKey != null && monarchKey.endsWith("REF")
+                    && ResourceManager.getImageResource(key, false) == null) {
+                key = getMonarchKey(monarchKey.substring(0, monarchKey.length() - 3));
+            }
         }
         return getUnscaledImage(key);
     }
-            
-        
-    public static String getNationKey(Nation nation) {
-        return "image.miscicon." + nation.getId();
-    }
     
     public BufferedImage getNationImage(Nation nation, Dimension size) {
-        return this.imageCache.getSizedImage(getNationKey(nation), size, false);
+        return getNationImage(nation, size, 0, 0);
+    }
+
+    public BufferedImage getNationImage(Nation nation, Dimension size, int shadowRadius, float shadowOpacity) {
+        var library = net.sf.freecol.client.gui.images.HeraldryImages.library();
+        return getHeraldryRenderer().withBackground(nation == null ? library.nationColor("default") : nation.getColor()).renderDisplay(library, library.attribution(nation == null ? "default" : nation.getSuffix(), true),
+            net.sf.freecol.client.gui.images.HeraldryRenderer.Form.SHIELD, size.width, size.height, shadowRadius, shadowOpacity);
+    }
+
+    public BufferedImage getNationImage(Player player, Dimension size) {
+        return getNationImage(player, size, 0, 0);
+    }
+
+    public BufferedImage getNationImage(Player player, Dimension size, int shadowRadius, float shadowOpacity) {
+        var catalog = net.sf.freecol.client.gui.images.HeraldryImages.library();
+        var attribution = player == null || player.getNationId() == null || player.getSpecification() == null
+            ? catalog.attribution("default",true) : player.getHeraldryAttribution(true);
+        return getHeraldryRenderer().withBackground(player == null ? catalog.nationColor("default") : player.getNationColor()).renderDisplay(catalog,attribution,
+            net.sf.freecol.client.gui.images.HeraldryRenderer.Form.SHIELD, size.width, size.height, shadowRadius, shadowOpacity);
+    }
+    public BufferedImage getNationImage(Player player, float scale) {
+        return getNationImage(player, scaleDimension(new Dimension(64,64), scale));
+    }
+    public BufferedImage getScaledNationImage(Player player) { return getNationImage(player, scaleFactor); }
+    public BufferedImage getSmallNationImage(Player player) { return getNationImage(player, scaleFactor * SMALL_SCALE); }
+    public BufferedImage getSmallerNationImage(Player player) { return getNationImage(player, scaleFactor * SMALLER_SCALE); }
+    public BufferedImage getMiniFlagImage(String key, int width, int height) {
+        return net.sf.freecol.client.gui.images.MiniFlagImages.getImage(key, width, height, imageCache);
+    }
+    public BufferedImage getFlatFlagImage(String key, int width, int height) {
+        return net.sf.freecol.client.gui.images.MiniFlagImages.getFlatImage(key, width, height, imageCache);
+    }
+    public BufferedImage getDecorativeFlagImage(String key, int width, int height) {
+        return imageCreators.getFlagImageCreator().getDecorativeFlagImage(key, width, height);
+    }
+
+    /** Decorative waving flag of an explicit (possibly draft) flag key. */
+    public ImageCache.PreparedImage requestDecorativeFlagImage(String key, int width, int height) {
+        String identity = "decorativeFlag##" + net.sf.freecol.client.gui.images.MiniFlagImages.identityKey(key);
+        return imageCache.requestGeneratedImage(identity, new Dimension(width,height),
+            token -> getDecorativeFlagImage(key,width,height));
+    }
+
+    /** A ship as the map draws it, flying a draft flag and pennant colour; fitted into the target box. */
+    public ImageCache.PreparedImage requestShipPreview(String unitKey, String flagKey, Color colour, Dimension target) {
+        String identity = "identity-ship:" + unitKey + "|" + net.sf.freecol.client.gui.images.MiniFlagImages.identityKey(flagKey)
+            + "|" + (colour == null ? "authored" : colour.getRGB());
+        return imageCache.requestGeneratedImage(identity, target, token -> {
+            if (!ShipImages.supports(unitKey)) return null;
+            BufferedImage image = ShipImages.getSizedImage(unitKey, flagKey, colour,
+                new Dimension(0, target.height), false, imageCache);
+            if (image != null && image.getWidth() > target.width) image = ShipImages.getSizedImage(unitKey, flagKey, colour,
+                new Dimension(target.width, 0), false, imageCache);
+            return image == null ? null : ImageUtils.createCenteredImage(image, target);
+        });
+    }
+
+    /** A colony of the given culture as the map draws it, flying a draft flag. */
+    public ImageCache.PreparedImage requestColonyPreview(String culture, String flagKey, Color colour, Dimension target) {
+        String identity = "identity-colony:" + culture + "|" + net.sf.freecol.client.gui.images.MiniFlagImages.identityKey(flagKey)
+            + "|" + (colour == null ? "none" : colour.getRGB());
+        return imageCache.requestGeneratedImage(identity, target, token ->
+            net.sf.freecol.client.gui.images.SettlementImages.composeWithFlag("european", "medium", "stockade",
+                culture, colour, flagKey, target, imageCache));
+    }
+
+    public ImageCache.PreparedImage requestDecorativeFlagImage(Player player, int width, int height) {
+        String key = net.sf.freecol.client.gui.images.MiniFlagImages.flagKey(player);
+        String identity = "decorativeFlag##" + net.sf.freecol.client.gui.images.MiniFlagImages.identityKey(key);
+        return imageCache.requestGeneratedImage(identity, new Dimension(width,height),
+            token -> getDecorativeFlagImage(key,width,height));
     }
 
     public BufferedImage getNationImage(Nation nation, float scale) {
-        return this.imageCache.getScaledImage(getNationKey(nation), scale, false);
+        // Heraldry sources may be large masters supplied by a mod. Interface
+        // icons have a logical size, independent of those source dimensions;
+        // otherwise confirmations can grow beyond the screen and block play.
+        return getNationImage(nation, scaleDimension(new Dimension(64, 64), scale));
     }
     
     public BufferedImage getScaledNationImage(Nation nation) {
@@ -1204,32 +1451,6 @@ public final class ImageLibrary {
     
     // Terrain image handling
 
-    /**
-     * Returns the beach corner image at the given index.
-     *
-     * @param index The index of the image to return.
-     * @param x an {@code int} value
-     * @param y an {@code int} value
-     * @return The image at the given index.
-     */
-    public BufferedImage getBeachCornerImage(int index, int x, int y) {
-        final String key = "image.tile.model.tile.beach.corner" + index;
-        return this.imageCache.getSizedImage(key, this.tileSize, false, variationSeedUsing(x, y));
-    }
-
-    /**
-     * Returns the beach edge image at the given index.
-     *
-     * @param index The index of the image to return.
-     * @param x an {@code int} value
-     * @param y an {@code int} value
-     * @return The image at the given index.
-     */
-    public BufferedImage getBeachEdgeImage(int index, int x, int y) {
-        final String key = "image.tile.model.tile.beach.edge" + index;
-        return this.imageCache.getSizedImage(key, this.tileSize, false, variationSeedUsing(x, y));
-    }
-    
     public static ImageResource getBeachCenterImageResource() {
         final String key = "image.tile.model.tile.beach";
         return ImageCache.getImageResource(key);
@@ -1262,8 +1483,11 @@ public final class ImageLibrary {
      */
     public BufferedImage getBorderImage(TileType type, Direction direction,
                                         int x, int y) {
+        if (type == null) {
+            return imageCreators.getUnexploredImageCreator().getBorder(direction, x, y, tileSize);
+        }
         final String key = "image.tile."
-            + ((type==null) ? "model.tile.unexplored" : type.getId())
+            + type.getId()
             + ".border." + direction;
         return this.imageCache.getSizedImage(key, this.tileSize, false, variationSeedUsing(x, y));
     }
@@ -1280,6 +1504,12 @@ public final class ImageLibrary {
     private BufferedImage getForestImageInternal(TileType type,
                                                  TileImprovementStyle riverStyle,
                                                  Dimension size) {
+        return getForestImageInternal(type, riverStyle, size, 0);
+    }
+
+    private BufferedImage getForestImageInternal(TileType type,
+                                                 TileImprovementStyle riverStyle,
+                                                 Dimension size, int composition) {
         String key;
         if (riverStyle != null) {
             String mask = riverStyle.getMask();
@@ -1287,12 +1517,50 @@ public final class ImageLibrary {
             key = "image.tileforest." + type.getId() + ".s"
                 + (("0000".equals(mask)) ? "0100" : mask);
             // Safety check providing fallback for incomplete mods
-            if (ResourceManager.getImageResource(key, false) != null) {
-                return this.imageCache.getSizedImage(key, size, false);
+            if (ResourceManager.getImageResource(key, false) == null) {
+                key = "image.tileforest." + type.getId();
+            }
+        } else {
+            key = "image.tileforest." + type.getId();
+        }
+        if (composition != 0) {
+            final String alternativeKey = key + ".phase_" + (char)('a' + composition);
+            final ImageResource alternative = ResourceManager.getImageResource(alternativeKey, false);
+            if (alternative != null) {
+                final ImageResource canonical = ResourceManager.getImageResource(key, false);
+                // A mod replacing the canonical image must not inherit base-art
+                // compositions from another folder.
+                if (canonical != null) {
+                    final String path = canonical.getResourceLocator().toString();
+                    final String alternativePath = alternative.getResourceLocator().toString();
+                    final int directoryLength = path.lastIndexOf('/') + 1;
+                    if (alternativePath.lastIndexOf('/') + 1 == directoryLength
+                            && alternativePath.regionMatches(0, path, 0, directoryLength)) {
+                        key = alternativeKey;
+                    }
+                }
             }
         }
-        key = "image.tileforest." + type.getId();
         return this.imageCache.getSizedImage(key, size, false);
+    }
+
+    /** Select a stable, pre-rendered woodland composition; no per-frame assembly. */
+    public BufferedImage getScaledForestImageForTile(Tile tile) {
+        int seed = variationSeedUsing(tile.getX(), tile.getY());
+        seed ^= seed >>> 16;
+        seed *= 0x7feb352d;
+        seed ^= seed >>> 15;
+        final TileImprovementStyle riverStyle = tile.getRiverStyle();
+        int composition = Math.floorMod(seed, 3);
+        if (riverStyle == null && ResourceManager.getImageResource(
+                "image.tileforest." + tile.getType().getId() + ".phase_l", false) != null) {
+            // Four spatial groups prevent equal layouts on shared edges and
+            // east/west corners. Each group has three independently authored
+            // layouts; no per-frame tree assembly or additional draw pass.
+            composition = composition * 4 + (tile.getX() & 1) + 2 * (tile.getY() & 1);
+        }
+        return getForestImageInternal(tile.getType(), riverStyle,
+            this.tileForestSize, composition);
     }
 
     public BufferedImage getForestImage(TileType type, Dimension size) {
@@ -1356,13 +1624,41 @@ public final class ImageLibrary {
     }
 
     public BufferedImage getScaledOverlayImage(Tile tile) {
+        final String connectedKey = net.sf.freecol.client.gui.images.ReliefConnections.getImageKey(tile);
+        // A graphical mod replacing the canonical overlay keeps its own art.
+        final ImageResource baseOverlay = (connectedKey == null) ? null
+            : ResourceManager.getImageResource("image.tileoverlay." + tile.getType().getId(), false);
+        if (connectedKey != null && baseOverlay != null
+                && baseOverlay.getResourceLocator().toString().contains("/graphics/map/terrain/")
+                && baseOverlay.getResourceLocator().toString().endsWith("/" + tile.getType().getSuffix() + ".png")
+                && ResourceManager.getImageResource(connectedKey, false) != null) {
+            return imageCache.getSizedImage(connectedKey, this.tileOverlaySize, false, 0);
+        }
         return getOverlayImageInternal(tile.getType(), variationSeedUsing(tile.getX(), tile.getY()),
                                        this.tileOverlaySize);
     }
     
+    private static int aboveTileSeed(Tile tile) {
+        int seed = variationSeedUsing(tile.getX(), tile.getY());
+        seed ^= seed >>> 16;
+        seed *= 0x7feb352d;
+        seed ^= seed >>> 15;
+        return seed;
+    }
+
     public BufferedImage getScaledAboveTileImage(Tile tile) {
-        return getAboveTileImageInternal(tile.getType(), variationSeedUsing(tile.getX(), tile.getY()),
+        return getAboveTileImageInternal(tile.getType(), aboveTileSeed(tile),
                                        this.tileOverlaySize);
+    }
+
+    /** Small stable offsets break rows without extra sprites or generated images. */
+    public Point getAboveTileImageOffset(Tile tile) {
+        // Preserve the placement of overlays supplied by other resource families.
+        ImageResource resource = ResourceManager.getImageResource("image.abovetile." + tile.getType().getId(), false);
+        if (resource == null || !resource.getResourceLocator().toString().contains("/graphics/map/clouds/")) return new Point();
+        int seed = aboveTileSeed(tile);
+        return new Point(Math.round(this.tileSize.width * ((seed >>> 8) % 19 - 9) / 128f),
+            Math.round(this.tileSize.height * ((seed >>> 16) % 11 - 5) / 64f));
     }
 
     public BufferedImage getSizedOverlayImage(TileType type, Dimension size) {
@@ -1398,10 +1694,6 @@ public final class ImageLibrary {
     }
 
 
-    private static String getRiverStyleKey(String style) {
-        return RIVER_STYLE_PREFIX + style;
-    }
-
     /**
      * Returns the river image with the given style.
      *
@@ -1410,7 +1702,7 @@ public final class ImageLibrary {
      * @return The image with the given style.
      */
     private BufferedImage getRiverImageInternal(String style, Dimension size) {
-        return this.imageCache.getSizedImage(getRiverStyleKey(style), size, false);
+        return imageCreators.getRiverAnimationImageCreator().getRiverPreview(style, size);
     }
 
     public BufferedImage getRiverImage(String style, Dimension size) {
@@ -1449,36 +1741,21 @@ public final class ImageLibrary {
     
     
     /**
-     * Returns the river mouth terrain-image for the direction and magnitude.
-     *
-     * @param direction a {@code Direction} value
-     * @param magnitude an {@code int} value
-     * @param x The x-coordinate of the location of the tile that is being
-     *            drawn (ignored).
-     * @param y The x-coordinate of the location of the tile that is being
-     *            drawn (ignored).
-     * @return The terrain-image at the given index.
-     */
-    public BufferedImage getRiverMouthImage(Direction direction, int magnitude,
-                                            int x, int y) {
-        final String key = "image.tile.model.tile.delta." + direction
-            + ((magnitude == 1) ? ".small" : ".large");
-        return this.imageCache.getSizedImage(key, this.tileSize, false);
-    }
-
-    /**
      * Get a list of river style image keys.
      *
      * @param all If true accept all non-0000 keys.
      * @return A list of river style image keys.
      */
     public static List<String> getRiverStyleKeys(final boolean all) {
-        return ResourceManager.getImageKeys(RIVER_STYLE_PREFIX)
-            .stream()
-            .map(key -> key.substring(RIVER_STYLE_PREFIX.length()))
-            .filter(style ->
-                (all || !style.contains("1")) && !"0000".equals(style))
-            .sorted().collect(Collectors.toList());
+        // Four ternary connection widths: 0 = absent, 1 = minor, 2 = major.
+        // Keep the editor's complete style list independent of legacy PNG files.
+        final List<String> styles = new ArrayList<>();
+        for (int value = 1; value < 81; value++) {
+            final String digits = Integer.toString(value, 3);
+            final String style = "0000".substring(digits.length()) + digits;
+            if (all || !style.contains("1")) styles.add(style);
+        }
+        return styles;
     }
 
         
@@ -1488,14 +1765,14 @@ public final class ImageLibrary {
     
     private BufferedImage getSettlementTypeImage(SettlementType settlementType,
                                                  float scale) {
-        final String key = getSettlementTypeKey(settlementType);
-        return this.imageCache.getScaledImage(key, scale, false);
+        return net.sf.freecol.client.gui.images.SettlementImages.getTypeImage(settlementType,
+            new Dimension(Math.max(1, Math.round(128 * scale)), Math.max(1, Math.round(96 * scale))), this.imageCache);
     }
 
     public BufferedImage getSettlementTypeImage(SettlementType settlementType,
                                                 Dimension size) {
-        final String key = getSettlementTypeKey(settlementType);
-        return this.imageCache.getSizedImage(key, size, false);
+        return net.sf.freecol.client.gui.images.SettlementImages.getTypeImage(settlementType,
+            settlementImageSize(size), this.imageCache);
     }
     
     /**
@@ -1524,17 +1801,13 @@ public final class ImageLibrary {
         String key = getSettlementTypeKey(settlement.getType());
         if (settlement instanceof Colony) {
             Colony colony = (Colony)settlement;
-            if (colony.isUndead()) {
-                key += ".undead";
-            } else {
-                int count = colony.getApparentUnitCount();
-                key += (count <= 3) ? ".small"
-                    : (count <= 7) ? ".medium"
-                    : ".large";
-                String stockade = colony.getStockadeKey();
-                if (stockade != null) key += "." + stockade;
-            }
-            final String extraKey = key + "." + settlement.getOwner().getNationResourceKey();
+            int count = colony.getApparentUnitCount();
+            key += (count <= 3) ? ".small"
+                : (count <= 7) ? ".medium"
+                : ".large";
+            String stockade = colony.getStockadeKey();
+            if (stockade != null) key += "." + stockade;
+            final String extraKey = key + "." + settlement.getOwner().getCultureResourceKey();
             if (ResourceManager.getImageResource(extraKey, false) != null) {
                 key = extraKey;
             }
@@ -1554,12 +1827,21 @@ public final class ImageLibrary {
      */
     public BufferedImage getSettlementImage(Settlement settlement,
                                             float scale) {
-        return this.imageCache.getScaledImage(getSettlementKey(settlement), scale, false);
+        return net.sf.freecol.client.gui.images.SettlementImages.getImage(settlement,
+            new Dimension(Math.max(1, Math.round(128 * scale)), Math.max(1, Math.round(96 * scale))), this.imageCache);
     }
 
     public BufferedImage getSettlementImage(Settlement settlement,
                                             Dimension size) {
-        return this.imageCache.getSizedImage(getSettlementKey(settlement), size, false);
+        return net.sf.freecol.client.gui.images.SettlementImages.getImage(settlement,
+            settlementImageSize(size), this.imageCache);
+    }
+
+    /** Match the existing fit-inside sizing contract without stretching the shared canvas. */
+    private static Dimension settlementImageSize(Dimension size) {
+        float factor = size.width > 0 && size.height > 0 ? Math.min(size.width / 128f, size.height / 96f)
+            : size.width > 0 ? size.width / 128f : size.height > 0 ? size.height / 96f : 1f;
+        return new Dimension(Math.max(1, Math.round(128 * factor)), Math.max(1, Math.round(96 * factor)));
     }
 
     /**
@@ -1582,8 +1864,9 @@ public final class ImageLibrary {
     
 
     public static String getTerrainImageKey(TileType type) {
+        if (type == null) return net.sf.freecol.client.gui.images.UnexploredImageCreator.TEXTURE_KEY;
         return "image.tile."
-            + ((type == null) ? "model.tile.unexplored" : type.getId())
+            + type.getId()
             + ".center";
     }
         
@@ -1601,8 +1884,17 @@ public final class ImageLibrary {
     private BufferedImage getTerrainImageInternal(TileType type,
                                                   int x, int y,
                                                   Dimension size) {
+        if (type == null) return imageCreators.getUnexploredImageCreator().getTile(x, y, size);
+        int seed = variationSeedUsing(x, y);
+        if (type != null && !type.isWater()) {
+            // Mix the coordinate seed before numbered land variants are chosen:
+            // the first Random output from a linear seed can form visible rows.
+            seed ^= seed >>> 16;
+            seed *= 0x7feb352d;
+            seed ^= seed >>> 15;
+        }
         return this.imageCache.getSizedImage(getTerrainImageKey(type),
-                                             size, false, variationSeedUsing(x, y));
+                                             size, false, seed);
     }
     
     public ImageResource getTerrainMaskResource(Direction direction) {
@@ -1626,8 +1918,13 @@ public final class ImageLibrary {
     public BufferedImage getScaledTerrainImage(TileType type, int x, int y) {
         return getTerrainImageInternal(type, x, y, this.tileSize);
     }
+
+    public void paintUnexploredBackground(Graphics2D g, java.awt.Rectangle region, int originX, int originY) {
+        imageCreators.getUnexploredImageCreator().paintBackground(g, region, originX, originY, tileSize);
+    }
     
     public BufferedImage getAnimatedScaledTerrainImage(TileType type, long ticks) {
+        if (type == null) return getScaledTerrainImage(null, 0, 0);
         final ImageResource imageResource = ImageCache.getImageResource(getTerrainImageKey(type));
         if (imageResource == null) {
             return null;
@@ -1661,6 +1958,18 @@ public final class ImageLibrary {
     public BufferedImage getAnimatedScaledWaterAndBeachTerrainImage(TileType type, List<Direction> directionsWithLand, long ticks) {
         return imageCreators.getBeachTileAnimationImageCreator().getAnimatedScaledWaterAndBeachTerrainImage(type, directionsWithLand, ticks);
     }
+
+    public BufferedImage getAnimatedScaledWaterAndBeachTerrainImage(TileType type, List<Direction> directionsWithLand, long ticks, int x, int y) {
+        return imageCreators.getBeachTileAnimationImageCreator().getAnimatedScaledWaterAndBeachTerrainImage(type, directionsWithLand, ticks, x, y);
+    }
+
+    public BufferedImage getCoastalTerrainImage(Tile tile, long ticks) {
+        return imageCreators.getCoastalTerrainImageCreator().getImage(tile, ticks);
+    }
+
+    public boolean isCoastalTile(Tile tile) {
+        return imageCreators.getCoastalTerrainImageCreator().isCoastal(tile);
+    }
     
     /**
      * Gets the combined animated image for the river delta.
@@ -1680,10 +1989,15 @@ public final class ImageLibrary {
      * @return The image found, or null if it does not exist.
      */
     public BufferedImage getTileImprovementImage(String id) {
+        return getTileImprovementImage(id, 0, 0);
+    }
+
+    /** Select a stable improvement variant from the tile coordinates. */
+    public BufferedImage getTileImprovementImage(String id, int x, int y) {
         final String key = "image.tile." + id;
         return (ResourceManager.getImageResource(key, false) == null) ? null
             // Has its own Overlay Image in Misc, use it
-            : this.imageCache.getSizedImage(key, this.tileSize, false);
+            : this.imageCache.getSizedImage(key, this.tileSize, false, variationSeedUsing(x, y));
     }
 
     /**
@@ -1759,7 +2073,7 @@ public final class ImageLibrary {
             key = "image.unit." + unitType.getId() + roleQual;
         }
         if (owner != null) {
-            final String extraKey = key + "." + owner.getNationResourceKey();
+            final String extraKey = key + "." + owner.getCultureResourceKey();
             if (ResourceManager.getImageResource(extraKey, false) != null) {
                 key = extraKey;
             }
@@ -1784,22 +2098,70 @@ public final class ImageLibrary {
                                            boolean grayscale, float scale) {
         final String key = getUnitTypeImageKey(unitType, owner, roleId,
                                                nativeEthnicity);
-        return this.imageCache.getScaledImage(key, scale, grayscale);
+        if (ShipImages.supports(key)) {
+            return ShipImages.getScaledImage(key, ShipImages.flagKey(unitType, owner),
+                owner == null ? null : owner.getNationColor(), scale, grayscale, this.imageCache);
+        }
+        return UnitImages.getScaledImage(key, owner == null ? null : owner.getNationColor(),
+            scale, grayscale, this.imageCache);
     }
 
-    private BufferedImage getUnitTypeImage(UnitType unitType,
-                                           float scale) {
-        return getUnitTypeImage(unitType, null, unitType.getDisplayRoleId(),
-                                false, false, scale);
+    /** New authored units animate their current coloured sprite instead of legacy frames. */
+    public static boolean hasUnitCoatMask(Unit unit) {
+        return UnitImages.hasCoatMask(getUnitTypeImageKey(unit.getType(), unit.getOwner(),
+            unit.getRole().getId(), unit.hasNativeEthnicity()));
     }
 
-    private BufferedImage getUnitTypeImage(UnitType unitType,
-                                           String roleId,
-                                           boolean nativeEthnicity,
+    /** Authored sprites may opt out of legacy frames, including fixed-colour units. */
+    public static boolean usesCurrentUnitSprite(Unit unit) {
+        String key = getUnitTypeImageKey(unit.getType(), unit.getOwner(),
+            unit.getRole().getId(), unit.hasNativeEthnicity());
+        StringResource current = ResourceManager.getStringResource(key + ".currentSprite", false);
+        return UnitImages.hasCoatMask(key) || ShipImages.supports(key)
+            || (current != null && Boolean.parseBoolean(current.getString()));
+    }
+
+    private BufferedImage getUnitTypeImage(UnitType unitType, float scale) {
+        return getUnitTypeImage( unitType, null, unitType.getDisplayRoleId(), false, false, scale );
+    }
+
+    public BufferedImage getOriginalUnitTypeImage( UnitType unitType, Player owner) {
+        String key = getUnitTypeImageKey( unitType, owner, unitType.getDisplayRoleId(), false );
+        return ResourceManager.getImageResource(key, true).getImage();
+    }
+
+    /**
+     * The unscaled image of a unit type in a given role, such as a
+     * colonist as a dragoon, or the type's own image when there is no
+     * picture for that role.
+     *
+     * @param unitType The {@code UnitType}.
+     * @param owner The owning {@code Player}, or null.
+     * @param roleId The role identifier.
+     * @return The image.
+     */
+    public BufferedImage getOriginalUnitTypeImage(UnitType unitType,
+                                                  Player owner, String roleId) {
+        String key = getUnitTypeImageKey(unitType, owner, roleId, false);
+        return (ResourceManager.getImageResource(key, false) == null)
+            ? getOriginalUnitTypeImage(unitType, owner)
+            : ResourceManager.getImageResource(key, true).getImage();
+    }
+	
+    private BufferedImage getUnitTypeImage( UnitType unitType, String roleId, boolean nativeEthnicity, Dimension size ) {
+        return getUnitTypeImage(unitType, null, roleId, nativeEthnicity, size);
+    }
+
+    private BufferedImage getUnitTypeImage(UnitType unitType, Player owner,
+                                           String roleId, boolean nativeEthnicity,
                                            Dimension size) {
-        final String key = getUnitTypeImageKey(unitType, null, roleId,
+        final String key = getUnitTypeImageKey(unitType, owner, roleId,
                                                nativeEthnicity);
-        return this.imageCache.getSizedImage(key, size, false);
+        if (ShipImages.supports(key)) {
+            return ShipImages.getSizedImage(key, ShipImages.flagKey(unitType, owner),
+                owner == null ? null : owner.getNationColor(), size, false, this.imageCache);
+        }
+        return UnitImages.getSizedImage(key, owner == null ? null : owner.getNationColor(), size, false, this.imageCache);
     }
 
     private BufferedImage getUnitTypeImage(UnitType unitType,
@@ -1819,10 +2181,23 @@ public final class ImageLibrary {
                                 grayscale, this.scaleFactor * SMALL_SCALE);
     }
 
+    public BufferedImage getSmallUnitTypeImage(UnitType unitType, Player owner,
+                                               String roleId, boolean grayscale) {
+        return getUnitTypeImage(unitType, owner, roleId, false,
+            grayscale, this.scaleFactor * SMALL_SCALE);
+    }
+
     public BufferedImage getSmallUnitTypeImage(UnitType unitType,
                                                boolean grayscale) {
         return getSmallUnitTypeImage(unitType, unitType.getDisplayRoleId(),
                                      grayscale);
+    }
+
+    /** Purchase previews know their prospective owner, unlike generic type icons. */
+    public BufferedImage getSmallUnitTypeImage(UnitType unitType, Player owner,
+                                               boolean grayscale) {
+        return getUnitTypeImage(unitType, owner, unitType.getDisplayRoleId(), false,
+            grayscale, this.scaleFactor * SMALL_SCALE);
     }
 
     public BufferedImage getSmallUnitTypeImage(UnitType unitType) {
@@ -1860,6 +2235,48 @@ public final class ImageLibrary {
 
     public BufferedImage getScaledUnitImage(Unit unit) {
         return getScaledUnitImage(unit, false);
+    }
+
+    /**
+     * Gets a unit sprite for the map, keeping small vessels distinct from large ones.
+     * Other views use the normal sprite sizes.
+     */
+    public BufferedImage getMapUnitImage(Unit unit, boolean grayscale) {
+        return getMapUnitImage(unit, grayscale, unit.getFacing());
+    }
+
+    public BufferedImage getMapUnitImage(Unit unit, boolean grayscale, Direction facing) {
+        if (!unit.isNaval()) return getScaledUnitImage(unit, grayscale);
+
+        UnitType type = unit.getType();
+        Player owner = unit.getOwner();
+        String role = unit.getRole().getId();
+        boolean nativeEthnicity = unit.hasNativeEthnicity();
+        String key = getUnitTypeImageKey(type, owner, role, nativeEthnicity);
+        Dimension size = ImageCache.getImageResource(key).getImageSize();
+        // Interpolate between the natural widths of a caravel and a man-of-war.
+        float relativeSize = size == null ? .5f
+            : Math.max(0, Math.min(1, (size.width - 88) / 64f));
+        float mapScale = .76f + .11f * relativeSize;
+        if (ShipImages.supports(key)) {
+            return ShipImages.getScaledImage(key, ShipImages.flagKey(type, owner),
+                owner == null ? null : owner.getNationColor(), this.scaleFactor * mapScale,
+                grayscale, facing == Direction.E, this.imageCache);
+        }
+        BufferedImage image = getUnitTypeImage(type, owner, role, nativeEthnicity, grayscale,
+            this.scaleFactor * mapScale);
+        return facing == Direction.E && image != null ? ImageUtils.createMirroredImage(image) : image;
+    }
+
+    /**
+     * Gets a unit sprite at a multiple of the current GUI scale.
+     *
+     * @param unit The unit to draw.
+     * @param multiplier The scale relative to the normal unit sprite.
+     * @return The scaled unit sprite.
+     */
+    public BufferedImage getScaledUnitImage(Unit unit, float multiplier) {
+        return getUnitImage(unit, false, this.scaleFactor * multiplier);
     }
 
     public BufferedImage getSmallUnitImage(Unit unit, boolean grayscale) {

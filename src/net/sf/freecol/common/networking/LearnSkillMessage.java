@@ -124,7 +124,9 @@ public class LearnSkillMessage extends AttributeMessage {
         }
 
         // Learn the skill if possible.
-        return igc(freeColServer)
+        ChangeSet cs = igc(freeColServer)
             .learnFromIndianSettlement(serverPlayer, unit, is);
+        serverPlayer.csShowEvent("enteringNativeVillage", is.getName(), cs);
+        return cs;
     }
 }

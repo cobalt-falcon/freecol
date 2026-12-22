@@ -233,6 +233,27 @@ public abstract class OptionsDialog extends FreeColPanel {
     }
 
     /**
+     * Show another component instead of the option tree.  The subclass
+     * then also applies and resets its options.
+     *
+     * @param component The component with the options.
+     */
+    protected void setOptionsComponent(javax.swing.JComponent component) {
+        this.optionPanel.removeAll();
+        this.optionPanel.add(component, "grow");
+    }
+
+    /** Put the values shown into the options (OK). */
+    protected void applyOptions() {
+        getOptionUI().updateOption();
+    }
+
+    /** Throw away the values shown (Cancel). */
+    protected void resetOptions() {
+        getOptionUI().reset();
+    }
+
+    /**
      * Save an option group to a given File.
      *
      * @param file The {@code File} to save to.
@@ -270,7 +291,7 @@ public abstract class OptionsDialog extends FreeColPanel {
      * gets restored on cancel.
      */
     public void cancelOptionsDialog() {
-        getOptionUI().reset();
+        resetOptions();
         
         getGUI().removeComponent(this);
         if (dialogHandler != null) {
@@ -292,7 +313,7 @@ public abstract class OptionsDialog extends FreeColPanel {
                 }
                 return;
             }
-            getOptionUI().updateOption();
+            applyOptions();
             saveDefaultOptions();
             
             getGUI().removeComponent(this);

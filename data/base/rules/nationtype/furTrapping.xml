@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- One rules type per file; see data/base/how-to.md, "Rules folders". -->
+<european-nation-types>
+  <european-nation-type id="model.nationType.furTrapping"
+                        extends="model.nationType.default">
+    <unit id="pioneer" type="model.unit.expertFurTrapper"
+          role="model.role.pioneer"/>
+    <unit id="soldier" type="model.unit.masterFurTrader"
+          role="model.role.soldier"/>
+    <modifier id="model.goods.furs" index="80"
+              type="additive" value="2"/>
+    <modifier id="model.goods.coats" index="80"
+              type="additive" value="2">
+      <scope ability-id="model.ability.person" />
+    </modifier>
+    <!-- AI behaviour for this advantage (ids used by the AI; numbers are weights, 1 = neutral) -->
+    <ai-preference id="production" value="1.3"/> <!-- weight of manufacturing; from 1.25 market goods before liberty -->
+    <ai-preference id="liberty" value="0.8"/> <!-- weight of liberty buildings -->
+  </european-nation-type>
+</european-nation-types>

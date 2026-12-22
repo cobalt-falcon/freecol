@@ -399,7 +399,7 @@ public final class TradeRouteInputPanel extends FreeColPanel
 
             if (location instanceof Europe) {
                 Player owner = ((Europe)location).getOwner();
-                ii = new ImageIcon(lib.getSmallerNationImage(owner.getNation()));
+                ii = new ImageIcon(lib.getSmallerNationImage(owner));
             } else if (location instanceof Colony) {
                 Colony colony = (Colony) location;
                 ii = new ImageIcon(lib.getSmallerSettlementImage(colony));

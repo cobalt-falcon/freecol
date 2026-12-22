@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- One rules type per file; see data/base/how-to.md, "Rules folders". -->
+<building-types>
+  <building-type id="model.building.stockade"
+                 workplaces="0" required-population="3">
+    <required-goods id="model.goods.hammers"
+                    value="64"/>
+    <modifier id="model.modifier.defence" index="50"
+              type="percentage" value="100"/>
+    <modifier id="model.modifier.minimumColonySize"
+              type="additive" value="3"/>
+    <!-- FIXME: abilties to prevent the effects of Indian raids. -->
+  </building-type>
+</building-types>

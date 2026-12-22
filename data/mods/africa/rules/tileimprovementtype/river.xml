@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<tile-improvement-types>
+  <tile-improvement-type id="model.improvement.river" natural="true" add-work-turns="0" magnitude="1" movement-cost="1" zIndex="150">
+    <scope method-name="isWater" method-value="false" />
+    <scope type="model.tile.arctic" match-negated="true" />
+    <scope type="model.tile.hills" match-negated="true" />
+    <scope type="model.tile.mountains" match-negated="true" />
+    <disaster id="model.disaster.flood" />
+    <modifier id="model.goods.grain" index="50" type="additive" value="1" />
+    <modifier id="model.goods.sugar" index="50" type="additive" value="1" />
+    <modifier id="model.goods.tobacco" index="50" type="additive" value="1" />
+    <modifier id="model.goods.cotton" index="50" type="additive" value="1" />
+    <modifier id="model.goods.furs" index="50" type="additive" value="2" />
+    <modifier id="model.goods.lumber" index="50" type="additive" value="2" />
+    <modifier id="model.goods.ore" index="50" type="additive" value="1" />
+  </tile-improvement-type>
+</tile-improvement-types>

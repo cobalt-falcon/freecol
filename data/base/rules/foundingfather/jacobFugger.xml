@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- One rules type per file; see data/base/how-to.md, "Rules folders". -->
+<founding-fathers>
+  <founding-father id="model.foundingFather.jacobFugger" type="trade"
+                   weight1="0" weight2="5" weight3="8">
+    <event id="model.event.boycottsLifted"/>
+  </founding-father>
+</founding-fathers>

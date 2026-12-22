@@ -31,6 +31,8 @@ import javax.swing.ImageIcon;
 
 import net.sf.freecol.client.gui.action.ActionManager;
 import net.sf.freecol.client.gui.action.FreeColAction;
+import net.sf.freecol.client.gui.action.UnitAction;
+import net.sf.freecol.common.model.Unit;
 
 
 /**
@@ -69,6 +71,14 @@ public final class UnitButton extends FreeColButton {
         final FreeColAction freeColAction = am.getFreeColAction(actionId);
         freeColAction.update();
         setAction(freeColAction);
+    }
+
+    void updateFor(Unit unit) {
+        if (getAction() instanceof UnitAction) {
+            UnitAction action = (UnitAction)getAction();
+            setVisible(action.isApplicable(unit));
+            action.update();
+        }
     }
 
 

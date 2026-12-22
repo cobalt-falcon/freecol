@@ -6,13 +6,17 @@ import java.awt.Font;
 import java.awt.Graphics;
 import java.awt.Graphics2D;
 import java.awt.Image;
+import java.awt.Point;
+import java.awt.Rectangle;
 import java.awt.RenderingHints;
 import java.awt.Toolkit;
 import java.awt.font.TextLayout;
 import java.awt.geom.Rectangle2D;
+import java.awt.image.BufferedImage;
 import java.util.logging.Logger;
 
 import javax.swing.JComponent;
+import javax.swing.SwingUtilities;
 
 import net.sf.freecol.FreeCol;
 import net.sf.freecol.client.FreeColClient;
@@ -29,12 +33,21 @@ public class CanvasMapViewer extends JComponent {
 
     private final FreeColClient freeColClient;
     private final MapViewer mapViewer;
+    private net.sf.freecol.common.model.Game lastRenderedGame;
     
     private double averageFullMapRenderTimeInMillis = 0;
     private long fullMapRenderNumber = 0;
     private long lastFullMapRenderTimeInMillis = 0;
 
-    
+    private Rectangle editorSelection;
+
+    public void setEditorSelection(Rectangle selection) {
+        Rectangle previous = editorSelection;
+        editorSelection = selection == null ? null : new Rectangle(selection);
+        if (previous != null) repaint(previous.x - 2, previous.y - 2, previous.width + 5, previous.height + 5);
+        if (selection != null) repaint(selection.x - 2, selection.y - 2, selection.width + 5, selection.height + 5);
+    }
+
     public CanvasMapViewer(FreeColClient freeColClient, MapViewer mapViewer) {
         this.freeColClient = freeColClient;
         this.mapViewer = mapViewer;
@@ -72,13 +85,38 @@ public class CanvasMapViewer extends JComponent {
         boolean fullMapRenderedWithoutUsingBackBuffer = false;
         
         if (isMapAvailable()) {
+            final long renderStarted = System.nanoTime();
             fullMapRenderedWithoutUsingBackBuffer = this.mapViewer.displayMap(g2d, size);
+            if (lastRenderedGame != freeColClient.getGame()) {
+                lastRenderedGame = freeColClient.getGame();
+                logger.info(String.format(java.util.Locale.ROOT,
+                    "First map image: render_ms=%.1f viewport=%dx%d scale=%.3f",
+                    (System.nanoTime() - renderStarted) / 1e6, size.width, size.height,
+                    freeColClient.getGUI().getScaledImageLibrary().getScaleFactor()));
+                freeColClient.savedGameMapReady();
+                final net.sf.freecol.common.model.Game preparedGame = freeColClient.getGame();
+                SwingUtilities.invokeLater(() -> {
+                    if (freeColClient.getGame() == preparedGame && !freeColClient.isMapEditor()) {
+                        freeColClient.getGUI().prepareColonyImages();
+                    }
+                });
+            }
         } else if (this.freeColClient.isMapEditor()) {
+            lastRenderedGame = null;
             paintBlackBackground(g2d, size);
         } else { /* main menu */
+            lastRenderedGame = null;
             paintMainMenuBackground(g2d, size);
         }
         
+        if (editorSelection != null) {
+            Graphics2D selectionGraphics = (Graphics2D) g2d.create();
+            selectionGraphics.setColor(new Color(255, 255, 255, 35));
+            selectionGraphics.fill(editorSelection);
+            selectionGraphics.setColor(new Color(255, 255, 255, 180));
+            selectionGraphics.draw(editorSelection);
+            selectionGraphics.dispose();
+        }
         if (FreeColDebugger.debugRendering()) {
             drawRenderingTimeStrings(g, startTime, fullMapRenderedWithoutUsingBackBuffer);
         }
@@ -87,7 +125,9 @@ public class CanvasMapViewer extends JComponent {
     private boolean isMapAvailable() {
         return this.freeColClient != null
                 && this.freeColClient.getGame() != null
-                && this.freeColClient.getGame().getMap() != null;
+                && this.freeColClient.getGame().getMap() != null
+                && this.mapViewer.getMapViewerBounds().getFocus() != null
+                && this.mapViewer.getMapViewerBounds().getFocus().getGame() == this.freeColClient.getGame();
     }
 
     private void paintMainMenuBackground(Graphics2D g2d, Dimension size) {

@@ -33,9 +33,7 @@ import net.sf.freecol.client.gui.ImageLibrary;
 import net.sf.freecol.client.gui.action.ColopediaAction.PanelType;
 import net.sf.freecol.client.gui.panel.Utility;
 import net.sf.freecol.common.model.Nation;
-import net.sf.freecol.common.model.NationType;
 import net.sf.freecol.common.model.Player;
-import net.sf.freecol.common.util.CollectionUtils;
 
 
 /**
@@ -77,10 +75,8 @@ public class NationDetailPanel extends ColopediaGameObjectTypePanel<Nation> {
         if (getId().equals(id)) return;
 
         Nation nation = getSpecification().getNation(id);
-        Player player = CollectionUtils.find(getGame().getLivePlayers(),
-                             p -> p.getNation() == nation);
-        NationType currentNationType = (player == null) ? nation.getType()
-            : player.getNationType();
+        List<Player> states = getGame().getPlayersByNationId(nation.getId());
+        states.removeIf(Player::isDead);
 
         panel.setLayout(new MigLayout("wrap 3, fillx, gapx 20", "", ""));
 
@@ -96,7 +92,17 @@ public class NationDetailPanel extends ColopediaGameObjectTypePanel<Nation> {
         panel.add(Utility.localizedLabel("colopedia.nation.defaultAdvantage"));
         panel.add(getButton(nation.getType()));
 
-        panel.add(Utility.localizedLabel("colopedia.nation.currentAdvantage"));
-        panel.add(getButton(currentNationType), "wrap push");
+        if (states.isEmpty()) {
+            panel.add(Utility.localizedLabel("colopedia.nation.currentAdvantage"));
+            panel.add(getButton(nation.getType()), "wrap push");
+        } else {
+            for (Player state : states) {
+                JLabel label = Utility.localizedLabel("colopedia.nation.currentAdvantage");
+                if (states.size() > 1) label.setText(label.getText() + " â€” "
+                    + net.sf.freecol.common.i18n.Messages.message(state.getCountryLabel()));
+                panel.add(label);
+                panel.add(getButton(state.getNationType()), "wrap push");
+            }
+        }
     }
 }

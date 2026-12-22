@@ -33,6 +33,10 @@
 
   <xs:element name="nation">
     <xs:complexType>
+      <xs:choice minOccurs="0" maxOccurs="unbounded">
+        <xs:element ref="ability"/>
+        <xs:element ref="modifier"/>
+      </xs:choice>
       <xs:attribute name="id" use="required" type="xs:ID"/>
       <xs:attribute name="preserve" use="optional" type="xs:boolean"/>
 
@@ -42,6 +46,26 @@
       <xs:attribute name="preferred-latitude" type="xs:int"/>
       <xs:attribute name="ref" type="xs:string"/>
       <xs:attribute name="selectable" type="xs:boolean"/>
+        <xs:attribute name="independent-at-start" type="xs:boolean" default="false"/>
+        <xs:attribute name="always-at-war" type="xs:boolean" default="false"/>
+        <xs:attribute name="always-allowed-to-trade" type="xs:boolean" default="false"/>
+        <xs:attribute name="survives-without-map-units" type="xs:boolean" default="false"/>
+        <xs:attribute name="starting-gold" type="xs:nonNegativeInteger" default="0"/>
+        <xs:attribute name="birth-food" type="xs:nonNegativeInteger" default="0"/>
+        <xs:attribute name="birth-units" type="xs:string"/>
+        <xs:attribute name="preferred-ship" type="xs:string"/>
+      <!-- AI personality of a colonial nation: 1 (very low) to 5 (very high),
+           3 (default) is neutral; without any, the AI follows the nation type -->
+      <xs:attribute name="ai-expansion" type="AIPreference" use="optional"/>
+      <xs:attribute name="ai-development" type="AIPreference" use="optional"/>
+      <xs:attribute name="ai-commerce" type="AIPreference" use="optional"/>
+      <xs:attribute name="ai-naval" type="AIPreference" use="optional"/>
+      <xs:attribute name="ai-aggression" type="AIPreference" use="optional"/>
+      <xs:attribute name="ai-cooperation" type="AIPreference" use="optional"/>
+      <!-- native nations: fewerLarger or moreSmaller settlements -->
+      <xs:attribute name="settlement-pattern" type="xs:string" use="optional"/>
+      <!-- native nations: settlements move now and then -->
+      <xs:attribute name="nomadic" type="xs:boolean" use="optional"/>
       <xs:attribute name="starts-on-east-coast" type="xs:boolean"/>
       <!-- @compat 0.11.3 -->
       <xs:attribute name="preferredLatitude" type="xs:int"/>
@@ -49,6 +73,13 @@
       <!-- end @compat 0.11.3 -->
     </xs:complexType>
   </xs:element>
+
+  <xs:simpleType name="AIPreference">
+    <xs:restriction base="xs:integer">
+      <xs:minInclusive value="1"/>
+      <xs:maxInclusive value="5"/>
+    </xs:restriction>
+  </xs:simpleType>
 
   <xs:element name="european-nation-types">
     <xs:complexType>
@@ -118,6 +149,12 @@
                 <xs:attribute name="role" type="RoleId"/>
                 <xs:attribute name="tools" type="xs:nonNegativeInteger"/>
                 <xs:attribute name="type" use="required" type="UnitTypeId"/>
+              </xs:complexType>
+            </xs:element>
+            <xs:element name="ai-preference">
+              <xs:complexType>
+                <xs:attribute name="id" use="required" type="xs:string"/>
+                <xs:attribute name="value" use="required" type="xs:string"/>
               </xs:complexType>
             </xs:element>
         </xs:choice>

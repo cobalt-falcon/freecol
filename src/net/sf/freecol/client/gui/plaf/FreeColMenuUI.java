@@ -19,13 +19,9 @@
 
 package net.sf.freecol.client.gui.plaf;
 
-import java.awt.AlphaComposite;
 import java.awt.Color;
-import java.awt.Composite;
 import java.awt.Graphics;
-import java.awt.Graphics2D;
-import java.awt.Insets;
-
+import java.awt.Rectangle;
 import javax.swing.BorderFactory;
 import javax.swing.ButtonModel;
 import javax.swing.JComponent;
@@ -34,93 +30,80 @@ import javax.swing.JMenuItem;
 import javax.swing.event.AncestorEvent;
 import javax.swing.event.AncestorListener;
 import javax.swing.plaf.ComponentUI;
+import javax.swing.plaf.basic.BasicGraphicsUtils;
 import javax.swing.plaf.basic.BasicMenuUI;
-
 import net.sf.freecol.client.gui.FontLibrary;
 import net.sf.freecol.client.gui.ImageLibrary;
-import net.sf.freecol.client.gui.panel.FreeColImageBorder;
-import net.sf.freecol.common.util.ImageUtils;
 
-
-/**
- * UI-class for menu items.
- */
+/** Green/gold menu-bar lettering on wood; ink and ivory selection in paper popups. */
 public class FreeColMenuUI extends BasicMenuUI {
+    private final AncestorListener ancestorListener = new AncestorListener() {
+        public void ancestorRemoved(AncestorEvent event) { configurePlacement(); }
+        public void ancestorMoved(AncestorEvent event) { configurePlacement(); }
+        public void ancestorAdded(AncestorEvent event) { configurePlacement(); }
+    };
 
-    private AncestorListener ancestorListener = createAncestorListener();
-    private boolean topLevelMenuItem = false;
-    
-    public static ComponentUI createUI(@SuppressWarnings("unused") JComponent c) {
-        return new FreeColMenuUI();
-    }
+    public static ComponentUI createUI(JComponent c) { return new FreeColMenuUI(); }
 
+    private boolean isTopLevel() { return menuItem.getParent() instanceof JMenuBar; }
 
-    @Override
-    public void installUI(JComponent c) {
-        super.installUI(c);
-
-        c.addAncestorListener(ancestorListener);
-        
-        c.setOpaque(false);
-    }
-
-    @Override
-    public void paint(Graphics g, JComponent c) {
-        LAFUtilities.setProperties(g, c);
-
-        if (topLevelMenuItem) {
-            final Insets insets = c.getInsets();
-            final Graphics2D g2d = (Graphics2D) g;
-            
-            final Composite oldComposite = g2d.getComposite();
-            g2d.setComposite(AlphaComposite.getInstance(AlphaComposite.SRC_OVER, 0.7f));
-            
-            ImageUtils.fillTexture(g2d,
-                    ImageLibrary.getMenuBackground(),
-                    insets.left,
-                    insets.top,
-                    c.getWidth() - insets.right - insets.left,
-                    c.getHeight() - insets.top - insets.bottom);
-            g2d.setComposite(oldComposite);
+    private void configurePlacement() {
+        if (isTopLevel()) {
+            int padding = Math.max(2, Math.round(2 * FontLibrary.getFontScaling()));
+            // A continuous wooden bar, with quiet spacing instead of a box around every word.
+            menuItem.setBorder(BorderFactory.createEmptyBorder(padding, padding * 4, padding, padding * 4));
+        } else {
+            menuItem.setBorder(null);
         }
-        
+    }
+
+    @Override public void installUI(JComponent c) {
+        super.installUI(c);
+        c.addAncestorListener(ancestorListener);
+        c.setOpaque(false);
+        configurePlacement();
+    }
+
+    @Override public void uninstallUI(JComponent c) {
+        c.removeAncestorListener(ancestorListener);
+        super.uninstallUI(c);
+    }
+
+    @Override public void paint(Graphics g, JComponent c) {
+        LAFUtilities.setProperties(g, c);
         super.paint(g, c);
     }
-    
-    @Override
-    protected void paintBackground(Graphics g, JMenuItem menuItem, Color bgColor) {
-        if (!topLevelMenuItem) {
-            super.paintBackground(g, menuItem, bgColor);
+
+    @Override protected void paintBackground(Graphics g, JMenuItem item, Color bgColor) {
+        if (!isTopLevel()) {
+            super.paintBackground(g, item, bgColor);
             return;
         }
-        
-        final ButtonModel model = menuItem.getModel();
-        final Color bgColorModified = (model.isSelected()) ? new Color(255, 255, 255, 128) : bgColor;
-        super.paintBackground(g, menuItem, bgColorModified);
+        ButtonModel model = item.getModel();
+        if (model.isSelected() || model.isArmed()) {
+            Color original = g.getColor();
+            g.setColor(ImageLibrary.getColor("color.background.Wood.active"));
+            g.fillRect(0, 0, item.getWidth(), item.getHeight());
+            g.setColor(original);
+        }
+        // Otherwise the parent menu bar supplies one uninterrupted wood texture.
     }
-    
-    private AncestorListener createAncestorListener() {
-        return new AncestorListener() {
-            @Override
-            public void ancestorRemoved(AncestorEvent event) {}
-            
-            @Override
-            public void ancestorMoved(AncestorEvent event) {}
-            
-            @Override
-            public void ancestorAdded(AncestorEvent event) {
-                final JComponent c = event.getComponent();
-                if (c.getParent() instanceof JMenuBar) {
-                    final int padding = (int) (2 * FontLibrary.getFontScaling());
-                    c.setBorder(BorderFactory.createCompoundBorder(
-                            BorderFactory.createEmptyBorder(padding, padding, padding, padding),
-                            FreeColImageBorder.simpleButtonBorder));
-                    topLevelMenuItem = true;
-                } else {
-                    c.setBorder(null);
-                    topLevelMenuItem = false;
-                }
-            }
-        };
-    } 
+
+    @Override protected void paintText(Graphics g, JMenuItem item, Rectangle rectangle, String text) {
+        if (!isTopLevel()) {
+            super.paintText(g, item, rectangle, text);
+            return;
+        }
+        ButtonModel model = item.getModel();
+        String key = !model.isEnabled() ? "color.text.Wood.disabled"
+            : model.isSelected() || model.isArmed() ? "color.text.Wood.active" : "color.text.Wood";
+        Graphics copy = g.create();
+        try {
+            copy.setColor(ImageLibrary.getColor(key));
+            BasicGraphicsUtils.drawStringUnderlineCharAt(copy, text, item.getDisplayedMnemonicIndex(),
+                rectangle.x, rectangle.y + copy.getFontMetrics().getAscent());
+        } finally {
+            copy.dispose();
+        }
+    }
 }

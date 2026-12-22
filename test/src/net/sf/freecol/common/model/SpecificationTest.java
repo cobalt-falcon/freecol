@@ -437,17 +437,38 @@ public final class SpecificationTest extends FreeColTestCase {
     }        
         
     public void testLoadMods() {
+        java.nio.file.Path fixture = null;
         try {
+            // Use an isolated fixture rather than an optional installed example mod.
+            fixture = java.nio.file.Files.createTempDirectory("freecol-unit-mod-");
+            java.nio.file.Files.writeString(fixture.resolve("mod.xml"),
+                "<mod id=\"unit-test\"/>");
+            java.nio.file.Files.writeString(fixture.resolve("specification.xml"),
+                "<freecol-specification id=\"unit-test\">"
+                + "<unit-types><unit-type id=\"model.unit.milkmaid\" "
+                + "extends=\"model.unit.freeColonist\"/>"
+                + "</unit-types></freecol-specification>");
             Specification spec = FreeColRules.getFreeColRulesFile("freecol")
                 .getSpecification();
             int numberOfUnitTypes = spec.getUnitTypeList().size();
             List<FreeColModFile> mods = new ArrayList<>();
-            mods.add(new FreeColModFile(new File("data/mods/example")));
+            mods.add(new FreeColModFile(fixture.toFile()));
             spec.loadMods(mods);
             UnitType milkmaid = spec.getUnitType("model.unit.milkmaid");
+            assertNotNull(milkmaid);
             assertEquals(numberOfUnitTypes + 1, spec.getUnitTypeList().size());
         } catch (IOException|XMLStreamException ex) {
             fail(ex.toString());
+        } finally {
+            if (fixture != null) {
+                try {
+                    java.nio.file.Files.deleteIfExists(fixture.resolve("specification.xml"));
+                    java.nio.file.Files.deleteIfExists(fixture.resolve("mod.xml"));
+                    java.nio.file.Files.deleteIfExists(fixture);
+                } catch (IOException ex) {
+                    fail("Could not remove test fixture: " + ex);
+                }
+            }
         }
     }
 }

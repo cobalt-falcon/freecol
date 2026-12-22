@@ -41,10 +41,6 @@ public class MapGeneratorOptions {
     public static final String IMPORT_FILE 
         = "model.option.importFile";
 
-    /** Option for using the terrain imported from a file. */
-    public static final String IMPORT_TERRAIN 
-        = "model.option.importTerrain";
-
     /** Option for using the bonuses imported from a file. */
     public static final String IMPORT_BONUSES 
         = "model.option.importBonuses";
@@ -56,6 +52,12 @@ public class MapGeneratorOptions {
     /** Option for using the settlements imported from a file. */
     public static final String IMPORT_SETTLEMENTS 
         = "model.option.importSettlements";
+
+    /** Use the map's nation starting areas. */
+    public static final String IMPORT_START_POSITIONS = "model.option.importStartPositions";
+
+    /** Keep the names assigned to regions in the map. */
+    public static final String IMPORT_REGION_NAMES = "model.option.importRegionNames";
 
 
     /** Map generator options land generator group. */
@@ -74,13 +76,29 @@ public class MapGeneratorOptions {
     public static final String LAND_MASS
         = "model.option.landMass";
 
-    /** Option for setting the type of land generator to be used. */
+    /**
+     * Option for the land form of the natural world generator:
+     * islands, mixed or continents.
+     */
     public static final String LAND_GENERATOR_TYPE 
         = "model.option.landGeneratorType";
-    public static final int LAND_GENERATOR_CLASSIC     = 0,
-                            LAND_GENERATOR_CONTINENT   = 1,
-                            LAND_GENERATOR_ARCHIPELAGO = 2,
-                            LAND_GENERATOR_ISLANDS     = 3;
+    public static final int LAND_GENERATOR_NATURAL_ISLANDS    = 4,
+                            LAND_GENERATOR_NATURAL_MIXED      = 5,
+                            LAND_GENERATOR_NATURAL_CONTINENTS = 6;
+
+    /**
+     * The land form of the natural world generator, 0 (islands) to 2
+     * (continents); mixed for an unknown value (an older save).
+     *
+     * @param type The landGeneratorType option value.
+     * @return The land form.
+     */
+    public static int landForm(int type) {
+        return (type >= LAND_GENERATOR_NATURAL_ISLANDS
+                && type <= LAND_GENERATOR_NATURAL_CONTINENTS)
+            ? type - LAND_GENERATOR_NATURAL_ISLANDS
+            : LAND_GENERATOR_NATURAL_MIXED - LAND_GENERATOR_NATURAL_ISLANDS;
+    }
 
     /** Option for setting the preferred distance to the map edge. */
     public static final String PREFERRED_DISTANCE_TO_EDGE

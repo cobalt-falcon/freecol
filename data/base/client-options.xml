@@ -112,20 +112,15 @@
              order to display the active unit. -->
         <booleanOption id="model.option.jumpToActiveUnit"
                        defaultValue="true"/>
-        <!-- Option for activating autoscroll when dragging units on the
-             mapboard. -->
-        <booleanOption id="model.option.mapScrollOnDrag"
-                       defaultValue="true"/>
-        <!-- Option for autoscrolling when hitting the boundaries of the
-             mapboard. -->
-        <booleanOption id="model.option.autoScroll"
-                       defaultValue="true"/>
         <!-- Whether to display the grid by default or not. -->
         <booleanOption id="model.option.displayGrid"
                        defaultValue="false"/>
         <!-- Whether to display borders by default or not. -->
         <booleanOption id="model.option.displayBorders"
                        defaultValue="false"/>
+        <!-- Cartographic names only on terrain known to the current player. -->
+        <booleanOption id="model.option.displayRegionNames"
+                       defaultValue="true"/>
         <!-- Whether to draw the fog of war on the actual map or not. -->
         <booleanOption id="model.option.displayFogOfWar"
                        defaultValue="false"/>

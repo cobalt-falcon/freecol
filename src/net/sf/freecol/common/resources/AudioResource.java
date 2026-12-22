@@ -26,9 +26,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Random;
 
-import javax.sound.sampled.AudioInputStream;
 
-import net.sf.freecol.common.sound.SoundPlayer;
 
 
 /**
@@ -47,22 +45,22 @@ public class AudioResource extends Resource {
      * @param cachingKey The caching key.
      * @param resourceLocator The {@code URI} used when loading this
      *      resource.
-     * @exception IOException if the URI does not point to recognizable audio.
+     * @exception IOException if the URI does not point to readable audio files.
      */
     public AudioResource(String cachingKey, URI resourceLocator) throws IOException {
         super(cachingKey, resourceLocator);
         
         final File file = new File(resourceLocator);
+        // SoundPlayer opens and validates the stream when playing. Opening every
+        // Ogg decoder here duplicates that work and blocks resource mapping startup.
         if (!file.isDirectory()) {
-            try (final AudioInputStream ais =SoundPlayer.getAudioInputStream(file)) {
-                this.files.add(file);
-            }
+            if (!file.isFile() || !file.canRead()) throw new IOException("Unreadable audio: " + file);
+            this.files.add(file);
         } else {
-            final File[] candidateFiles = file.listFiles((dir, name) -> name.endsWith(".ogg") || name.endsWith(".wav"));
-            for (File f : candidateFiles) {
-                try (final AudioInputStream ais = SoundPlayer.getAudioInputStream(f)) {
-                    this.files.add(f);
-                }
+            File[] candidates = file.listFiles((dir, name) -> name.endsWith(".ogg") || name.endsWith(".wav"));
+            if (candidates == null) throw new IOException("Unreadable audio directory: " + file);
+            for (File candidate : candidates) {
+                if (candidate.isFile() && candidate.canRead()) this.files.add(candidate);
             }
         }
     }

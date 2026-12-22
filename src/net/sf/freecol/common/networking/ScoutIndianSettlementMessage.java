@@ -125,7 +125,10 @@ public class ScoutIndianSettlementMessage extends AttributeMessage {
         }
 
         // Valid request, do the scouting.
-        return igc(freeColServer)
+        ChangeSet cs = igc(freeColServer)
             .scoutIndianSettlement(serverPlayer, unit, is);
+        // The first native settlement entered: an event screen.
+        serverPlayer.csShowEvent("enteringNativeVillage", is.getName(), cs);
+        return cs;
     }
 }

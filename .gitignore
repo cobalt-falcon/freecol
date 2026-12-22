@@ -204,3 +204,9 @@ idxmake.log
 www.freecol.org/.jekyll-cache
 www.freecol.org/.jekyll-metadata
 www.freecol.org/_site
+
+### FreeCol 1.3 local files
+.codex/
+.freecol-browser/
+/stdout.txt
+/stderr.txt

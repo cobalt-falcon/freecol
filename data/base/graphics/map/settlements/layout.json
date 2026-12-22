@@ -1,0 +1,4079 @@
+{
+  "canvas": [
+    128,
+    96
+  ],
+  "detail_canvas": [
+    512,
+    384
+  ],
+  "tile": [
+    [
+      64,
+      32
+    ],
+    [
+      128,
+      64
+    ],
+    [
+      64,
+      96
+    ],
+    [
+      0,
+      64
+    ]
+  ],
+  "map_offset": [
+    0,
+    -32
+  ],
+  "projection": "x=64+u-v; y=64+(u+v)/2-z",
+  "ground_centre": [
+    64,
+    64
+  ],
+  "outer_wall_uv": [
+    -24,
+    24
+  ],
+  "minimum_inner_uv": [
+    -20,
+    20
+  ],
+  "building_floor_uv": [
+    -18,
+    18
+  ],
+  "vertical_overhang_allowed": [
+    "pennant"
+  ],
+  "layer_order": [
+    "ground",
+    "rear_wall",
+    "buildings",
+    "mission",
+    "flag",
+    "flagpole",
+    "front_wall"
+  ],
+  "families": {
+    "native": {
+      "directory": ".guides_native",
+      "layers": {
+        "fort_a_back": {
+          "kind": "wall",
+          "half": "back",
+          "visible_edges": [
+            0,
+            3
+          ],
+          "height": 3,
+          "thickness": 2,
+          "outer_floor": [
+            [
+              64,
+              40.0
+            ],
+            [
+              112,
+              64.0
+            ],
+            [
+              64,
+              88.0
+            ],
+            [
+              16,
+              64.0
+            ]
+          ],
+          "top": [
+            [
+              64,
+              37.0
+            ],
+            [
+              112,
+              61.0
+            ],
+            [
+              64,
+              85.0
+            ],
+            [
+              16,
+              61.0
+            ]
+          ],
+          "inner_top": [
+            [
+              64,
+              39.0
+            ],
+            [
+              108,
+              61.0
+            ],
+            [
+              64,
+              83.0
+            ],
+            [
+              20,
+              61.0
+            ]
+          ],
+          "gates": [
+            {
+              "side": "lower-right",
+              "centre_uv": [
+                24,
+                0
+              ],
+              "width": 6
+            },
+            {
+              "side": "lower-left",
+              "centre_uv": [
+                0,
+                24
+              ],
+              "width": 6
+            }
+          ]
+        },
+        "fort_a_front": {
+          "kind": "wall",
+          "half": "front",
+          "visible_edges": [
+            1,
+            2
+          ],
+          "height": 3,
+          "thickness": 2,
+          "outer_floor": [
+            [
+              64,
+              40.0
+            ],
+            [
+              112,
+              64.0
+            ],
+            [
+              64,
+              88.0
+            ],
+            [
+              16,
+              64.0
+            ]
+          ],
+          "top": [
+            [
+              64,
+              37.0
+            ],
+            [
+              112,
+              61.0
+            ],
+            [
+              64,
+              85.0
+            ],
+            [
+              16,
+              61.0
+            ]
+          ],
+          "inner_top": [
+            [
+              64,
+              39.0
+            ],
+            [
+              108,
+              61.0
+            ],
+            [
+              64,
+              83.0
+            ],
+            [
+              20,
+              61.0
+            ]
+          ],
+          "gates": [
+            {
+              "side": "lower-right",
+              "centre_uv": [
+                24,
+                0
+              ],
+              "width": 6
+            },
+            {
+              "side": "lower-left",
+              "centre_uv": [
+                0,
+                24
+              ],
+              "width": 6
+            }
+          ]
+        },
+        "ground_a": {
+          "kind": "ground",
+          "radius": 13,
+          "centre": [
+            64,
+            64
+          ],
+          "footprint": [
+            [
+              64,
+              51.0
+            ],
+            [
+              90,
+              64.0
+            ],
+            [
+              64,
+              77.0
+            ],
+            [
+              38,
+              64.0
+            ]
+          ],
+          "routes_uv": [
+            [
+              [
+                0,
+                0
+              ],
+              [
+                25,
+                0
+              ]
+            ]
+          ],
+          "road_width": 2
+        },
+        "ground_b": {
+          "kind": "ground",
+          "radius": 19,
+          "centre": [
+            64,
+            64
+          ],
+          "footprint": [
+            [
+              64,
+              45.0
+            ],
+            [
+              102,
+              64.0
+            ],
+            [
+              64,
+              83.0
+            ],
+            [
+              26,
+              64.0
+            ]
+          ],
+          "routes_uv": [
+            [
+              [
+                0,
+                0
+              ],
+              [
+                25,
+                0
+              ]
+            ],
+            [
+              [
+                0,
+                0
+              ],
+              [
+                0,
+                17
+              ]
+            ]
+          ],
+          "road_width": 2
+        },
+        "ground_c": {
+          "kind": "ground",
+          "radius": 22,
+          "centre": [
+            64,
+            64
+          ],
+          "footprint": [
+            [
+              64,
+              42.0
+            ],
+            [
+              108,
+              64.0
+            ],
+            [
+              64,
+              86.0
+            ],
+            [
+              20,
+              64.0
+            ]
+          ],
+          "routes_uv": [
+            [
+              [
+                0,
+                0
+              ],
+              [
+                25,
+                0
+              ]
+            ],
+            [
+              [
+                0,
+                0
+              ],
+              [
+                0,
+                20
+              ]
+            ],
+            [
+              [
+                0,
+                0
+              ],
+              [
+                -18,
+                0
+              ]
+            ],
+            [
+              [
+                0,
+                0
+              ],
+              [
+                0,
+                -18
+              ]
+            ],
+            [
+              [
+                -9,
+                0
+              ],
+              [
+                -9,
+                -18
+              ]
+            ],
+            [
+              [
+                11,
+                0
+              ],
+              [
+                11,
+                -18
+              ]
+            ],
+            [
+              [
+                -9,
+                -9
+              ],
+              [
+                11,
+                -9
+              ]
+            ]
+          ],
+          "road_width": 2
+        },
+        "buildings_a": {
+          "kind": "buildings",
+          "family": "native",
+          "tier": "small",
+          "masses": [
+            {
+              "u": -10,
+              "v": -10,
+              "width": 8,
+              "depth": 7,
+              "height": 6,
+              "roof_height": 8,
+              "floor": [
+                [
+                  64,
+                  54.0
+                ],
+                [
+                  72,
+                  58.0
+                ],
+                [
+                  65,
+                  61.5
+                ],
+                [
+                  57,
+                  57.5
+                ]
+              ]
+            },
+            {
+              "u": 3,
+              "v": 3,
+              "width": 7,
+              "depth": 7,
+              "height": 5,
+              "roof_height": 7,
+              "floor": [
+                [
+                  64,
+                  67.0
+                ],
+                [
+                  71,
+                  70.5
+                ],
+                [
+                  64,
+                  74.0
+                ],
+                [
+                  57,
+                  70.5
+                ]
+              ]
+            }
+          ]
+        },
+        "buildings_b": {
+          "kind": "buildings",
+          "family": "native",
+          "tier": "medium",
+          "masses": [
+            {
+              "u": -15,
+              "v": -15,
+              "width": 9,
+              "depth": 9,
+              "height": 8,
+              "roof_height": 10,
+              "floor": [
+                [
+                  64,
+                  49.0
+                ],
+                [
+                  73,
+                  53.5
+                ],
+                [
+                  64,
+                  58.0
+                ],
+                [
+                  55,
+                  53.5
+                ]
+              ]
+            },
+            {
+              "u": 3,
+              "v": -15,
+              "width": 10,
+              "depth": 9,
+              "height": 9,
+              "roof_height": 11,
+              "floor": [
+                [
+                  82,
+                  58.0
+                ],
+                [
+                  92,
+                  63.0
+                ],
+                [
+                  83,
+                  67.5
+                ],
+                [
+                  73,
+                  62.5
+                ]
+              ]
+            },
+            {
+              "u": -14,
+              "v": 3,
+              "width": 7,
+              "depth": 5,
+              "height": 7,
+              "roof_height": 9,
+              "floor": [
+                [
+                  47,
+                  58.5
+                ],
+                [
+                  54,
+                  62.0
+                ],
+                [
+                  49,
+                  64.5
+                ],
+                [
+                  42,
+                  61.0
+                ]
+              ]
+            },
+            {
+              "u": 4,
+              "v": 3,
+              "width": 9,
+              "depth": 8,
+              "height": 7,
+              "roof_height": 9,
+              "floor": [
+                [
+                  65,
+                  67.5
+                ],
+                [
+                  74,
+                  72.0
+                ],
+                [
+                  66,
+                  76.0
+                ],
+                [
+                  57,
+                  71.5
+                ]
+              ]
+            }
+          ]
+        },
+        "buildings_c": {
+          "kind": "buildings",
+          "family": "native",
+          "tier": "large",
+          "masses": [
+            {
+              "u": -18,
+              "v": -18,
+              "width": 8,
+              "depth": 7,
+              "height": 7,
+              "roof_height": 9,
+              "floor": [
+                [
+                  64,
+                  46.0
+                ],
+                [
+                  72,
+                  50.0
+                ],
+                [
+                  65,
+                  53.5
+                ],
+                [
+                  57,
+                  49.5
+                ]
+              ]
+            },
+            {
+              "u": -8,
+              "v": -18,
+              "width": 6,
+              "depth": 7,
+              "height": 9,
+              "roof_height": 11,
+              "floor": [
+                [
+                  74,
+                  51.0
+                ],
+                [
+                  80,
+                  54.0
+                ],
+                [
+                  73,
+                  57.5
+                ],
+                [
+                  67,
+                  54.5
+                ]
+              ]
+            },
+            {
+              "u": 3,
+              "v": -18,
+              "width": 7,
+              "depth": 8,
+              "height": 10,
+              "roof_height": 12,
+              "floor": [
+                [
+                  85,
+                  56.5
+                ],
+                [
+                  92,
+                  60.0
+                ],
+                [
+                  84,
+                  64.0
+                ],
+                [
+                  77,
+                  60.5
+                ]
+              ]
+            },
+            {
+              "u": 12,
+              "v": -17,
+              "width": 6,
+              "depth": 8,
+              "height": 8,
+              "roof_height": 10,
+              "floor": [
+                [
+                  93,
+                  61.5
+                ],
+                [
+                  99,
+                  64.5
+                ],
+                [
+                  91,
+                  68.5
+                ],
+                [
+                  85,
+                  65.5
+                ]
+              ]
+            },
+            {
+              "u": -18,
+              "v": 3,
+              "width": 7,
+              "depth": 5,
+              "height": 7,
+              "roof_height": 9,
+              "floor": [
+                [
+                  43,
+                  56.5
+                ],
+                [
+                  50,
+                  60.0
+                ],
+                [
+                  45,
+                  62.5
+                ],
+                [
+                  38,
+                  59.0
+                ]
+              ]
+            },
+            {
+              "u": -8,
+              "v": 3,
+              "width": 6,
+              "depth": 7,
+              "height": 14,
+              "roof_height": 16,
+              "floor": [
+                [
+                  53,
+                  61.5
+                ],
+                [
+                  59,
+                  64.5
+                ],
+                [
+                  52,
+                  68.0
+                ],
+                [
+                  46,
+                  65.0
+                ]
+              ]
+            },
+            {
+              "u": 3,
+              "v": 3,
+              "width": 7,
+              "depth": 7,
+              "height": 10,
+              "roof_height": 12,
+              "floor": [
+                [
+                  64,
+                  67.0
+                ],
+                [
+                  71,
+                  70.5
+                ],
+                [
+                  64,
+                  74.0
+                ],
+                [
+                  57,
+                  70.5
+                ]
+              ]
+            }
+          ]
+        },
+        "flagpole": {
+          "kind": "mast_only",
+          "base": [
+            100,
+            64.0
+          ],
+          "top": [
+            100,
+            16.0
+          ],
+          "mast_height": 48,
+          "vertical_overhang": true,
+          "reserved_uv": [
+            17,
+            -19,
+            19,
+            -17
+          ]
+        }
+      },
+      "mission_source": ".guides_european/mission"
+    },
+    "european": {
+      "directory": ".guides_european",
+      "layers": {
+        "fort_a_back": {
+          "kind": "wall",
+          "half": "back",
+          "visible_edges": [
+            0,
+            3
+          ],
+          "height": 4,
+          "thickness": 2,
+          "outer_floor": [
+            [
+              64,
+              40.0
+            ],
+            [
+              112,
+              64.0
+            ],
+            [
+              64,
+              88.0
+            ],
+            [
+              16,
+              64.0
+            ]
+          ],
+          "top": [
+            [
+              64,
+              36.0
+            ],
+            [
+              112,
+              60.0
+            ],
+            [
+              64,
+              84.0
+            ],
+            [
+              16,
+              60.0
+            ]
+          ],
+          "inner_top": [
+            [
+              64,
+              38.0
+            ],
+            [
+              108,
+              60.0
+            ],
+            [
+              64,
+              82.0
+            ],
+            [
+              20,
+              60.0
+            ]
+          ],
+          "gates": [
+            {
+              "side": "lower-right",
+              "centre_uv": [
+                24,
+                0
+              ],
+              "width": 6
+            }
+          ]
+        },
+        "fort_a_front": {
+          "kind": "wall",
+          "half": "front",
+          "visible_edges": [
+            1,
+            2
+          ],
+          "height": 4,
+          "thickness": 2,
+          "outer_floor": [
+            [
+              64,
+              40.0
+            ],
+            [
+              112,
+              64.0
+            ],
+            [
+              64,
+              88.0
+            ],
+            [
+              16,
+              64.0
+            ]
+          ],
+          "top": [
+            [
+              64,
+              36.0
+            ],
+            [
+              112,
+              60.0
+            ],
+            [
+              64,
+              84.0
+            ],
+            [
+              16,
+              60.0
+            ]
+          ],
+          "inner_top": [
+            [
+              64,
+              38.0
+            ],
+            [
+              108,
+              60.0
+            ],
+            [
+              64,
+              82.0
+            ],
+            [
+              20,
+              60.0
+            ]
+          ],
+          "gates": [
+            {
+              "side": "lower-right",
+              "centre_uv": [
+                24,
+                0
+              ],
+              "width": 6
+            }
+          ]
+        },
+        "fort_b_back": {
+          "kind": "wall",
+          "half": "back",
+          "visible_edges": [
+            0,
+            3
+          ],
+          "height": 6,
+          "thickness": 3,
+          "outer_floor": [
+            [
+              64,
+              40.0
+            ],
+            [
+              112,
+              64.0
+            ],
+            [
+              64,
+              88.0
+            ],
+            [
+              16,
+              64.0
+            ]
+          ],
+          "top": [
+            [
+              64,
+              34.0
+            ],
+            [
+              112,
+              58.0
+            ],
+            [
+              64,
+              82.0
+            ],
+            [
+              16,
+              58.0
+            ]
+          ],
+          "inner_top": [
+            [
+              64,
+              37.0
+            ],
+            [
+              106,
+              58.0
+            ],
+            [
+              64,
+              79.0
+            ],
+            [
+              22,
+              58.0
+            ]
+          ],
+          "gates": [
+            {
+              "side": "lower-right",
+              "centre_uv": [
+                24,
+                0
+              ],
+              "width": 6
+            },
+            {
+              "side": "lower-left",
+              "centre_uv": [
+                0,
+                24
+              ],
+              "width": 6
+            }
+          ]
+        },
+        "fort_b_front": {
+          "kind": "wall",
+          "half": "front",
+          "visible_edges": [
+            1,
+            2
+          ],
+          "height": 6,
+          "thickness": 3,
+          "outer_floor": [
+            [
+              64,
+              40.0
+            ],
+            [
+              112,
+              64.0
+            ],
+            [
+              64,
+              88.0
+            ],
+            [
+              16,
+              64.0
+            ]
+          ],
+          "top": [
+            [
+              64,
+              34.0
+            ],
+            [
+              112,
+              58.0
+            ],
+            [
+              64,
+              82.0
+            ],
+            [
+              16,
+              58.0
+            ]
+          ],
+          "inner_top": [
+            [
+              64,
+              37.0
+            ],
+            [
+              106,
+              58.0
+            ],
+            [
+              64,
+              79.0
+            ],
+            [
+              22,
+              58.0
+            ]
+          ],
+          "gates": [
+            {
+              "side": "lower-right",
+              "centre_uv": [
+                24,
+                0
+              ],
+              "width": 6
+            },
+            {
+              "side": "lower-left",
+              "centre_uv": [
+                0,
+                24
+              ],
+              "width": 6
+            }
+          ]
+        },
+        "fort_c_back": {
+          "kind": "wall",
+          "half": "back",
+          "visible_edges": [
+            0,
+            3
+          ],
+          "height": 7,
+          "thickness": 4,
+          "outer_floor": [
+            [
+              64,
+              40.0
+            ],
+            [
+              112,
+              64.0
+            ],
+            [
+              64,
+              88.0
+            ],
+            [
+              16,
+              64.0
+            ]
+          ],
+          "top": [
+            [
+              64,
+              33.0
+            ],
+            [
+              112,
+              57.0
+            ],
+            [
+              64,
+              81.0
+            ],
+            [
+              16,
+              57.0
+            ]
+          ],
+          "inner_top": [
+            [
+              64,
+              37.0
+            ],
+            [
+              104,
+              57.0
+            ],
+            [
+              64,
+              77.0
+            ],
+            [
+              24,
+              57.0
+            ]
+          ],
+          "gates": [
+            {
+              "side": "lower-right",
+              "centre_uv": [
+                24,
+                0
+              ],
+              "width": 6
+            },
+            {
+              "side": "lower-left",
+              "centre_uv": [
+                0,
+                24
+              ],
+              "width": 6
+            }
+          ]
+        },
+        "fort_c_front": {
+          "kind": "wall",
+          "half": "front",
+          "visible_edges": [
+            1,
+            2
+          ],
+          "height": 7,
+          "thickness": 4,
+          "outer_floor": [
+            [
+              64,
+              40.0
+            ],
+            [
+              112,
+              64.0
+            ],
+            [
+              64,
+              88.0
+            ],
+            [
+              16,
+              64.0
+            ]
+          ],
+          "top": [
+            [
+              64,
+              33.0
+            ],
+            [
+              112,
+              57.0
+            ],
+            [
+              64,
+              81.0
+            ],
+            [
+              16,
+              57.0
+            ]
+          ],
+          "inner_top": [
+            [
+              64,
+              37.0
+            ],
+            [
+              104,
+              57.0
+            ],
+            [
+              64,
+              77.0
+            ],
+            [
+              24,
+              57.0
+            ]
+          ],
+          "gates": [
+            {
+              "side": "lower-right",
+              "centre_uv": [
+                24,
+                0
+              ],
+              "width": 6
+            },
+            {
+              "side": "lower-left",
+              "centre_uv": [
+                0,
+                24
+              ],
+              "width": 6
+            }
+          ]
+        },
+        "ground_a": {
+          "kind": "ground",
+          "radius": 13,
+          "centre": [
+            64,
+            64
+          ],
+          "footprint": [
+            [
+              64,
+              51.0
+            ],
+            [
+              90,
+              64.0
+            ],
+            [
+              64,
+              77.0
+            ],
+            [
+              38,
+              64.0
+            ]
+          ],
+          "routes_uv": [
+            [
+              [
+                0,
+                0
+              ],
+              [
+                25,
+                0
+              ]
+            ]
+          ],
+          "road_width": 2
+        },
+        "ground_b": {
+          "kind": "ground",
+          "radius": 19,
+          "centre": [
+            64,
+            64
+          ],
+          "footprint": [
+            [
+              64,
+              45.0
+            ],
+            [
+              102,
+              64.0
+            ],
+            [
+              64,
+              83.0
+            ],
+            [
+              26,
+              64.0
+            ]
+          ],
+          "routes_uv": [
+            [
+              [
+                0,
+                0
+              ],
+              [
+                25,
+                0
+              ]
+            ],
+            [
+              [
+                0,
+                0
+              ],
+              [
+                0,
+                17
+              ]
+            ]
+          ],
+          "road_width": 2
+        },
+        "ground_c": {
+          "kind": "ground",
+          "radius": 22,
+          "centre": [
+            64,
+            64
+          ],
+          "footprint": [
+            [
+              64,
+              42.0
+            ],
+            [
+              108,
+              64.0
+            ],
+            [
+              64,
+              86.0
+            ],
+            [
+              20,
+              64.0
+            ]
+          ],
+          "routes_uv": [
+            [
+              [
+                0,
+                0
+              ],
+              [
+                25,
+                0
+              ]
+            ],
+            [
+              [
+                0,
+                0
+              ],
+              [
+                0,
+                20
+              ]
+            ],
+            [
+              [
+                0,
+                0
+              ],
+              [
+                -18,
+                0
+              ]
+            ],
+            [
+              [
+                0,
+                0
+              ],
+              [
+                0,
+                -18
+              ]
+            ],
+            [
+              [
+                -9,
+                0
+              ],
+              [
+                -9,
+                -18
+              ]
+            ],
+            [
+              [
+                11,
+                0
+              ],
+              [
+                11,
+                -18
+              ]
+            ],
+            [
+              [
+                -9,
+                -9
+              ],
+              [
+                11,
+                -9
+              ]
+            ]
+          ],
+          "road_width": 2
+        },
+        "buildings_a": {
+          "kind": "buildings",
+          "family": "european",
+          "tier": "small",
+          "masses": [
+            {
+              "u": -10,
+              "v": -10,
+              "width": 8,
+              "depth": 7,
+              "height": 9,
+              "roof_height": 11,
+              "floor": [
+                [
+                  64,
+                  54.0
+                ],
+                [
+                  72,
+                  58.0
+                ],
+                [
+                  65,
+                  61.5
+                ],
+                [
+                  57,
+                  57.5
+                ]
+              ]
+            },
+            {
+              "u": 3,
+              "v": 3,
+              "width": 7,
+              "depth": 7,
+              "height": 8,
+              "roof_height": 10,
+              "floor": [
+                [
+                  64,
+                  67.0
+                ],
+                [
+                  71,
+                  70.5
+                ],
+                [
+                  64,
+                  74.0
+                ],
+                [
+                  57,
+                  70.5
+                ]
+              ]
+            }
+          ]
+        },
+        "buildings_b": {
+          "kind": "buildings",
+          "family": "european",
+          "tier": "medium",
+          "masses": [
+            {
+              "u": -15,
+              "v": -15,
+              "width": 9,
+              "depth": 9,
+              "height": 11,
+              "roof_height": 13,
+              "floor": [
+                [
+                  64,
+                  49.0
+                ],
+                [
+                  73,
+                  53.5
+                ],
+                [
+                  64,
+                  58.0
+                ],
+                [
+                  55,
+                  53.5
+                ]
+              ]
+            },
+            {
+              "u": 3,
+              "v": -15,
+              "width": 10,
+              "depth": 9,
+              "height": 12,
+              "roof_height": 14,
+              "floor": [
+                [
+                  82,
+                  58.0
+                ],
+                [
+                  92,
+                  63.0
+                ],
+                [
+                  83,
+                  67.5
+                ],
+                [
+                  73,
+                  62.5
+                ]
+              ]
+            },
+            {
+              "u": -14,
+              "v": 3,
+              "width": 7,
+              "depth": 5,
+              "height": 10,
+              "roof_height": 12,
+              "floor": [
+                [
+                  47,
+                  58.5
+                ],
+                [
+                  54,
+                  62.0
+                ],
+                [
+                  49,
+                  64.5
+                ],
+                [
+                  42,
+                  61.0
+                ]
+              ]
+            },
+            {
+              "u": 4,
+              "v": 3,
+              "width": 9,
+              "depth": 8,
+              "height": 10,
+              "roof_height": 12,
+              "floor": [
+                [
+                  65,
+                  67.5
+                ],
+                [
+                  74,
+                  72.0
+                ],
+                [
+                  66,
+                  76.0
+                ],
+                [
+                  57,
+                  71.5
+                ]
+              ]
+            }
+          ]
+        },
+        "buildings_c": {
+          "kind": "buildings",
+          "family": "european",
+          "tier": "large",
+          "masses": [
+            {
+              "u": -18,
+              "v": -18,
+              "width": 8,
+              "depth": 7,
+              "height": 10,
+              "roof_height": 12,
+              "floor": [
+                [
+                  64,
+                  46.0
+                ],
+                [
+                  72,
+                  50.0
+                ],
+                [
+                  65,
+                  53.5
+                ],
+                [
+                  57,
+                  49.5
+                ]
+              ]
+            },
+            {
+              "u": -8,
+              "v": -18,
+              "width": 6,
+              "depth": 7,
+              "height": 12,
+              "roof_height": 14,
+              "floor": [
+                [
+                  74,
+                  51.0
+                ],
+                [
+                  80,
+                  54.0
+                ],
+                [
+                  73,
+                  57.5
+                ],
+                [
+                  67,
+                  54.5
+                ]
+              ]
+            },
+            {
+              "u": 3,
+              "v": -18,
+              "width": 7,
+              "depth": 8,
+              "height": 13,
+              "roof_height": 15,
+              "floor": [
+                [
+                  85,
+                  56.5
+                ],
+                [
+                  92,
+                  60.0
+                ],
+                [
+                  84,
+                  64.0
+                ],
+                [
+                  77,
+                  60.5
+                ]
+              ]
+            },
+            {
+              "u": 12,
+              "v": -17,
+              "width": 6,
+              "depth": 8,
+              "height": 11,
+              "roof_height": 13,
+              "floor": [
+                [
+                  93,
+                  61.5
+                ],
+                [
+                  99,
+                  64.5
+                ],
+                [
+                  91,
+                  68.5
+                ],
+                [
+                  85,
+                  65.5
+                ]
+              ]
+            },
+            {
+              "u": -18,
+              "v": 3,
+              "width": 7,
+              "depth": 5,
+              "height": 10,
+              "roof_height": 12,
+              "floor": [
+                [
+                  43,
+                  56.5
+                ],
+                [
+                  50,
+                  60.0
+                ],
+                [
+                  45,
+                  62.5
+                ],
+                [
+                  38,
+                  59.0
+                ]
+              ]
+            },
+            {
+              "u": -8,
+              "v": 3,
+              "width": 6,
+              "depth": 7,
+              "height": 17,
+              "roof_height": 19,
+              "floor": [
+                [
+                  53,
+                  61.5
+                ],
+                [
+                  59,
+                  64.5
+                ],
+                [
+                  52,
+                  68.0
+                ],
+                [
+                  46,
+                  65.0
+                ]
+              ]
+            },
+            {
+              "u": 3,
+              "v": 3,
+              "width": 7,
+              "depth": 7,
+              "height": 13,
+              "roof_height": 15,
+              "floor": [
+                [
+                  64,
+                  67.0
+                ],
+                [
+                  71,
+                  70.5
+                ],
+                [
+                  64,
+                  74.0
+                ],
+                [
+                  57,
+                  70.5
+                ]
+              ]
+            },
+            {
+              "u": 11,
+              "v": 11,
+              "width": 7,
+              "depth": 7,
+              "height": 12,
+              "roof_height": 14,
+              "floor": [
+                [
+                  64,
+                  75.0
+                ],
+                [
+                  71,
+                  78.5
+                ],
+                [
+                  64,
+                  82.0
+                ],
+                [
+                  57,
+                  78.5
+                ]
+              ]
+            }
+          ]
+        },
+        "mission": {
+          "kind": "mission",
+          "mass": {
+            "u": -16,
+            "v": 10,
+            "width": 7,
+            "depth": 7,
+            "height": 7,
+            "roof_height": 9,
+            "floor": [
+              [
+                38,
+                61.0
+              ],
+              [
+                45,
+                64.5
+              ],
+              [
+                38,
+                68.0
+              ],
+              [
+                31,
+                64.5
+              ]
+            ]
+          },
+          "reserved_uv": [
+            -17,
+            9,
+            -8,
+            18
+          ]
+        },
+        "flagpole": {
+          "kind": "mast_only",
+          "base": [
+            100,
+            64.0
+          ],
+          "top": [
+            100,
+            16.0
+          ],
+          "mast_height": 48,
+          "vertical_overhang": true,
+          "reserved_uv": [
+            17,
+            -19,
+            19,
+            -17
+          ]
+        }
+      },
+      "mission_source": "mission",
+      "wall_layer_depth": {
+        "masonry_front_split_polyline": [
+          [
+            0,
+            48
+          ],
+          [
+            28,
+            62
+          ],
+          [
+            100,
+            62
+          ],
+          [
+            128,
+            48
+          ]
+        ],
+        "description": "Rear-facing curtains remain behind roofs; near wall hides flagpole foot."
+      }
+    }
+  },
+  "cultures": {
+    "dutch": {
+      "defences": {
+        "fort_b": {
+          "shape": "brick curtain wall with two Oostpoort-like twin-tower gatehouses",
+          "target_bounds": [
+            16,
+            34,
+            112,
+            89
+          ],
+          "wall_height": 6,
+          "gate_tower_height": 13,
+          "gate_centres_uv": [
+            [
+              24,
+              0
+            ],
+            [
+              0,
+              24
+            ]
+          ],
+          "inner_reserve_uv": [
+            -20,
+            20
+          ],
+          "safety_envelope": "actual tile diamond; architectural outline free inside the stated bounds",
+          "working_guide": ".codex/art/settlements-dutch-guided/references/fort_b-dutch-layout.png",
+          "front_split_polyline": [
+            [
+              0,
+              48
+            ],
+            [
+              28,
+              62
+            ],
+            [
+              100,
+              62
+            ],
+            [
+              128,
+              48
+            ]
+          ]
+        },
+        "fort_c": {
+          "shape": "four angular bastions and recessed curtain walls inspired by Fort Amsterdam",
+          "target_bounds": [
+            3,
+            32,
+            125,
+            95
+          ],
+          "wall_height": 7,
+          "ditch_outer_uv": 31,
+          "gate_centres_uv": [
+            [
+              23,
+              0
+            ],
+            [
+              0,
+              23
+            ]
+          ],
+          "bridge_outer_uv": [
+            [
+              31,
+              0
+            ],
+            [
+              0,
+              31
+            ]
+          ],
+          "gate_passage": "open through curtain and parapet to ground; wooden bridges span ditch",
+          "inner_reserve_uv": [
+            -20,
+            20
+          ],
+          "bastion_outline_uv": [
+            [
+              -27,
+              -27
+            ],
+            [
+              -17,
+              -26
+            ],
+            [
+              -17,
+              -23
+            ],
+            [
+              17,
+              -23
+            ],
+            [
+              17,
+              -26
+            ],
+            [
+              27,
+              -27
+            ],
+            [
+              26,
+              -17
+            ],
+            [
+              23,
+              -17
+            ],
+            [
+              23,
+              17
+            ],
+            [
+              26,
+              17
+            ],
+            [
+              27,
+              27
+            ],
+            [
+              17,
+              26
+            ],
+            [
+              17,
+              23
+            ],
+            [
+              -17,
+              23
+            ],
+            [
+              -17,
+              26
+            ],
+            [
+              -27,
+              27
+            ],
+            [
+              -26,
+              17
+            ],
+            [
+              -23,
+              17
+            ],
+            [
+              -23,
+              -17
+            ],
+            [
+              -26,
+              -17
+            ]
+          ],
+          "safety_envelope": "actual tile diamond; architectural outline free inside the stated bounds",
+          "working_guide": ".codex/art/settlements-dutch-guided/references/fort_c-dutch-layout.png",
+          "front_split_polyline": [
+            [
+              0,
+              48
+            ],
+            [
+              28,
+              62
+            ],
+            [
+              100,
+              62
+            ],
+            [
+              128,
+              48
+            ]
+          ]
+        }
+      },
+      "note": "User-approved cultural shape revision: compact, correctly oriented Oostpoort-inspired gates; four-bastion Fort Amsterdam form with two open gates and wooden bridges. Not recoloured generic rings.",
+      "flags": {
+        "regular": "orange-white-blue tricolour",
+        "royalist": "gold Dutch lion with sword and arrows on red",
+        "independent": "black beaver on gold"
+      },
+      "flag_sources": {
+        "regular": "graphics/nation/flags/netherlands.png",
+        "royalist": "graphics/nation/flags/netherlands_european.png",
+        "independent": "graphics/nation/flags/netherlands_independent.png"
+      }
+    },
+    "spanish": {
+      "style_precedes_wireframes": true,
+      "defences": {
+        "fort_b": {
+          "target_bounds": [
+            16,
+            34,
+            112,
+            89
+          ],
+          "shape": "low weathered yellow-beige plaster wall with modest flush open gates",
+          "inner_reserve_uv": [
+            -20,
+            20
+          ],
+          "gate_centres_uv": [
+            [
+              24,
+              0
+            ],
+            [
+              0,
+              24
+            ]
+          ],
+          "water": false,
+          "front_split_polyline": [
+            [
+              0,
+              48
+            ],
+            [
+              28,
+              62
+            ],
+            [
+              100,
+              62
+            ],
+            [
+              128,
+              48
+            ]
+          ]
+        },
+        "fort_c": {
+          "target_bounds": [
+            14,
+            32,
+            114,
+            90
+          ],
+          "shape": "higher clean plastered stone enclosure with restrained corner strengthening and ground-level gates",
+          "inner_reserve_uv": [
+            -20,
+            20
+          ],
+          "gate_centres_uv": [
+            [
+              24,
+              0
+            ],
+            [
+              0,
+              24
+            ]
+          ],
+          "water": false,
+          "front_split_polyline": [
+            [
+              0,
+              48
+            ],
+            [
+              28,
+              62
+            ],
+            [
+              100,
+              62
+            ],
+            [
+              128,
+              48
+            ]
+          ]
+        }
+      },
+      "buildings": "natural low flat roofs at small size; increasingly substantial plaster haciendas; no per-wireframe silhouette crop",
+      "shared_layers": "generic European wooden defence",
+      "flags": {
+        "regular": "red Cross of Burgundy on white",
+        "royalist": "quartered Castile and Leon",
+        "independent": "gold-blue-red Miranda tricolour"
+      },
+      "flag_sources": {
+        "regular": "graphics/nation/flags/spain.png",
+        "royalist": "graphics/nation/flags/spain_european.png",
+        "independent": "graphics/nation/flags/spain_independent.png"
+      }
+    },
+    "french": {
+      "style_precedes_wireframes": true,
+      "defences": {
+        "fort_b": {
+          "target_bounds": [
+            16,
+            34,
+            112,
+            89
+          ],
+          "shape": "pale warm limestone town wall with darker grey coping and modest coplanar open gateways",
+          "inner_reserve_uv": [
+            -20,
+            20
+          ],
+          "gate_centres_uv": [
+            [
+              24,
+              0
+            ],
+            [
+              0,
+              24
+            ]
+          ],
+          "water": false,
+          "front_split_polyline": [
+            [
+              0,
+              48
+            ],
+            [
+              28,
+              62
+            ],
+            [
+              100,
+              62
+            ],
+            [
+              128,
+              48
+            ]
+          ]
+        },
+        "fort_c": {
+          "target_bounds": [
+            9,
+            32,
+            119,
+            92
+          ],
+          "shape": "limestone-facing and compact earth-backed defensive forms with restrained angular shoulders",
+          "inner_reserve_uv": [
+            -20,
+            20
+          ],
+          "gate_centres_uv": [
+            [
+              24,
+              0
+            ],
+            [
+              0,
+              24
+            ]
+          ],
+          "water": false,
+          "front_split_polyline": [
+            [
+              0,
+              48
+            ],
+            [
+              28,
+              62
+            ],
+            [
+              100,
+              62
+            ],
+            [
+              128,
+              48
+            ]
+          ]
+        }
+      },
+      "buildings": "natural steep dark slate roofs over pale warm stone/plaster; no wireframe silhouette crop",
+      "shared_layers": "generic European weathered wooden defence and royalist owner-colour flag",
+      "flags": {
+        "regular": "three gold fleurs-de-lis on white",
+        "royalist": "three gold fleurs-de-lis on blue",
+        "independent": "three green maple leaves on white"
+      },
+      "flag_sources": {
+        "regular": "graphics/nation/flags/france.png",
+        "royalist": "graphics/nation/flags/france_european.png",
+        "independent": "graphics/nation/flags/france_independent.png"
+      }
+    },
+    "english": {
+      "style_precedes_wireframes": true,
+      "defences": {
+        "fort_a": {
+          "target_bounds": [
+            15,
+            37,
+            113,
+            89
+          ],
+          "shape": "low rough English colonial log palisade with clipped shoulders and lower-right entrance",
+          "inner_reserve_uv": [
+            -20,
+            20
+          ],
+          "gate_centres_uv": [
+            [
+              24,
+              0
+            ]
+          ],
+          "water": false,
+          "front_split_polyline": [
+            [
+              0,
+              48
+            ],
+            [
+              28,
+              62
+            ],
+            [
+              100,
+              62
+            ],
+            [
+              128,
+              48
+            ]
+          ]
+        },
+        "fort_b": {
+          "target_bounds": [
+            12,
+            36,
+            116,
+            91
+          ],
+          "shape": "low grey-brown fieldstone redoubt with battered footing and squat angular shoulders",
+          "inner_reserve_uv": [
+            -20,
+            20
+          ],
+          "gate_centres_uv": [
+            [
+              24,
+              0
+            ],
+            [
+              0,
+              24
+            ]
+          ],
+          "water": false,
+          "front_split_polyline": [
+            [
+              0,
+              48
+            ],
+            [
+              28,
+              62
+            ],
+            [
+              100,
+              62
+            ],
+            [
+              128,
+              48
+            ]
+          ]
+        },
+        "fort_c": {
+          "target_bounds": [
+            7,
+            36,
+            121,
+            92
+          ],
+          "shape": "English colonial artillery fort with four low angular bastions, battered fieldstone revetments and earth parapets",
+          "inner_reserve_uv": [
+            -20,
+            20
+          ],
+          "gate_centres_uv": [
+            [
+              24,
+              0
+            ],
+            [
+              0,
+              24
+            ]
+          ],
+          "water": false,
+          "front_split_polyline": [
+            [
+              0,
+              48
+            ],
+            [
+              28,
+              62
+            ],
+            [
+              100,
+              62
+            ],
+            [
+              128,
+              48
+            ]
+          ]
+        }
+      },
+      "buildings": "English oak framing and cream plaster progressing to red-brick merchant/civic houses, compact pitched roofs and brick chimneys",
+      "shared_layers": "none; complete English cultural layer set",
+      "flags": {
+        "regular": "Saint George red cross on white",
+        "royalist": "quartered France Modern and England",
+        "independent": "thirteen-star American flag"
+      },
+      "flag_sources": {
+        "regular": "graphics/nation/flags/england.png",
+        "royalist": "graphics/nation/flags/england_european.png",
+        "independent": "graphics/nation/flags/england_independent.png"
+      }
+    },
+    "russian": {
+      "style_precedes_wireframes": true,
+      "defences": {
+        "fort_a": {
+          "target_bounds": [
+            16,
+            36,
+            112,
+            89
+          ],
+          "shape": "rough low log ostrog with small capped corner platforms and a lower-right timber gate",
+          "inner_reserve_uv": [
+            -20,
+            20
+          ],
+          "gate_centres_uv": [
+            [
+              24,
+              0
+            ]
+          ],
+          "water": false,
+          "front_split_polyline": [
+            [
+              0,
+              48
+            ],
+            [
+              28,
+              62
+            ],
+            [
+              100,
+              62
+            ],
+            [
+              128,
+              48
+            ]
+          ]
+        },
+        "fort_b": {
+          "target_bounds": [
+            12,
+            34,
+            116,
+            91
+          ],
+          "shape": "cool pale fieldstone enclosure with modest timber gate structures and green tented caps",
+          "inner_reserve_uv": [
+            -20,
+            20
+          ],
+          "gate_centres_uv": [
+            [
+              24,
+              0
+            ],
+            [
+              0,
+              24
+            ]
+          ],
+          "water": false,
+          "front_split_polyline": [
+            [
+              0,
+              48
+            ],
+            [
+              28,
+              62
+            ],
+            [
+              100,
+              62
+            ],
+            [
+              128,
+              48
+            ]
+          ]
+        },
+        "fort_c": {
+          "target_bounds": [
+            8,
+            34,
+            120,
+            92
+          ],
+          "shape": "heavy Russian red-brown brick and white/grey stone fort with low broad earth-backed corner works and modest green-roofed gatehouses",
+          "inner_reserve_uv": [
+            -20,
+            20
+          ],
+          "gate_centres_uv": [
+            [
+              24,
+              0
+            ],
+            [
+              0,
+              24
+            ]
+          ],
+          "water": false,
+          "front_split_polyline": [
+            [
+              0,
+              48
+            ],
+            [
+              28,
+              62
+            ],
+            [
+              100,
+              62
+            ],
+            [
+              128,
+              48
+            ]
+          ]
+        }
+      },
+      "buildings": "warm log houses, pale-plastered merchant houses, steep green/charcoal roofs and one restrained large-town Orthodox cupola",
+      "shared_layers": "none; complete Russian cultural layer set",
+      "flags": {
+        "regular": "white-blue-red tricolour",
+        "royalist": "Saint George slaying the dragon on red",
+        "independent": "white-blue-white bands with white crosses on blue"
+      },
+      "flag_sources": {
+        "regular": "graphics/nation/flags/russia.png",
+        "royalist": "graphics/nation/flags/russia_european.png",
+        "independent": "graphics/nation/flags/russia_independent.png"
+      }
+    },
+    "portuguese": {
+      "style_precedes_wireframes": true,
+      "defences": {
+        "fort_a": {
+          "target_bounds": [
+            16,
+            36,
+            112,
+            89
+          ],
+          "shape": "low weathered timber palisade with small pale stone gate footings",
+          "inner_reserve_uv": [
+            -20,
+            20
+          ],
+          "gate_centres_uv": [
+            [
+              24,
+              0
+            ]
+          ],
+          "water": false,
+          "front_split_polyline": [
+            [
+              0,
+              48
+            ],
+            [
+              28,
+              62
+            ],
+            [
+              100,
+              62
+            ],
+            [
+              128,
+              48
+            ]
+          ]
+        },
+        "fort_b": {
+          "target_bounds": [
+            12,
+            34,
+            116,
+            91
+          ],
+          "shape": "low ivory plaster-over-stone enclosure with restrained grey coping and plain arched gateways",
+          "inner_reserve_uv": [
+            -20,
+            20
+          ],
+          "gate_centres_uv": [
+            [
+              24,
+              0
+            ],
+            [
+              0,
+              24
+            ]
+          ],
+          "water": false,
+          "front_split_polyline": [
+            [
+              0,
+              48
+            ],
+            [
+              28,
+              62
+            ],
+            [
+              100,
+              62
+            ],
+            [
+              128,
+              48
+            ]
+          ]
+        },
+        "fort_c": {
+          "target_bounds": [
+            8,
+            34,
+            120,
+            92
+          ],
+          "shape": "Mazagan-inspired pale stone artillery fortress with broad inclined bastions, earth-backed parapets and modest stone gateways",
+          "inner_reserve_uv": [
+            -20,
+            20
+          ],
+          "gate_centres_uv": [
+            [
+              24,
+              0
+            ],
+            [
+              0,
+              24
+            ]
+          ],
+          "water": false,
+          "front_split_polyline": [
+            [
+              0,
+              48
+            ],
+            [
+              28,
+              62
+            ],
+            [
+              100,
+              62
+            ],
+            [
+              128,
+              48
+            ]
+          ]
+        }
+      },
+      "buildings": "ivory plaster merchant houses and sobrados, pitched/hipped terracotta roofs, grey stone surrounds and small blue accents",
+      "shared_layers": "none; complete Portuguese cultural layer set",
+      "flags": {
+        "regular": "crowned Portuguese arms on white",
+        "royalist": "quartered gold castles and Portuguese blue shields on red and white",
+        "independent": "gold armillary sphere on blue"
+      },
+      "flag_sources": {
+        "regular": "graphics/nation/flags/portugal.png",
+        "royalist": "graphics/nation/flags/portugal_european.png",
+        "independent": "graphics/nation/flags/portugal_independent.png"
+      }
+    },
+    "swedish": {
+      "style_precedes_wireframes": true,
+      "defences": {
+        "fort_a": {
+          "target_bounds": [
+            16,
+            36,
+            112,
+            89
+          ],
+          "shape": "low timber-and-earth skans with stout stakes, horizontal log bracing and simple timber entrance",
+          "inner_reserve_uv": [
+            -20,
+            20
+          ],
+          "gate_centres_uv": [
+            [
+              24,
+              0
+            ]
+          ],
+          "water": false,
+          "front_split_polyline": [
+            [
+              0,
+              48
+            ],
+            [
+              28,
+              62
+            ],
+            [
+              100,
+              62
+            ],
+            [
+              128,
+              48
+            ]
+          ]
+        },
+        "fort_b": {
+          "target_bounds": [
+            12,
+            34,
+            116,
+            91
+          ],
+          "shape": "low cool-grey granite redoubt with plain stone piers and restrained red-brown timber gate fittings",
+          "inner_reserve_uv": [
+            -20,
+            20
+          ],
+          "gate_centres_uv": [
+            [
+              24,
+              0
+            ],
+            [
+              0,
+              24
+            ]
+          ],
+          "water": false,
+          "front_split_polyline": [
+            [
+              0,
+              48
+            ],
+            [
+              28,
+              62
+            ],
+            [
+              100,
+              62
+            ],
+            [
+              128,
+              48
+            ]
+          ]
+        },
+        "fort_c": {
+          "target_bounds": [
+            8,
+            34,
+            120,
+            92
+          ],
+          "shape": "heavy Swedish granite-and-earth artillery skans with four low corner works and squat red-timber blockhouse accents",
+          "inner_reserve_uv": [
+            -20,
+            20
+          ],
+          "gate_centres_uv": [
+            [
+              24,
+              0
+            ],
+            [
+              0,
+              24
+            ]
+          ],
+          "water": false,
+          "front_split_polyline": [
+            [
+              0,
+              48
+            ],
+            [
+              28,
+              62
+            ],
+            [
+              100,
+              62
+            ],
+            [
+              128,
+              48
+            ]
+          ]
+        }
+      },
+      "buildings": "red and ochre timber houses with pale trim, dark steep roofs, occasional pale plaster and a short communal roof lantern",
+      "shared_layers": "none; complete Swedish cultural layer set",
+      "flags": {
+        "regular": "gold Nordic cross on blue",
+        "royalist": "quartered Swedish crowns and lions with white diagonal waves",
+        "independent": "blue saltire and two blue stars on gold"
+      },
+      "flag_sources": {
+        "regular": "graphics/nation/flags/sweden.png",
+        "royalist": "graphics/nation/flags/sweden_european.png",
+        "independent": "graphics/nation/flags/sweden_independent.png"
+      }
+    },
+    "danish": {
+      "style_precedes_wireframes": true,
+      "defences": {
+        "fort_a": {
+          "target_bounds": [
+            16,
+            36,
+            112,
+            89
+          ],
+          "shape": "low weathered timber palisade with simple red-brick gate footings",
+          "inner_reserve_uv": [
+            -20,
+            20
+          ],
+          "gate_centres_uv": [
+            [
+              24,
+              0
+            ]
+          ],
+          "water": false,
+          "front_split_polyline": [
+            [
+              0,
+              48
+            ],
+            [
+              28,
+              62
+            ],
+            [
+              100,
+              62
+            ],
+            [
+              128,
+              48
+            ]
+          ]
+        },
+        "fort_b": {
+          "target_bounds": [
+            12,
+            34,
+            116,
+            91
+          ],
+          "shape": "low red-brown brick enclosure with pale grey stone plinth/coping and plain ochre-trimmed arched gateways",
+          "inner_reserve_uv": [
+            -20,
+            20
+          ],
+          "gate_centres_uv": [
+            [
+              24,
+              0
+            ],
+            [
+              0,
+              24
+            ]
+          ],
+          "water": false,
+          "front_split_polyline": [
+            [
+              0,
+              48
+            ],
+            [
+              28,
+              62
+            ],
+            [
+              100,
+              62
+            ],
+            [
+              128,
+              48
+            ]
+          ]
+        },
+        "fort_c": {
+          "target_bounds": [
+            8,
+            34,
+            120,
+            92
+          ],
+          "shape": "sober heavy Danish brick-and-earth artillery fort with four low corner works, pale stone plinths and simple open gateways",
+          "inner_reserve_uv": [
+            -20,
+            20
+          ],
+          "gate_centres_uv": [
+            [
+              24,
+              0
+            ],
+            [
+              0,
+              24
+            ]
+          ],
+          "water": false,
+          "front_split_polyline": [
+            [
+              0,
+              48
+            ],
+            [
+              28,
+              62
+            ],
+            [
+              100,
+              62
+            ],
+            [
+              128,
+              48
+            ]
+          ]
+        }
+      },
+      "buildings": "red-brown brick and cream/ochre plaster merchant houses, restrained half-timber, plain gables and warm tiled roofs",
+      "shared_layers": "none; complete Danish cultural layer set",
+      "flags": {
+        "regular": "white Nordic cross on red",
+        "royalist": "three blue lions and red hearts on gold",
+        "independent": "blue bear on white"
+      },
+      "flag_sources": {
+        "regular": "graphics/nation/flags/denmark.png",
+        "royalist": "graphics/nation/flags/denmark_european.png",
+        "independent": "graphics/nation/flags/denmark_independent.png"
+      }
+    },
+    "aztec": {
+      "style_precedes_wireframes": true,
+      "buildings": "Small stepped sanctuary; medium pyramid; large broad stepped pyramid with paired red/turquoise summit temples and six domestic masses. Natural group proportions replace narrow rear wire boxes.",
+      "building_bounds": {
+        "a": [
+          53,
+          76,
+          76
+        ],
+        "b": [
+          42,
+          94,
+          77
+        ],
+        "c": [
+          36,
+          99,
+          77
+        ]
+      },
+      "defences": {
+        "fort_a": {
+          "target_bounds": [
+            16,
+            36,
+            112,
+            89
+          ],
+          "front_split_polyline": [
+            [
+              0,
+              48
+            ],
+            [
+              28,
+              62
+            ],
+            [
+              100,
+              62
+            ],
+            [
+              128,
+              48
+            ]
+          ],
+          "inner_reserve_uv": [
+            -20,
+            20
+          ],
+          "gate_centres_uv": [
+            [
+              24,
+              0
+            ],
+            [
+              0,
+              24
+            ]
+          ],
+          "shape": "low pale plastered volcanic-stone enclosure"
+        }
+      },
+      "shared_layers": [
+        "ground_a",
+        "ground_b",
+        "ground_c",
+        "pennant_regular"
+      ],
+      "mission_source": "European missionary owner culture"
+    },
+    "inca": {
+      "style_precedes_wireframes": true,
+      "buildings": "Two golden-thatch masonry dwellings; medium stone ushnu and three houses; large broad terraced ushnu with thatched hall and six houses. Natural group proportions replace narrow rear wire boxes.",
+      "building_bounds": {
+        "a": [
+          53,
+          76,
+          76
+        ],
+        "b": [
+          42,
+          94,
+          77
+        ],
+        "c": [
+          36,
+          94,
+          81
+        ]
+      },
+      "defences": {
+        "fort_a": {
+          "target_bounds": [
+            16,
+            36,
+            112,
+            89
+          ],
+          "front_split_polyline": [
+            [
+              0,
+              48
+            ],
+            [
+              28,
+              62
+            ],
+            [
+              100,
+              62
+            ],
+            [
+              128,
+              48
+            ]
+          ],
+          "inner_reserve_uv": [
+            -20,
+            20
+          ],
+          "gate_centres_uv": [
+            [
+              24,
+              0
+            ],
+            [
+              0,
+              24
+            ]
+          ],
+          "shape": "low fitted polygonal grey/ochre stone enclosure"
+        }
+      },
+      "shared_layers": [
+        "ground_a",
+        "ground_b",
+        "ground_c",
+        "pennant_regular"
+      ],
+      "mission_source": "European missionary owner culture"
+    },
+    "tupi": {
+      "style_precedes_wireframes": true,
+      "buildings": "Two rounded palm-thatch dwellings; medium communal maloca and three huts; large elongated communal maloca and six huts. Natural rounded roof proportions replace rectangular wire boxes.",
+      "building_bounds": {
+        "a": [
+          53,
+          76,
+          76
+        ],
+        "b": [
+          42,
+          94,
+          77
+        ]
+      },
+      "large_masses_uv": [
+        {
+          "u": -17,
+          "v": -17,
+          "width": 28,
+          "depth": 8,
+          "role": "communal maloca"
+        },
+        {
+          "u": -12,
+          "v": -5,
+          "width": 7,
+          "depth": 6,
+          "role": "dwelling"
+        },
+        {
+          "u": 0,
+          "v": -5,
+          "width": 7,
+          "depth": 6,
+          "role": "dwelling"
+        },
+        {
+          "u": 11,
+          "v": -5,
+          "width": 7,
+          "depth": 6,
+          "role": "dwelling"
+        },
+        {
+          "u": -4,
+          "v": 7,
+          "width": 7,
+          "depth": 6,
+          "role": "dwelling"
+        },
+        {
+          "u": 10,
+          "v": 7,
+          "width": 7,
+          "depth": 6,
+          "role": "dwelling"
+        },
+        {
+          "u": 3,
+          "v": 13,
+          "width": 7,
+          "depth": 5,
+          "role": "dwelling"
+        }
+      ],
+      "large_assembly": "Seven detached image-generated masses, natural aspect ratios, floor-depth order; all floors within +/-18 and all nine European mission silhouettes clear.",
+      "defences": {
+        "fort_a": {
+          "target_bounds": [
+            16,
+            36,
+            112,
+            89
+          ],
+          "front_split_polyline": [
+            [
+              0,
+              48
+            ],
+            [
+              28,
+              62
+            ],
+            [
+              100,
+              62
+            ],
+            [
+              128,
+              48
+            ]
+          ],
+          "inner_reserve_uv": [
+            -20,
+            20
+          ],
+          "gate_centres_uv": [
+            [
+              24,
+              0
+            ],
+            [
+              0,
+              24
+            ]
+          ],
+          "shape": "low warm timber-stake enclosure with occasional woven palm/reed infill"
+        }
+      },
+      "shared_layers": [
+        "ground_a",
+        "ground_b",
+        "ground_c",
+        "pennant_regular"
+      ],
+      "mission_source": "European missionary owner culture"
+    },
+    "arawak": {
+      "style_precedes_wireframes": true,
+      "buildings": "Two round palm-thatch bohios; medium broad communal caney and three dwellings; large open-veranda caney and six dwellings/shelters. Natural broad low roof proportions replace wire boxes.",
+      "masses_uv": {
+        "buildings_a": [
+          {
+            "u": -10,
+            "v": -10,
+            "width": 8,
+            "depth": 7,
+            "role": "dwelling"
+          },
+          {
+            "u": 3,
+            "v": 3,
+            "width": 7,
+            "depth": 7,
+            "role": "dwelling"
+          }
+        ],
+        "buildings_b": [
+          {
+            "u": -15,
+            "v": -15,
+            "width": 18,
+            "depth": 9,
+            "role": "communal caney"
+          },
+          {
+            "u": 7,
+            "v": -13,
+            "width": 9,
+            "depth": 8,
+            "role": "dwelling"
+          },
+          {
+            "u": -9,
+            "v": 2,
+            "width": 7,
+            "depth": 5,
+            "role": "dwelling"
+          },
+          {
+            "u": 4,
+            "v": 3,
+            "width": 9,
+            "depth": 8,
+            "role": "dwelling"
+          }
+        ],
+        "buildings_c": [
+          {
+            "u": -17,
+            "v": -17,
+            "width": 25,
+            "depth": 8,
+            "role": "communal caney"
+          },
+          {
+            "u": -12,
+            "v": -5,
+            "width": 7,
+            "depth": 6,
+            "role": "dwelling"
+          },
+          {
+            "u": 0,
+            "v": -5,
+            "width": 7,
+            "depth": 6,
+            "role": "dwelling"
+          },
+          {
+            "u": 11,
+            "v": -5,
+            "width": 7,
+            "depth": 6,
+            "role": "dwelling"
+          },
+          {
+            "u": -4,
+            "v": 7,
+            "width": 7,
+            "depth": 6,
+            "role": "dwelling"
+          },
+          {
+            "u": 10,
+            "v": 7,
+            "width": 7,
+            "depth": 6,
+            "role": "dwelling"
+          },
+          {
+            "u": 3,
+            "v": 13,
+            "width": 7,
+            "depth": 5,
+            "role": "dwelling"
+          }
+        ]
+      },
+      "assembly": "Two/four/seven detached image-generated masses, natural aspect ratios, floor-depth order; all floors within +/-18 and all nine European mission silhouettes clear at every size.",
+      "defences": {
+        "fort_a": {
+          "target_bounds": [
+            16,
+            36,
+            112,
+            89
+          ],
+          "front_split_polyline": [
+            [
+              0,
+              48
+            ],
+            [
+              28,
+              62
+            ],
+            [
+              100,
+              62
+            ],
+            [
+              128,
+              48
+            ]
+          ],
+          "inner_reserve_uv": [
+            -20,
+            20
+          ],
+          "gate_centres_uv": [
+            [
+              24,
+              0
+            ],
+            [
+              0,
+              24
+            ]
+          ],
+          "shape": "light open timber framework with short woven palm panels and see-through gaps"
+        }
+      },
+      "shared_layers": [
+        "ground_a",
+        "ground_b",
+        "ground_c",
+        "pennant_regular"
+      ],
+      "mission_source": "European missionary owner culture"
+    },
+    "cherokee": {
+      "style_precedes_wireframes": true,
+      "buildings": "Two earth-and-timber dwellings; medium communal council house and three dwellings; large broad faceted council house and six dwellings. Natural broad thatch and red-clay wall proportions replace wire boxes.",
+      "masses_uv": {
+        "buildings_a": [
+          {
+            "u": -10,
+            "v": -10,
+            "width": 8,
+            "depth": 7,
+            "role": "dwelling"
+          },
+          {
+            "u": 3,
+            "v": 3,
+            "width": 7,
+            "depth": 7,
+            "role": "dwelling"
+          }
+        ],
+        "buildings_b": [
+          {
+            "u": -15,
+            "v": -15,
+            "width": 18,
+            "depth": 9,
+            "role": "communal council house"
+          },
+          {
+            "u": 7,
+            "v": -13,
+            "width": 9,
+            "depth": 8,
+            "role": "dwelling"
+          },
+          {
+            "u": -9,
+            "v": 2,
+            "width": 7,
+            "depth": 5,
+            "role": "dwelling"
+          },
+          {
+            "u": 4,
+            "v": 3,
+            "width": 9,
+            "depth": 8,
+            "role": "dwelling"
+          }
+        ],
+        "buildings_c": [
+          {
+            "u": -17,
+            "v": -17,
+            "width": 25,
+            "depth": 8,
+            "role": "communal council house"
+          },
+          {
+            "u": -12,
+            "v": -5,
+            "width": 7,
+            "depth": 6,
+            "role": "dwelling"
+          },
+          {
+            "u": 0,
+            "v": -5,
+            "width": 7,
+            "depth": 6,
+            "role": "dwelling"
+          },
+          {
+            "u": 11,
+            "v": -5,
+            "width": 7,
+            "depth": 6,
+            "role": "dwelling"
+          },
+          {
+            "u": -4,
+            "v": 7,
+            "width": 7,
+            "depth": 6,
+            "role": "dwelling"
+          },
+          {
+            "u": 10,
+            "v": 7,
+            "width": 7,
+            "depth": 6,
+            "role": "dwelling"
+          },
+          {
+            "u": 3,
+            "v": 13,
+            "width": 7,
+            "depth": 5,
+            "role": "dwelling"
+          }
+        ]
+      },
+      "assembly": "Two/four/seven detached image-generated masses, natural aspect ratios, floor-depth order; all floors within +/-18 and all nine European mission silhouettes clear at every size.",
+      "defences": {
+        "fort_a": {
+          "target_bounds": [
+            16,
+            36,
+            112,
+            89
+          ],
+          "front_split_polyline": [
+            [
+              0,
+              48
+            ],
+            [
+              28,
+              62
+            ],
+            [
+              100,
+              62
+            ],
+            [
+              128,
+              48
+            ]
+          ],
+          "inner_reserve_uv": [
+            -20,
+            20
+          ],
+          "gate_centres_uv": [
+            [
+              24,
+              0
+            ],
+            [
+              0,
+              24
+            ]
+          ],
+          "shape": "substantial low weathered timber posts with restrained narrow earthen reinforcement"
+        }
+      },
+      "shared_layers": [
+        "ground_a",
+        "ground_b",
+        "ground_c",
+        "pennant_regular"
+      ],
+      "mission_source": "European missionary owner culture"
+    },
+    "iroquois": {
+      "style_precedes_wireframes": true,
+      "buildings": "Two compact bark lodges; medium communal longhouse and three bark lodges; large elongated bark longhouse and six lodges. Natural curved bark roofs and dark timber ribs replace wire boxes.",
+      "masses_uv": {
+        "buildings_a": [
+          {
+            "u": -10,
+            "v": -10,
+            "width": 8,
+            "depth": 7,
+            "role": "dwelling"
+          },
+          {
+            "u": 3,
+            "v": 3,
+            "width": 7,
+            "depth": 7,
+            "role": "dwelling"
+          }
+        ],
+        "buildings_b": [
+          {
+            "u": -15,
+            "v": -15,
+            "width": 18,
+            "depth": 9,
+            "role": "communal longhouse"
+          },
+          {
+            "u": 7,
+            "v": -13,
+            "width": 9,
+            "depth": 8,
+            "role": "dwelling"
+          },
+          {
+            "u": -9,
+            "v": 2,
+            "width": 7,
+            "depth": 5,
+            "role": "dwelling"
+          },
+          {
+            "u": 4,
+            "v": 3,
+            "width": 9,
+            "depth": 8,
+            "role": "dwelling"
+          }
+        ],
+        "buildings_c": [
+          {
+            "u": -17,
+            "v": -17,
+            "width": 28,
+            "depth": 8,
+            "role": "communal longhouse"
+          },
+          {
+            "u": -12,
+            "v": -5,
+            "width": 7,
+            "depth": 6,
+            "role": "dwelling"
+          },
+          {
+            "u": 0,
+            "v": -5,
+            "width": 7,
+            "depth": 6,
+            "role": "dwelling"
+          },
+          {
+            "u": 11,
+            "v": -5,
+            "width": 7,
+            "depth": 6,
+            "role": "dwelling"
+          },
+          {
+            "u": -4,
+            "v": 7,
+            "width": 7,
+            "depth": 6,
+            "role": "dwelling"
+          },
+          {
+            "u": 10,
+            "v": 7,
+            "width": 7,
+            "depth": 6,
+            "role": "dwelling"
+          },
+          {
+            "u": 3,
+            "v": 13,
+            "width": 7,
+            "depth": 5,
+            "role": "dwelling"
+          }
+        ]
+      },
+      "assembly": "Two/four/seven detached image-generated masses, natural aspect ratios, floor-depth order; all floors within +/-18 and all nine European mission silhouettes clear at every size.",
+      "defences": {
+        "fort_a": {
+          "target_bounds": [
+            16,
+            36,
+            112,
+            89
+          ],
+          "front_split_polyline": [
+            [
+              0,
+              48
+            ],
+            [
+              28,
+              62
+            ],
+            [
+              100,
+              62
+            ],
+            [
+              128,
+              48
+            ]
+          ],
+          "inner_reserve_uv": [
+            -20,
+            20
+          ],
+          "gate_centres_uv": [
+            [
+              24,
+              0
+            ],
+            [
+              0,
+              24
+            ]
+          ],
+          "shape": "low closely spaced timber palisade with clear uprights and restrained inner braces"
+        }
+      },
+      "shared_layers": [
+        "ground_a",
+        "ground_b",
+        "ground_c"
+      ],
+      "marker": "Pronounced sculptural carved wooden game totem with one abstract mask face, stepped collars and central-source cloth; base (100,64), top (100,16); wood max6px, narrow foot, cloth hoist overlaps the carved wood with no transparent gap.",
+      "mission_source": "European missionary owner culture"
+    },
+    "apache": {
+      "style_precedes_wireframes": true,
+      "buildings": "Two low rounded brush dwellings; medium modest gathering shelter and three wickiups; large low oval gathering shelter and six wickiups, maintaining an open composition. Natural irregular brush-and-timber forms replace wire boxes.",
+      "masses_uv": {
+        "buildings_a": [
+          {
+            "u": -10,
+            "v": -10,
+            "width": 8,
+            "depth": 7,
+            "role": "dwelling"
+          },
+          {
+            "u": 3,
+            "v": 3,
+            "width": 7,
+            "depth": 7,
+            "role": "dwelling"
+          }
+        ],
+        "buildings_b": [
+          {
+            "u": -14,
+            "v": -14,
+            "width": 12,
+            "depth": 8,
+            "role": "broader gathering shelter"
+          },
+          {
+            "u": 7,
+            "v": -13,
+            "width": 8,
+            "depth": 7,
+            "role": "dwelling"
+          },
+          {
+            "u": -9,
+            "v": 2,
+            "width": 7,
+            "depth": 5,
+            "role": "dwelling"
+          },
+          {
+            "u": 4,
+            "v": 3,
+            "width": 8,
+            "depth": 7,
+            "role": "dwelling"
+          }
+        ],
+        "buildings_c": [
+          {
+            "u": -16,
+            "v": -16,
+            "width": 14,
+            "depth": 9,
+            "role": "broader gathering shelter"
+          },
+          {
+            "u": -10,
+            "v": -3,
+            "width": 7,
+            "depth": 6,
+            "role": "dwelling"
+          },
+          {
+            "u": 2,
+            "v": -5,
+            "width": 7,
+            "depth": 6,
+            "role": "dwelling"
+          },
+          {
+            "u": 12,
+            "v": -12,
+            "width": 6,
+            "depth": 7,
+            "role": "dwelling"
+          },
+          {
+            "u": -4,
+            "v": 7,
+            "width": 7,
+            "depth": 6,
+            "role": "dwelling"
+          },
+          {
+            "u": 10,
+            "v": 7,
+            "width": 7,
+            "depth": 6,
+            "role": "dwelling"
+          },
+          {
+            "u": 3,
+            "v": 13,
+            "width": 7,
+            "depth": 5,
+            "role": "dwelling"
+          }
+        ]
+      },
+      "assembly": "Two/four/seven detached image-generated masses, natural aspect ratios, floor-depth order; all floors within +/-18 and all nine European mission silhouettes clear at every size.",
+      "defences": {
+        "fort_a": {
+          "target_bounds": [
+            16,
+            36,
+            112,
+            89
+          ],
+          "front_split_polyline": [
+            [
+              0,
+              48
+            ],
+            [
+              28,
+              62
+            ],
+            [
+              100,
+              62
+            ],
+            [
+              128,
+              48
+            ]
+          ],
+          "inner_reserve_uv": [
+            -20,
+            20
+          ],
+          "gate_centres_uv": [
+            [
+              24,
+              0
+            ],
+            [
+              0,
+              24
+            ]
+          ],
+          "shape": "light irregular brush-and-timber barrier with modest narrow earth support"
+        }
+      },
+      "shared_layers": [
+        "ground_a",
+        "ground_b",
+        "ground_c",
+        "pennant_regular"
+      ],
+      "mission_source": "European missionary owner culture"
+    },
+    "sioux": {
+      "style_precedes_wireframes": true,
+      "buildings": "Two compact hide tipis; medium gathering tipi and three domestic tipis; large broader gathering tipi and six domestic tipis. Natural conical hide silhouettes, short supporting poles and restrained lower-panel accents replace wire boxes.",
+      "masses_uv": {
+        "buildings_a": [
+          {
+            "u": -10,
+            "v": -10,
+            "width": 8,
+            "depth": 7,
+            "role": "tipi"
+          },
+          {
+            "u": 3,
+            "v": 3,
+            "width": 7,
+            "depth": 7,
+            "role": "tipi"
+          }
+        ],
+        "buildings_b": [
+          {
+            "u": -13,
+            "v": -13,
+            "width": 9,
+            "depth": 8,
+            "role": "gathering tipi"
+          },
+          {
+            "u": 7,
+            "v": -13,
+            "width": 8,
+            "depth": 7,
+            "role": "tipi"
+          },
+          {
+            "u": -9,
+            "v": 2,
+            "width": 7,
+            "depth": 5,
+            "role": "tipi"
+          },
+          {
+            "u": 4,
+            "v": 3,
+            "width": 8,
+            "depth": 7,
+            "role": "tipi"
+          }
+        ],
+        "buildings_c": [
+          {
+            "u": -12,
+            "v": -12,
+            "width": 11,
+            "depth": 10,
+            "role": "gathering tipi"
+          },
+          {
+            "u": -10,
+            "v": 0,
+            "width": 7,
+            "depth": 6,
+            "role": "tipi"
+          },
+          {
+            "u": 3,
+            "v": -3,
+            "width": 7,
+            "depth": 6,
+            "role": "tipi"
+          },
+          {
+            "u": 10,
+            "v": -13,
+            "width": 8,
+            "depth": 7,
+            "role": "tipi"
+          },
+          {
+            "u": -3,
+            "v": 7,
+            "width": 7,
+            "depth": 6,
+            "role": "tipi"
+          },
+          {
+            "u": 10,
+            "v": 7,
+            "width": 7,
+            "depth": 6,
+            "role": "tipi"
+          },
+          {
+            "u": 3,
+            "v": 13,
+            "width": 7,
+            "depth": 5,
+            "role": "tipi"
+          }
+        ]
+      },
+      "assembly": "Two/four/seven detached image-generated masses, natural aspect ratios, floor-depth order; all floors within +/-18 and all nine European mission silhouettes clear at every size.",
+      "defences": {
+        "fort_a": {
+          "target_bounds": [
+            16,
+            36,
+            112,
+            89
+          ],
+          "front_split_polyline": [
+            [
+              0,
+              48
+            ],
+            [
+              28,
+              62
+            ],
+            [
+              100,
+              62
+            ],
+            [
+              128,
+              48
+            ]
+          ],
+          "inner_reserve_uv": [
+            -20,
+            20
+          ],
+          "gate_centres_uv": [
+            [
+              24,
+              0
+            ],
+            [
+              0,
+              24
+            ]
+          ],
+          "shape": "light sparse timber-and-earth perimeter with minimal heavy construction"
+        }
+      },
+      "shared_layers": [
+        "ground_a",
+        "ground_b",
+        "ground_c"
+      ],
+      "marker": "Pronounced carved wooden game totem with abstract mask face, max6px wide, narrow foot and central-source cloth attached directly to carved wood; base (100,64), top (100,16).",
+      "mission_source": "European missionary owner culture"
+    }
+  },
+  "flag_system": {
+    "sources": "graphics/nation/flags",
+    "cache": "MiniFlagImages",
+    "relief": "image.flag.miniature.relief",
+    "displacement": false,
+    "placement": [
+      101,
+      17,
+      12,
+      8
+    ],
+    "iroquois_placement": [
+      102,
+      17,
+      12,
+      8
+    ],
+    "status_keys": [
+      "image.country.flag.<culture>",
+      "image.country.flag.<culture>REF",
+      "image.country.flag.<culture>Indep"
+    ],
+    "pirate_key": "image.country.flag.pirate",
+    "mast_override": "image.settlement.<culture>.flagpole"
+  }
+}

@@ -34,17 +34,15 @@ public final class CanvasMouseMotionListener extends FreeColClientHolder impleme
 
     private static final Logger logger = Logger.getLogger(CanvasMouseMotionListener.class.getName());
     
-    private final Scrolling scrolling;
 
     /**
      * Creates a new listener for mouse movement.
      *
      * @param freeColClient The {@code FreeColClient} for the game.
      */
-    public CanvasMouseMotionListener(FreeColClient freeColClient, Scrolling scrolling) {
+    public CanvasMouseMotionListener(FreeColClient freeColClient) {
         super(freeColClient);
         
-        this.scrolling = scrolling;
     }
 
 
@@ -55,7 +53,7 @@ public final class CanvasMouseMotionListener extends FreeColClientHolder impleme
      */
     @Override
     public void mouseMoved(MouseEvent me) {
-        scrolling.performAutoScrollIfActive(me);
+        if (me.isConsumed() || me.isControlDown()) return;
 
         getGUI().updateGoto(me.getX(), me.getY(), false);
     }
@@ -65,12 +63,12 @@ public final class CanvasMouseMotionListener extends FreeColClientHolder impleme
      */
     @Override
     public void mouseDragged(MouseEvent me) {
+        if (me.isConsumed() || me.isControlDown()) return;
         // getButton does not work here, TODO: find out why
         if ((me.getModifiersEx() & MouseEvent.BUTTON1_DOWN_MASK) != MouseEvent.BUTTON1_DOWN_MASK) {
             return;
         }
         
-        scrolling.performDragScrollIfActive(me);
 
         getGUI().updateGoto(me.getX(), me.getY(), true);
     }

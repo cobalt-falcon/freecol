@@ -39,6 +39,7 @@ import java.util.logging.Logger;
 import javax.xml.stream.XMLStreamException;
 
 import net.sf.freecol.common.io.FreeColXMLReader;
+import net.sf.freecol.common.model.AIProfile;
 import net.sf.freecol.common.model.Ability;
 import net.sf.freecol.common.model.Building;
 import net.sf.freecol.common.model.Colony;
@@ -326,9 +327,13 @@ public final class REFAIPlayer extends EuropeanAIPlayer {
     public boolean initialize(boolean teleport) {
         final AIMain aiMain = getAIMain();
         final Random aiRandom = getAIRandom();
+        clearAIUnits(); // Include units mobilized since the previous AI turn.
+        // Reinforcements must not retask an expedition already in America.
+        final List<AIUnit> expeditionUnits = transform(getAIUnits(),
+            aiu -> aiu.getUnit().isInEurope());
         // Find a representative offensive land unit to use to search
         // for the initial target.
-        AIUnit aiUnit = find(getAIUnits(), aiu -> !aiu.getUnit().isNaval()
+        AIUnit aiUnit = find(expeditionUnits, aiu -> !aiu.getUnit().isNaval()
             && aiu.getUnit().isOffensiveUnit());
         if (aiUnit == null) {
             logger.warning("REF has no army?!?");
@@ -438,8 +443,8 @@ public final class REFAIPlayer extends EuropeanAIPlayer {
         // a valid transport missions.  Send roughly 2/3 of the force
         // at the best target, decreasing from there.
         List<AIUnit> navy = new ArrayList<>();
-        Iterator<AIUnit> auIterator = getAIUnits().iterator();
-        int land = getPlayer().getNumberOfKingLandUnits();
+        Iterator<AIUnit> auIterator = expeditionUnits.iterator();
+        int land = count(expeditionUnits, aiu -> !aiu.getUnit().isNaval());
         int used;
         Mission m;
         for (int i = 0; i < n; i++) {
@@ -581,16 +586,23 @@ public final class REFAIPlayer extends EuropeanAIPlayer {
 
     /**
      * {@inheritDoc}
+     *
+     * Colonial personalities and strategies are not for the homeland.
+     */
+    @Override
+    public AIProfile getAIProfile() {
+        return null;
+    }
+
+    /**
+     * {@inheritDoc}
      */
     @Override
     protected Stance determineStance(Player other) {
         final Player player = getPlayer();
         // The REF is always at war with its own rebels.
-        return (other.getREFPlayer() == player)
-            ? ((other.isRebel()) ? Stance.WAR : Stance.PEACE)
-            : (other.atWarWith(player)) ? Stance.WAR
-            : (!player.getRebels().isEmpty()) ? Stance.PEACE // Focus!
-            : super.determineStance(other);
+        return other.getMotherCountry() == player && other.isRebel()
+            ? Stance.WAR : player.getStance(other);
     }
 
     /**
@@ -694,9 +706,11 @@ public final class REFAIPlayer extends EuropeanAIPlayer {
                     lb.add(" NEW-SEEK ", m);
                     incrementMapCount(targetMap, target);
                     continue;
-                } else {
-                    throw new RuntimeException("Bogus target: " + target);
                 }
+                // A saturated unit target, or a target for which this unit cannot
+                // obtain an attack mission, is not fatal. Continue with the normal
+                // port/defence fallback instead of aborting the entire REF turn.
+                lb.add(" SKIP-SEEK ", target);
             }
 
             // Find units idle at a port

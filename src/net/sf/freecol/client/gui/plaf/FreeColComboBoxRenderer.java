@@ -19,10 +19,7 @@
 
 package net.sf.freecol.client.gui.plaf;
 
-import java.awt.AlphaComposite;
-import java.awt.Color;
 import java.awt.Component;
-import java.awt.Composite;
 import java.awt.Graphics;
 import java.awt.Graphics2D;
 import java.net.InetAddress;
@@ -107,7 +104,10 @@ public class FreeColComboBoxRenderer<T>
                                                   boolean isSelected,
                                                   boolean hasFocus) {
         JLabel c = isSelected ? SELECTED_COMPONENT : NORMAL_COMPONENT;
-        c.setForeground(list.getForeground());
+        c.setForeground(isSelected ? list.getSelectionForeground() : list.getForeground());
+        c.setBackground(isSelected ? list.getSelectionBackground() : list.getBackground());
+        c.setEnabled(list.isEnabled());
+        c.setToolTipText(null);
         c.setFont(list.getFont());
         setLabelValues(c, value);
         return c;
@@ -171,14 +171,10 @@ public class FreeColComboBoxRenderer<T>
 
         @Override
         public void paintComponent(Graphics g) {
-            Graphics2D g2d = (Graphics2D) g;
-            Composite oldComposite = g2d.getComposite();
-            Color oldColor = g2d.getColor();
-            g2d.setComposite(AlphaComposite.getInstance(AlphaComposite.SRC_OVER, 0.1f));
-            g2d.setColor(Color.BLACK);
+            Graphics2D g2d = (Graphics2D) g.create();
+            g2d.setColor(getBackground());
             g2d.fillRect(0, 0, getWidth(), getHeight());
-            g2d.setComposite(oldComposite);
-            g2d.setColor(oldColor);
+            g2d.dispose();
 
             super.paintComponent(g);
         }

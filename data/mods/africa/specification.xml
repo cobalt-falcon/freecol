@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<freecol-specification id="africa" version="0.120">
+  <goods-types><delete id="model.goods.silver"/></goods-types>
+  <resource-types><delete id="model.resource.silver"/></resource-types>
+  <unit-types><delete id="model.unit.expertSilverMiner"/></unit-types>
+  <indian-nation-types>
+    <delete id="model.nationType.apache"/>
+    <delete id="model.nationType.arawak"/>
+    <delete id="model.nationType.aztec"/>
+    <delete id="model.nationType.cherokee"/>
+    <delete id="model.nationType.inca"/>
+    <delete id="model.nationType.iroquois"/>
+    <delete id="model.nationType.sioux"/>
+    <delete id="model.nationType.tupi"/>
+  </indian-nation-types>
+</freecol-specification>

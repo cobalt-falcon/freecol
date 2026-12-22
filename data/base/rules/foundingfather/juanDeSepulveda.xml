@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- One rules type per file; see data/base/how-to.md, "Rules folders". -->
+<founding-fathers>
+  <founding-father id="model.foundingFather.juanDeSepulveda" type="religious"
+                   weight1="3" weight2="8" weight3="3">
+    <modifier id="model.modifier.nativeConvertBonus"
+              type="percentage" value="20"/>
+  </founding-father>
+</founding-fathers>

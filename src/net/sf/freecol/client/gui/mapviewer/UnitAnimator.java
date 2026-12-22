@@ -10,6 +10,7 @@ import javax.swing.JLabel;
 
 import net.sf.freecol.client.FreeColClient;
 import net.sf.freecol.client.gui.ImageLibrary;
+import net.sf.freecol.common.model.Direction;
 import net.sf.freecol.common.model.Tile;
 import net.sf.freecol.common.model.Unit;
 import net.sf.freecol.common.util.ImageUtils;
@@ -44,9 +45,13 @@ public class UnitAnimator {
      * @return A {@code JLabel} for the animation.
      */
     public JLabel enterUnitOutForAnimation(final Unit unit) {
+        return enterUnitOutForAnimation(unit, unit.getFacing());
+    }
+
+    public JLabel enterUnitOutForAnimation(final Unit unit, Direction facing) {
         Integer i = this.unitsOutForAnimation.get(unit);
         if (i == null) {
-            final JLabel unitLabel = createUnitAnimationLabel(unit);
+            final JLabel unitLabel = createUnitAnimationLabel(unit, facing);
             this.unitsOutForAnimationLabels.put(unit, unitLabel);
             i = 1;
         } else {
@@ -68,6 +73,7 @@ public class UnitAnimator {
         }
         if (i == 1) {
             this.unitsOutForAnimation.remove(unit);
+            this.unitsOutForAnimationLabels.remove(unit);
         } else {
             i--;
             this.unitsOutForAnimation.put(unit, i);
@@ -102,7 +108,7 @@ public class UnitAnimator {
      */
     public Point getAnimationPosition(JLabel unitLabel, Tile tile) {
         return mapViewer.getTileBounds().calculateUnitLabelPositionInTile(unitLabel,
-            mapViewer.getMapViewerBounds().calculateTilePosition(tile, false));
+            mapViewer.getMapViewerBounds().tileToPoint(tile));
     }
     
     /**
@@ -111,19 +117,25 @@ public class UnitAnimator {
      * @param unit The {@code Unit} to animate.
      * @return A {@code JLabel} to use in animation.
      */
-    private JLabel createUnitAnimationLabel(Unit unit) {
-        final BufferedImage unitImg =  this.lib.getScaledUnitImage(unit);
-        
+    private JLabel createUnitAnimationLabel(Unit unit, Direction facing) {
+        final BufferedImage unitImg = mapViewer.getUnitImage(unit, facing);
+        final TileBounds tile = mapViewer.getTileBounds();
         final int scaledUnitOffset = (int) (TileBounds.UNIT_OFFSET * lib.getScaleFactor());
-        final int width = Math.max(unitImg.getWidth(), mapViewer.getTileBounds().getWidth());
-        final int height = Math.max(unitImg.getHeight() + scaledUnitOffset * 2, mapViewer.getTileBounds().getHeight());
+        final int width = Math.max(unitImg.getWidth(), tile.getWidth());
+        int height = Math.max(unitImg.getHeight() + scaledUnitOffset * 2, tile.getHeight());
+        if (unit.isNaval()) {
+            Point position = mapViewer.calculateUnitImagePositionInTile(unit, unitImg);
+            // Animation labels are centered on their tiles. Allow for the
+            // extra room above the tile that the ship's mast may need.
+            int topPadding = Math.max(scaledUnitOffset, -position.y);
+            height = tile.getHeight() + 2 * topPadding;
+        }
 
         BufferedImage img = ImageUtils.createBufferedImage(width, height);
         Graphics2D g2d = img.createGraphics();
-        g2d.translate((width - mapViewer.getTileBounds().getWidth()) / 2,
-                (height - mapViewer.getTileBounds().getHeight()) / 2);
+        g2d.translate((width - tile.getWidth()) / 2, (height - tile.getHeight()) / 2);
 
-        mapViewer.displayUnit(g2d, unit);
+        mapViewer.displayUnit(g2d, unit, unitImg, facing);
 
         final JLabel label = new JLabel(new ImageIcon(img));
         label.setSize(width, height);

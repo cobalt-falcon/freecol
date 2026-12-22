@@ -172,7 +172,11 @@ public class NativeTradeMessage extends ObjectMessage {
             return serverPlayer.clientError("Unit not adjacent to settlement");
         }
 
-        return igc(freeColServer)
+        ChangeSet cs = igc(freeColServer)
             .nativeTrade(serverPlayer, getAction(), nt);
+        if (serverPlayer.isEuropean()) {
+            serverPlayer.csShowEvent("enteringNativeVillage", is.getName(), cs);
+        }
+        return cs;
     }
 }

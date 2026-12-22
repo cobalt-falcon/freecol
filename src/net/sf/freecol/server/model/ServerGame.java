@@ -19,6 +19,7 @@
 
 package net.sf.freecol.server.model;
 
+import static net.sf.freecol.common.util.CollectionUtils.any;
 import static net.sf.freecol.common.util.CollectionUtils.find;
 import static net.sf.freecol.common.util.CollectionUtils.flatten;
 import static net.sf.freecol.common.util.CollectionUtils.forEach;
@@ -26,6 +27,7 @@ import static net.sf.freecol.common.util.CollectionUtils.matchKey;
 import static net.sf.freecol.common.util.CollectionUtils.none;
 import static net.sf.freecol.common.util.CollectionUtils.transform;
 
+import java.util.HashMap;
 import java.util.ArrayList;
 import java.util.Date;
 import java.util.HashSet;
@@ -40,6 +42,8 @@ import javax.xml.stream.XMLStreamException;
 
 import net.sf.freecol.common.i18n.NameCache;
 import net.sf.freecol.common.io.FreeColXMLReader;
+import net.sf.freecol.common.model.TradeAgreementTradeItem;
+import net.sf.freecol.common.model.MapTradeItem;
 import net.sf.freecol.common.model.Colony;
 import net.sf.freecol.common.model.DiplomaticTrade;
 import net.sf.freecol.common.model.Europe;
@@ -61,6 +65,7 @@ import net.sf.freecol.common.model.Settlement;
 import net.sf.freecol.common.model.Specification;
 import net.sf.freecol.common.model.Stance;
 import net.sf.freecol.common.model.StringTemplate;
+import net.sf.freecol.common.model.Tension;
 import net.sf.freecol.common.model.Tile;
 import net.sf.freecol.common.model.TradeItem;
 import net.sf.freecol.common.model.Unit;
@@ -285,7 +290,7 @@ public class ServerGame extends Game implements TurnTaker {
         final Specification spec = getSpecification();
         if (spec.getBoolean(GameOptions.VICTORY_DEFEAT_REF)) {
             Player winner = find(getLiveEuropeanPlayers(),
-                p -> p.getPlayerType() == Player.PlayerType.INDEPENDENT);
+                p -> p.getPlayerType() == Player.PlayerType.INDEPENDENT && !p.isIndependentAtStart());
             if (winner != null) return (ServerPlayer)winner;
         }
         if (spec.getBoolean(GameOptions.VICTORY_DEFEAT_EUROPEANS)) {
@@ -366,6 +371,8 @@ public class ServerGame extends Game implements TurnTaker {
             // Human players can trigger the event, but we only
             // transfer assets between AI players.
             if (!player.isAI()) continue;
+            // An outlaw nation is no party to a treaty.
+            if (player.isAlwaysAtWar()) continue;
             
             final int score = player.getSpanishSuccessionScore();
             lb.add("=", score, sep);
@@ -513,6 +520,16 @@ public class ServerGame extends Game implements TurnTaker {
         final Player srcPlayer = agreement.getSender();
         final Player dstPlayer = agreement.getRecipient();
         boolean visibilityChange = false;
+
+        // An agreement at a distance holds nothing that has to change
+        // hands on the spot.
+        if (agreement.getContext() == DiplomaticTrade.TradeContext.REMOTE) {
+            final String err = agreement.checkRemoteItems();
+            if (err != null) {
+                logger.warning("Trade at a distance refused: " + err);
+                return false;
+            }
+        }
         
         // Check trade carefully before committing.
         boolean fail = false;
@@ -585,6 +602,17 @@ public class ServerGame extends Game implements TurnTaker {
         }
         if (fail) return false;
 
+        // Maps are handed over as they were before the agreement, so
+        // two maps exchanged teach each side only what the other knew.
+        final java.util.Map<TradeItem, List<Tile>> maps = new HashMap<>();
+        for (TradeItem tradeItem : agreement.getItems()) {
+            if (!(tradeItem instanceof MapTradeItem)) continue;
+            final Player from = tradeItem.getSource(), to = tradeItem.getDestination();
+            maps.put(tradeItem, getMap().getTileList(t ->
+                    t.isExploredBy(from) && !t.isExploredBy(to)));
+        }
+        boolean tradeAgreement = false;
+
         for (TradeItem tradeItem : agreement.getItems()) {
             final Player source = tradeItem.getSource();
             final Player dest = tradeItem.getDestination();
@@ -644,10 +672,35 @@ public class ServerGame extends Game implements TurnTaker {
                                 source.getNationLabel())
                             .addStringTemplate("%defender%",
                                 victim.getNationLabel()));
+                    // Goodwill between the one who asked and the one
+                    // who declared; the victim learns who stirred it up.
+                    ((ServerPlayer)dest).csModifyTension(source,
+                        Tension.INCITE_ACCEPTED_GOODWILL, cs);//+til
+                    ((ServerPlayer)source).csModifyTension(dest,
+                        Tension.INCITE_ACCEPTED_GOODWILL / 2, cs);//+til
+                    if (victim != dest) {
+                        ((ServerPlayer)victim).csModifyTension(dest,
+                            Tension.TENSION_ADD_WAR_INCITER, cs);//+til
+                        cs.addMessage(victim,
+                            new ModelMessage(MessageType.FOREIGN_DIPLOMACY,
+                                             "model.diplomacy.incitedAgainst",
+                                             source)
+                                .addStringTemplate("%nation%",
+                                    source.getNationLabel())
+                                .addStringTemplate("%inciter%",
+                                    dest.getNationLabel()));
+                    }
                 } else {
                     logger.warning("Incite trade failure: " + victim);
                 }
             }                
+            if (tradeItem instanceof MapTradeItem) {
+                ((ServerPlayer)dest).csLearnMap(source, maps.get(tradeItem),
+                    "model.diplomacy.mapReceived", cs);
+            }
+            if (tradeItem instanceof TradeAgreementTradeItem) {
+                tradeAgreement = true; // After the stances
+            }
             ServerUnit newUnit = (ServerUnit)tradeItem.getUnit();
             if (newUnit != null && settlement != null) {
                 Player former = newUnit.getOwner();
@@ -674,11 +727,58 @@ public class ServerGame extends Game implements TurnTaker {
                 visibilityChange = true;
             }
         }
+        if (tradeAgreement) {
+            if (srcPlayer.atWarWith(dstPlayer)) {
+                logger.warning("No trade agreement in war: " + agreement);
+            } else {
+                ((ServerPlayer)srcPlayer).csSetTradeAgreement((ServerPlayer)dstPlayer,
+                    true, "model.diplomacy.tradeAgreement.made", cs);
+                ((ServerPlayer)srcPlayer).csModifyTension(dstPlayer,
+                    Tension.TRADE_AGREEMENT_GOODWILL, cs);//+til
+                ((ServerPlayer)dstPlayer).csModifyTension(srcPlayer,
+                    Tension.TRADE_AGREEMENT_GOODWILL, cs);//+til
+            }
+        }
+        csGiftGoodwill(agreement, cs);
         if (visibilityChange) {
             srcPlayer.invalidateCanSeeTiles();//+vis(srcPlayer)
             dstPlayer.invalidateCanSeeTiles();//+vis(dstPlayer)
         }
         return true;
+    }
+
+
+    /**
+     * A gift between colonial governors (gold, goods or a map, nothing
+     * asked in return) buys some goodwill: a tenth of its value, up to
+     * a limit, and never below no tension at all.
+     *
+     * @param agreement The accepted {@code DiplomaticTrade}.
+     * @param cs A {@code ChangeSet} to update.
+     */
+    private void csGiftGoodwill(DiplomaticTrade agreement, ChangeSet cs) {
+        final Player a = agreement.getSender(), b = agreement.getRecipient();
+        if (!a.isEuropean() || !b.isEuropean()) return;
+        for (Player giver : new Player[] { a, b }) {
+            final Player taker = (giver == a) ? b : a;
+            final List<TradeItem> given = agreement.getItemsGivenBy(giver);
+            if (given.isEmpty() || !agreement.getItemsGivenBy(taker).isEmpty()
+                || any(given, ti -> ti.getStance() != null
+                    || ti.getVictim() != null)) continue;
+            int value = 0;
+            for (TradeItem ti : given) {
+                if (ti.getGold() > 0) value += ti.getGold();
+                if (ti.getGoods() != null && taker.getMarket() != null) {
+                    value += taker.getMarket().getSalePrice(ti.getGoods().getType(),
+                        ti.getGoods().getAmount());
+                }
+                if (ti instanceof MapTradeItem) value += 100;
+            }
+            final int goodwill = Math.min(Tension.GIFT_GOODWILL_MAX, value / 10);
+            if (goodwill > 0) {
+                ((ServerPlayer)taker).csModifyTension(giver, -goodwill, cs);//+til
+            }
+        }
     }
 
 
@@ -728,5 +828,37 @@ public class ServerGame extends Game implements TurnTaker {
     @Override
     public int hashCode() {
         return Utils.hashCode(getId());
+    }
+
+    /**
+     * Give each native settlement without a real name one from its
+     * nation's list, the capital the first.  Older saves have such
+     * settlements when the server that made them did not have the
+     * names of the nations a mod adds.  The players' views of the map
+     * get the new name too.
+     *
+     * @param random A pseudo-random number source.
+     * @return The number of settlements named.
+     */
+    public int repairSettlementNames(Random random) {
+        int named = 0;
+        for (Player p : getLiveNativePlayerList()) {
+            for (Settlement s : p.getSettlementList()) {
+                if (!NameCache.isFallbackSettlementName(p, s.getName())) continue;
+                String name = null;
+                if (s.isCapital()) {
+                    String capital = NameCache.getCapitalName(p, random);
+                    if (getSettlementByName(capital) == null) name = capital;
+                }
+                if (name == null) name = NameCache.getSettlementName(p, random);
+                if (NameCache.isFallbackSettlementName(p, name)) continue;
+                logger.info("Named settlement " + s.getId() + " of "
+                    + p.getNationId() + ": " + name);
+                s.setName(name);
+                s.getTile().refreshCachedSettlementName();
+                named++;
+            }
+        }
+        return named;
     }
 }

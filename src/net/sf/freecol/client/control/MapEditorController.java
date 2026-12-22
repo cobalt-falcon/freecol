@@ -23,11 +23,12 @@ import java.awt.Dimension;
 import java.awt.Graphics2D;
 import java.awt.image.BufferedImage;
 import java.io.File;
-import java.io.FileNotFoundException;
 import java.io.IOException;
 import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Random;
+import java.util.logging.Level;
 import java.util.logging.Logger;
 
 import javax.swing.SwingUtilities;
@@ -38,6 +39,7 @@ import net.sf.freecol.client.FreeColClient;
 import net.sf.freecol.client.gui.GUI;
 import net.sf.freecol.client.gui.panel.MiniMap; // FIXME: should go away
 import net.sf.freecol.common.FreeColException;
+import net.sf.freecol.common.FreeColUserMessageException;
 import net.sf.freecol.common.i18n.Messages;
 import net.sf.freecol.common.io.FreeColDirectories;
 import net.sf.freecol.common.io.FreeColModFile;
@@ -64,7 +66,6 @@ import net.sf.freecol.server.model.ServerPlayer;
  */
 public final class MapEditorController extends FreeColClientHolder {
 
-    @SuppressWarnings("unused")
     private static final Logger logger = Logger.getLogger(MapEditorController.class.getName());
 
     /** Map height in MapGeneratorOptionsDialog. */
@@ -138,10 +139,8 @@ public final class MapEditorController extends FreeColClientHolder {
     private void requireNativeNations(Game game) {
         final Specification spec = game.getSpecification();
         for (Nation n : spec.getIndianNations()) {
-            Player p = game.getPlayerByNation(n);
-            if (p == null) {
-                p = new ServerPlayer(game, false, n);
-                game.addPlayer(p);
+            if (game.getPlayersByNationId(n.getId()).isEmpty()) {
+                game.addPlayer(new ServerPlayer(game, false, n));
             }
         }
     }
@@ -159,7 +158,7 @@ public final class MapEditorController extends FreeColClientHolder {
             final Specification specification = getDefaultSpecification();
             
             final List<FreeColModFile> mods = getClientOptions().getActiveMods();
-            final boolean specificationChanges  = mods.stream().anyMatch(m -> m.hasSpecification());
+            final boolean specificationChanges  = mods.stream().anyMatch(FreeColModFile::changesGame);
             specification.loadMods(mods);
             
             fcc.setMapEditor(true);
@@ -282,24 +281,82 @@ public final class MapEditorController extends FreeColClientHolder {
      */
     public void newMap() {
         final FreeColServer freeColServer = getFreeColServer();
+        final GUI gui = getGUI();
 
-        getGUI().removeInGameComponents();
-        getGUI().showMapGeneratorOptionsDialog(true, mgo -> {
-            if (mgo != null) {
-                final ServerGame serverGame = new ServerGame(getDefaultSpecification(), new Random());
-                getFreeColClient().getFreeColServer().setGame(serverGame);
-                getFreeColClient().setGame(serverGame);
-                
+        gui.showMapGeneratorOptionsDialog(true, mgo -> {
+            if (mgo == null) return;
+            File source = mgo.getFile(MapGeneratorOptions.IMPORT_FILE);
+            try {
+                List<FreeColModFile> mods = editorMods(source == null
+                    ? null : new FreeColSavegameFile(source));
+                Specification spec = getDefaultSpecification();
+                spec.loadMods(mods);
+                ServerGame serverGame = new ServerGame(spec, new Random());
                 serverGame.setMapGeneratorOptions(mgo);
-                freeColServer.generateMap(false);
+                freeColServer.generateMap(serverGame, false);
                 requireNativeNations(serverGame);
-                
-                getGUI().setFocus(serverGame.getMap().getTile(1,1));
-                getGUI().updateMenuBar();
-                getGUI().startMapEditorGUI();
-                getGUI().refresh();
+                showEditorMap(freeColServer, serverGame, mods);
+            } catch (FreeColUserMessageException ex) {
+                gui.showErrorPanel(ex.getStringTemplate());
+            } catch (IOException | XMLStreamException | IllegalArgumentException ex) {
+                showMapImportError(source, ex);
             }
         });
+    }
+
+    private List<FreeColModFile> editorMods(FreeColSavegameFile archive)
+            throws IOException, XMLStreamException {
+        var mods = new LinkedHashMap<String, FreeColModFile>();
+        if (archive != null) {
+            for (FreeColModFile mod : archive.getRequiredMods()) mods.put(mod.getId(), mod);
+        }
+        for (FreeColModFile mod : getClientOptions().getMenuMods()) {
+            mods.putIfAbsent(mod.getId(), mod);
+        }
+        return List.copyOf(mods.values());
+    }
+
+    private void showEditorMap(FreeColServer server, ServerGame game, List<FreeColModFile> mods) {
+        Map map = game.getMap();
+        if (map == null) throw new IllegalArgumentException(Messages.message("client.noMap"));
+        int x = map.getWidth() / 2;
+        int y = map.getHeight() / 2;
+        Tile focus = map.getTile(x, y);
+        if (focus == null || !focus.isLand()) {
+            Tile explored = null;
+            int nearest = Integer.MAX_VALUE;
+            for (Tile tile : map) {
+                if (!tile.isExplored()) continue;
+                if (explored == null) explored = tile;
+                int distance = Math.abs(tile.getX() - x) + Math.abs(tile.getY() - y);
+                if (tile.isLand() && distance < nearest) {
+                    nearest = distance;
+                    focus = tile;
+                }
+            }
+            if (nearest == Integer.MAX_VALUE && explored != null) focus = explored;
+        }
+        if (focus == null) throw new IllegalArgumentException(Messages.message("client.noMap"));
+
+        FreeColClient client = getFreeColClient();
+        GUI gui = getGUI();
+        client.activateSessionMods(mods);
+        gui.removeInGameComponents();
+        server.setGame(game);
+        client.setGame(game);
+        gui.setFocus(focus);
+        gui.startMapEditorGUI();
+        gui.refresh();
+    }
+
+    private void showMapImportError(File file, Exception exception) {
+        logger.log(Level.WARNING, "Could not open map in editor", exception);
+        if (file == null) {
+            getGUI().showErrorPanel(exception.getLocalizedMessage(), null);
+        } else {
+            getGUI().showErrorPanel(StringTemplate.template("mapGeneratorOptionsDialog.importFailed")
+                .addName("%map%", file.getName()).addName("%reason%", exception.getMessage()));
+        }
     }
 
     /**
@@ -369,7 +426,6 @@ public final class MapEditorController extends FreeColClientHolder {
         final GUI gui = getGUI();
 
         fcc.setMapEditor(true);
-        getGUI().removeInGameComponents();
         gui.showStatusPanel(Messages.message("status.loadingGame"));
 
         final File theFile = file;
@@ -378,27 +434,26 @@ public final class MapEditorController extends FreeColClientHolder {
             public void run() {
                 final FreeColServer freeColServer = getFreeColServer();
                 try {
+                    FreeColSavegameFile archive = new FreeColSavegameFile(theFile);
+                    List<FreeColModFile> mods = editorMods(archive);
                     Specification spec = getDefaultSpecification();
-                    Game game = FreeColServer.readGame(new FreeColSavegameFile(theFile),
-                                                       spec, freeColServer);
+                    spec.loadMods(mods);
+                    ServerGame game = FreeColServer.readGame(archive, spec, null);
                     game.generateDefaultAreas();
-                    fcc.setGame(game);
                     requireNativeNations(game);
                     SwingUtilities.invokeLater(() -> {
-                            gui.closeStatusPanel();
-                            getGUI().startMapEditorGUI();
-                            gui.setFocus(game.getMap().getTile(1,1));
-                            gui.refresh();
-                        });
-                } catch (FileNotFoundException fnfe) {
-                    gui.showErrorPanel(fnfe,
-                        FreeCol.badFile("error.couldNotFind", theFile));
-                } catch (IOException | FreeColException ioe) {
-                    gui.showErrorPanel(ioe,
-                        StringTemplate.key("server.initialize"));
-                } catch (XMLStreamException xse) {
-                    gui.showErrorPanel(xse,
-                        FreeCol.badFile("error.couldNotLoad", theFile));
+                        gui.closeStatusPanel();
+                        try {
+                            showEditorMap(freeColServer, game, mods);
+                        } catch (IllegalArgumentException ex) {
+                            showMapImportError(theFile, ex);
+                        }
+                    });
+                } catch (IOException | FreeColException | XMLStreamException | IllegalArgumentException ex) {
+                    SwingUtilities.invokeLater(() -> {
+                        gui.closeStatusPanel();
+                        showMapImportError(theFile, ex);
+                    });
                 }
             }
         }.start();

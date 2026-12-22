@@ -585,6 +585,18 @@ public class AIMain extends FreeColObject
         final String tag = xr.getLocalName();
         final String oid = xr.readId();
 
+        // The game is already loaded. Old saves can retain AI records for
+        // units that are no longer in the game, including their missions.
+        if (AIUnit.TAG.equals(tag) && oid != null) {
+            Unit unit = getGame().getFreeColGameObject(oid, Unit.class);
+            if (unit == null || !unit.isInitialized() || unit.isDisposed()) {
+                logger.warning("Skipping AI record for missing unit " + oid);
+                removeAIObject(oid);
+                xr.swallowTag(tag);
+                return;
+            }
+        }
+
         try {
             // The AI data is quite shallow, so we can get away with
             // fixing up forward references just with this simple

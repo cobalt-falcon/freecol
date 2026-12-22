@@ -20,6 +20,7 @@
 package net.sf.freecol.client.gui.action;
 
 import java.awt.event.ActionEvent;
+import java.util.logging.Logger;
 
 import net.sf.freecol.client.FreeColClient;
 import net.sf.freecol.client.gui.GUI;
@@ -31,6 +32,8 @@ import net.sf.freecol.common.model.Tile;
  * An action for chosing the next unit as the active unit.
  */
 public class MoveAction extends MapboardAction {
+
+    private static final Logger logger = Logger.getLogger(MoveAction.class.getName());
 
     public static final String id = "moveAction.";
 
@@ -72,6 +75,13 @@ public class MoveAction extends MapboardAction {
     @Override
     public void actionPerformed(ActionEvent ae) {
         final GUI gui = getGUI();
+        // Available with --log-level net.sf.freecol.client.gui.action.MoveAction:FINE.
+        // Record the actual keyboard target, not a guessed cause such as tile ownership.
+        logger.fine(() -> "Keyboard move: direction=" + direction
+            + " mode=" + gui.getViewMode() + " selected=" + gui.getSelectedTile()
+            + " unit=" + gui.getActiveUnit()
+            + " moveType=" + ((gui.getActiveUnit() == null) ? "none"
+                : gui.getActiveUnit().getMoveType(direction)));
         switch (gui.getViewMode()) {
         case MOVE_UNITS:
             igc().moveUnit(gui.getActiveUnit(), direction);

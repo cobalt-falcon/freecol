@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- One rules type per file; see data/base/how-to.md, "Rules folders". -->
+<european-nation-types>
+  <!-- really special nation type for option use *only*, needed so
+       that the missionary role is available to units in unit list
+       options -->
+  <european-nation-type id="model.nationType.optionOnly"
+                        extends="model.nationType.default">
+    <ability id="model.ability.dressMissionary" value="true"/>
+  </european-nation-type>
+</european-nation-types>

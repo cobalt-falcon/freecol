@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- One rules type per file; see data/base/how-to.md, "Rules folders". -->
+<!-- A pioneer builds a small fort (2026-12-13).  When the work is done the
+     improvement becomes a Fort settlement that holds its own tile; see
+     net.sf.freecol.common.model.Fort.  40 tools, 4 extra turns. -->
+<tile-improvement-types>
+  <tile-improvement-type id="model.improvement.fort"
+                         add-work-turns="4" magnitude="1"
+                         required-role="model.role.pioneer"
+                         expended-amount="2"
+                         zIndex="0">
+    <scope method-name="isWater" method-value="false" />
+  </tile-improvement-type>
+</tile-improvement-types>

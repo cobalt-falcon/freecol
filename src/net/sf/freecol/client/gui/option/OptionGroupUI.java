@@ -170,6 +170,7 @@ public final class OptionGroupUI extends MigPanel
     private void buildTree(OptionGroup group, DefaultMutableTreeNode parent) {
         for (Option option : group.getOptions()) {
             if (option instanceof OptionGroup) {
+                if ("clientOptions.mods".equals(option.getId())) continue;
                 if (!((OptionGroup)option).isVisible()) continue;
                 DefaultMutableTreeNode branch
                     = new DefaultMutableTreeNode(option);

@@ -86,6 +86,7 @@ import net.sf.freecol.client.FreeColClient;
 import net.sf.freecol.client.gui.FontLibrary;
 import net.sf.freecol.client.gui.GUI;
 import net.sf.freecol.client.gui.ImageLibrary;
+import net.sf.freecol.client.gui.PreparedImageIcon;
 import net.sf.freecol.client.gui.label.GoodsLabel;
 import net.sf.freecol.client.gui.label.ProductionLabel;
 import net.sf.freecol.client.gui.label.UnitLabel;
@@ -110,7 +111,6 @@ import net.sf.freecol.common.model.Game;
 import net.sf.freecol.common.model.Goods;
 import net.sf.freecol.common.model.GoodsType;
 import net.sf.freecol.common.model.ModelMessage;
-import net.sf.freecol.common.model.Nation;
 import net.sf.freecol.common.model.Player;
 import net.sf.freecol.common.model.Player.NoClaimReason;
 import net.sf.freecol.common.model.ProductionInfo;
@@ -144,7 +144,10 @@ public final class ColonyPanel extends PortPanel
     /** The speed of the scrolling. */
     public static final int SCROLL_SPEED = 40;
 
-    final Map<BuildingType, BufferedImage> cachedDefensiveBuildingImage = new HashMap<>();
+    final Map<BuildingType, PreparedImageIcon> cachedDefensiveBuildingImage = new HashMap<>();
+    private Building cachedDocksBuilding;
+    private BuildingType cachedDocksType;
+    private PreparedImageIcon cachedDocksImage;
     
     // Buttons
     private JButton unloadButton
@@ -164,6 +167,7 @@ public final class ColonyPanel extends PortPanel
 
     // Only present in debug mode
     private JButton setGoodsButton = null;
+    private JButton addBuildingButton = null;
     private JButton traceWorkButton = null;
 
     /** The {@code Colony} this panel is displaying. */
@@ -195,6 +199,10 @@ public final class ColonyPanel extends PortPanel
     private OutsideColonyPanel outsideColonyPanel = null;
 
     private PopulationPanel populationPanel = null;
+    private JPanel residentRow;
+    private JLabel residentCount;
+    private Unit residentSelection;
+    private ColonyBuildingsBackdrop buildingsBackdrop;
 
     private TilesPanel tilesPanel = null;
 
@@ -234,6 +242,7 @@ public final class ColonyPanel extends PortPanel
     private final ActionListener buildQueueCmd = ae -> {
         getGUI().showBuildQueuePanel(getColony());
         updateConstructionPanel();
+        updateResidentRow();
     };
 
     private final ActionListener fillCmd = ae -> {
@@ -259,6 +268,28 @@ public final class ColonyPanel extends PortPanel
         DebugUtils.setColonyGoods(getFreeColClient(), colony);
         updateWarehousePanel();
         updateProduction();
+    };
+
+    private final ActionListener addBuildingCmd = ae -> {
+        final Colony here = colony;
+        final BuildingType built
+            = DebugUtils.addColonyBuilding(getFreeColClient(), here);
+        if (built == null) return;
+        // The server's update of the colony arrives a moment later.
+        final javax.swing.Timer timer = new javax.swing.Timer(100, null);
+        final int[] tries = { 0 };
+        timer.addActionListener(e -> {
+                final Building b = here.getBuilding(built);
+                if ((b != null && b.getType() == built) || ++tries[0] > 30) {
+                    timer.stop();
+                    if (colony == here) {
+                        here.invalidateCache();
+                        update();
+                        updateProduction();
+                    }
+                }
+            });
+        timer.start();
     };
 
     private final ActionListener occupationCmd =
@@ -287,6 +318,7 @@ public final class ColonyPanel extends PortPanel
         // Only enable the set goods button in debug mode when not spying
         if (editable && FreeColDebugger.isInDebugMode(FreeColDebugger.DebugMode.MENUS)) {
             setGoodsButton = Utility.localizedButton("colonyPanel.setGoods");
+            addBuildingButton = Utility.localizedButton("colonyPanel.addBuilding");
             traceWorkButton = Utility.localizedButton("colonyPanel.traceWork");
         }
 
@@ -363,6 +395,11 @@ public final class ColonyPanel extends PortPanel
         this.nameBox.setFont(nameBoxFont);
         this.nameBox.setBorder(BorderFactory.createEmptyBorder());
         this.nameBox.setSelectedItem(colony);
+        // Settlement, village or town, by its number of colonists.
+        this.nameBox.setToolTipText(Messages.message(StringTemplate
+            .template("colonyPanel.settlementSize")
+            .add("%size%", colony.getSizeNameKey())
+            .addAmount("%count%", colony.getApparentUnitCount())));
         this.nameBox.getInputMap().put(KeyStroke.getKeyStroke("LEFT"),
                                        "selectPrevious2");
         this.nameBox.getInputMap().put(KeyStroke.getKeyStroke("RIGHT"),
@@ -385,30 +422,9 @@ public final class ColonyPanel extends PortPanel
             }
         };
         
-        /*
-         * Dirty workaround for scrollbar flickering and missing layouts. In the future, we
-         * should instead use the JScrollBar directly from the buildingsPanel (and integrate
-         * with the layout manager) rather than relying on JScrollPane.
-         */
-        buildingsScroll.addComponentListener(new ComponentAdapter() {
-            public void componentResized(ComponentEvent e) {
-                final Dimension preferredSize = buildingsPanel.getLayout().preferredLayoutSize(buildingsPanel);
-                final Dimension viewportSize = buildingsScroll.getViewport().getSize();
-                if (!preferredSize.equals(buildingsPanel.getSize())) {
-                    buildingsPanel.setSize(preferredSize);
-                    buildingsScroll.validate();
-                }
-                if (preferredSize.width <= viewportSize.width
-                        && preferredSize.height <= viewportSize.height) {
-                    buildingsScroll.setVerticalScrollBarPolicy(ScrollPaneConstants.VERTICAL_SCROLLBAR_NEVER);
-                } else {
-                    buildingsScroll.setVerticalScrollBarPolicy(ScrollPaneConstants.VERTICAL_SCROLLBAR_AS_NEEDED);
-                }
-            }
-        });
-        buildingsScroll.getVerticalScrollBar().setUnitIncrement(16);
         buildingsScroll.getViewport().setOpaque(false);
         buildingsScroll.setBorder(null);
+        buildingsScroll.setOpaque(false);
         buildingsScroll.getViewport().addMouseListener(frameMoveDispatchListener);
         buildingsScroll.getViewport().addMouseMotionListener(frameMoveDispatchListener);
 
@@ -446,6 +462,22 @@ public final class ColonyPanel extends PortPanel
         outsideColonyPanel.addMouseMotionListener(frameMoveDispatchListener);
 
         populationPanel = new PopulationPanel();
+        residentRow = new JPanel(new FlowLayout(FlowLayout.LEADING, 6, 2));
+        residentRow.setUI(new javax.swing.plaf.basic.BasicPanelUI());
+        residentRow.setOpaque(true);
+        residentRow.setBackground(new Color(61, 48, 35));
+        residentCount = new JLabel();
+        residentCount.setForeground(new Color(235, 222, 192));
+        JScrollPane residents = new JScrollPane(residentRow,
+            ScrollPaneConstants.VERTICAL_SCROLLBAR_NEVER, ScrollPaneConstants.HORIZONTAL_SCROLLBAR_AS_NEEDED);
+        residents.setOpaque(false);
+        residents.getViewport().setOpaque(false);
+        residents.setBorder(BorderFactory.createMatteBorder(1, 0, 0, 0, new Color(104, 79, 45)));
+        residents.setPreferredSize(new Dimension(1, getImageLibrary().scaleInt(86)));
+        residents.setMinimumSize(new Dimension(1, getImageLibrary().scaleInt(86)));
+        buildingsBackdrop = new ColonyBuildingsBackdrop();
+        buildingsBackdrop.add(buildingsScroll, BorderLayout.CENTER);
+        buildingsBackdrop.add(residents, BorderLayout.SOUTH);
 
         tilesPanel = new TilesPanel();
 
@@ -545,12 +577,18 @@ public final class ColonyPanel extends PortPanel
                 .sorted(Comparator.comparing(Building::getId)) // Stable sort, but there should only be one value.
                 .findFirst()
                 .orElse(null);
-        final BufferedImage docks = getImageLibrary().getScaledBuildingImage(docksBuilding);
-        if (docks != null) {
+        final BuildingType docksType = docksBuilding == null ? null : docksBuilding.getType();
+        if (docksBuilding != cachedDocksBuilding || docksType != cachedDocksType) {
+            cachedDocksBuilding = docksBuilding;
+            cachedDocksType = docksType;
+            cachedDocksImage = docksBuilding == null ? null : new PreparedImageIcon(
+                () -> getImageLibrary().requestBuildingImage(docksBuilding), this);
+        }
+        if (cachedDocksImage != null) {
             final int docksBottomLeftX = inPortScroll.getX();
             final int docksBottomLeftY = inPortScroll.getY() + inPortScroll.getHeight();
-            final int y = docksBottomLeftY - docks.getHeight();
-            g.drawImage(docks, docksBottomLeftX, y, null);
+            final int y = docksBottomLeftY - cachedDocksImage.getIconHeight();
+            cachedDocksImage.paintIcon(this, g, docksBottomLeftX, y);
         }
         
         final List<Building> defensiveBuildings = colony.getBuildings()
@@ -572,75 +610,6 @@ public final class ColonyPanel extends PortPanel
             final int cargoHoldTopRightX = cargoScroll.getX() + cargoScroll.getWidth();
             final int cargoHoldTopRightY = cargoScroll.getY();
             g.drawImage(unavailable, cargoHoldTopRightX, cargoHoldTopRightY, null);
-        }
-        
-        final BufferedImage upperRightBackground = getImageLibrary().getColonyUpperRightBackground();
-        if (upperRightBackground != null) {
-            final Insets insets = getInsets();
-            int x = size.width - upperRightBackground.getWidth() - insets.right;
-            int y = insets.top;
-            g.drawImage(upperRightBackground, x, y, null);
-            
-            Font numberFont = FontLibrary.getUnscaledFont(Utility.FONTSPEC_TITLE, "1").deriveFont((float) getImageLibrary().scaleInt(32));
-            final Font origFont = g.getFont();
-            g.setFont(numberFont);
-            
-            FontMetrics fm = g2d.getFontMetrics();
-            final String colonySize = "" + colony.getUnitCount();
-            double centerY = (fm.getAscent() - fm.getDescent() - fm.getLeading()) / 2;
-            
-            final int colonySizeX = getImageLibrary().scaleInt(100);
-            final int colonySizeY = getImageLibrary().scaleInt(40);
-            final double colonySizeCenterX = -fm.getStringBounds(colonySize, g2d).getWidth() / 2;
-            g.drawString(
-                colonySize,
-                (int) (x + colonySizeCenterX + colonySizeX),
-                (int) (y + centerY + colonySizeY)
-            );
-            
-            final String bonus;
-            final int grow = colony.getPreferredSizeChange();
-            if (grow > 9) {
-                bonus = ">9";
-            } else if (grow >= 0) {
-                bonus = "+" + grow;
-            } else {
-                bonus = "" + grow;
-            }
-            final int colonyBonusX = getImageLibrary().scaleInt(404);
-            final double colonyBonusCenterX = -fm.getStringBounds(bonus, g2d).getWidth() / 2;
-            g.drawString(
-                    bonus,
-                    (int) (x + colonyBonusCenterX + colonyBonusX),
-                    (int) (y + centerY + colonySizeY)
-                );
-            
-            numberFont = numberFont.deriveFont((float) getImageLibrary().scaleInt(18));
-            g.setFont(numberFont);
-            fm = g2d.getFontMetrics();
-            centerY = (fm.getAscent() - fm.getDescent() - fm.getLeading()) / 2;
-            
-            final String rebelPercentage = colony.getSonsOfLiberty() + "%";
-            final int rebelPercentageX = getImageLibrary().scaleInt(101);
-            final int rebelPercentageY = getImageLibrary().scaleInt(193);
-            final double rebelPercentageCenterX = -fm.getStringBounds(rebelPercentage, g2d).getWidth() / 2;
-            g.drawString(
-                    rebelPercentage,
-                    (int) (x + rebelPercentageCenterX + rebelPercentageX),
-                    (int) (y + centerY + rebelPercentageY)
-                );
-            
-            final String royalistPercentage = (100 - colony.getSonsOfLiberty()) + "%";
-            final int royalistPercentageX = getImageLibrary().scaleInt(407);
-            final double royalistPercentageCenterX = -fm.getStringBounds(royalistPercentage, g2d).getWidth() / 2;
-            g.drawString(
-                    royalistPercentage,
-                    (int) (x + royalistPercentageCenterX + royalistPercentageX),
-                    (int) (y + centerY + rebelPercentageY)
-                );
-            
-            
-            g.setFont(origFont);
         }
         
         final BufferedImage nwBorder = getImageLibrary().getScaledImage("image.border.wooden.nw");
@@ -688,32 +657,44 @@ public final class ColonyPanel extends PortPanel
             }
         }
         
-        if (fullscreen) {
-            if (colonyTitleImage == null) {
-                colonyTitleImage = getImageLibrary().createColonyTitleImage(((Graphics2D) g), colony.getName(), getColony().getOwner(), false);
-            }
-            final int x = upperRightPanel.getX() + (upperRightPanel.getWidth() - colonyTitleImage.getWidth()) / 2;
-            final int y = inPortScroll.getY() - colonyTitleImage.getHeight();
-            
-            g.drawImage(colonyTitleImage, x, y, null);
-        }
     }
     
-    private void paintOutsideColonyBackground(Graphics2D g2d, BuildingType buildingType) {
+    /** Start size-dependent preparation as soon as layout has assigned the strip bounds. */
+    @Override
+    public void doLayout() {
+        super.doLayout();
+        if (colony == null || outsideColonyScroll == null) return;
+        boolean hasDefence = false;
+        for (Building building : colony.getBuildings()) {
+            if (building.getType().isDefenceType()) {
+                outsideColonyImage(building.getType());
+                hasDefence = true;
+            }
+        }
+        if (!hasDefence) outsideColonyImage(null);
+    }
+
+    private PreparedImageIcon outsideColonyImage(BuildingType buildingType) {
         final Dimension outsideColonySize = outsideColonyScroll.getSize();
-        BufferedImage outsideColonyImage = cachedDefensiveBuildingImage.get(buildingType);
+        if (outsideColonySize.width <= 0 || outsideColonySize.height <= 0) return null;
+        PreparedImageIcon outsideColonyImage = cachedDefensiveBuildingImage.get(buildingType);
         if (outsideColonyImage == null
-                || outsideColonyImage.getWidth() != outsideColonySize.width
-                || outsideColonyImage.getHeight() != outsideColonySize.height) {
-            outsideColonyImage = ImageLibrary.getUncachedOutsideColonyBackground(buildingType, getColony().getOwner().getNationResourceKey(), outsideColonySize);
+                || outsideColonyImage.getIconWidth() != outsideColonySize.width
+                || outsideColonyImage.getIconHeight() != outsideColonySize.height) {
+            final String nation = getColony().getOwner().getNationResourceKey();
+            outsideColonyImage = new PreparedImageIcon(() -> getImageLibrary().requestOutsideColonyBackground(
+                buildingType, nation, outsideColonySize), this);
             cachedDefensiveBuildingImage.put(buildingType, outsideColonyImage);
         } 
-        if (outsideColonyImage == null) {
-            return;
-        }
+        return outsideColonyImage;
+    }
+
+    private void paintOutsideColonyBackground(Graphics2D g2d, BuildingType buildingType) {
+        final PreparedImageIcon outsideColonyImage = outsideColonyImage(buildingType);
+        if (outsideColonyImage == null) return;
         final int x = outsideColonyScroll.getX();
         final int y = outsideColonyScroll.getY();
-        g2d.drawImage(outsideColonyImage, x, y, null);
+        outsideColonyImage.paintIcon(this, g2d, x, y);
     }
     
     /**
@@ -800,6 +781,9 @@ public final class ColonyPanel extends PortPanel
         if (setGoodsButton != null) {
             setGoodsButton.addActionListener(setGoodsCmd);
         }
+        if (addBuildingButton != null) {
+            addBuildingButton.addActionListener(addBuildingCmd);
+        }
         if (traceWorkButton != null) {
             traceWorkButton.addActionListener(occupationCmd);
         }
@@ -811,6 +795,9 @@ public final class ColonyPanel extends PortPanel
         colonyUnitsButton.setEnabled(isEditable());
         if (setGoodsButton != null) {
             setGoodsButton.setEnabled(isEditable());
+        }
+        if (addBuildingButton != null) {
+            addBuildingButton.setEnabled(isEditable());
         }
         if (traceWorkButton != null) {
             traceWorkButton.setEnabled(isEditable());
@@ -830,12 +817,12 @@ public final class ColonyPanel extends PortPanel
         constructionPanel.initialize();
         inPortPanel.initialize();
         outsideColonyPanel.initialize();
-        populationPanel.initialize();
+        populationPanel.update();
         tilesPanel.initialize();
         warehousePanel.initialize();
 
         final Dimension tilesScrollDimension = getTilesPanelGuiScaledDimension();
-        add(buildingsScroll, "span 1 4, grow");
+        add(buildingsBackdrop, "span 1 4, grow");
         
         // TODO: Display the name:
         //add(this.nameBox, "grow, span");
@@ -856,27 +843,34 @@ public final class ColonyPanel extends PortPanel
             }
         };
         upperRightPanel.setOpaque(false);
-        upperRightPanel.add(tilesPanel, "width " + tilesScrollDimension.width + "px!, height " + tilesScrollDimension.height +"px!, top, center");
-
-        final FreeColImageBorder border = FreeColImageBorder.innerColonyPanelBorder;
-        final Insets borderInsets = border.getBorderInsets(this);
+        tilesPanel.setPreferredSize(tilesScrollDimension);
+        tilesPanel.setMinimumSize(tilesScrollDimension);
+        upperRightPanel.add(createWorkTilesPanel(), "growx, top");
         upperRightPanel.add(netProductionPanel, "grow, wmax 384, height 68!");
-        
-        // TODO: Display the numbers in new components:
-        //add(populationPanel, "grow");
-        
         upperRightPanel.add(constructionPanel, "grow, top, wmax 367, height 90");
-        add(upperRightPanel, "span 1 3, growy, gapbefore 53, width 400!, wmax 400");
-        
+        if (fullscreen) {
+            final JLabel name = new JLabel(colony.getName());
+            name.setFont(FontLibrary.getScaledFont("header-plain-large", name.getText()));
+            final ImageLibrary lib = getImageLibrary();
+            final FreeColScrollLabel title = new FreeColScrollLabel(name, "regular",
+                lib.scaleInt(52), lib.scaleInt(120));
+            title.setName("colonyFullscreenTitle");
+            upperRightPanel.add(title, "center, gaptop 6, wmax " + tilesScrollDimension.width + "px");
+        }
+        add(upperRightPanel, "span 1 3, growy, gapbefore 53");
+
         add(inPortScroll, "span, grow, height 96!, gaptop push");
         add(outsideColonyScroll, "grow, height 96!");
         add(cargoScroll, "grow, height 100!");
-        add(warehouseScroll, "span, split, height 48!, growx");
+        add(warehouseScroll, "span, split, height 64!, growx");
         
         add(wrapWithBorder(warehouseButton), "height 48!, gap 0 0 0 0");
         
         if (setGoodsButton != null) {
             add(wrapWithBorder(setGoodsButton), "height 48!, gap 0 0 0 0");
+        }
+        if (addBuildingButton != null) {
+            add(wrapWithBorder(addBuildingButton), "height 48!, gap 0 0 0 0");
         }
         if (traceWorkButton != null) {
             add(wrapWithBorder(traceWorkButton), "height 48!, gap 0 0 0 0");
@@ -896,6 +890,28 @@ public final class ColonyPanel extends PortPanel
         update();
     }
     
+    private JPanel createWorkTilesPanel() {
+        final ImageLibrary lib = getImageLibrary();
+        final int padding = lib.scaleInt(8);
+        JPanel panel = new JPanel(new BorderLayout(0, padding)) {
+            @Override
+            protected void paintComponent(Graphics g) {
+                ImageUtils.drawTiledImage(ImageLibrary.getUnscaledImage("image.background.WoodDark"),
+                    g, this, null);
+                Color shade = ImageLibrary.getColor("color.palette.BrownDarkest");
+                g.setColor(new Color(shade.getRed(), shade.getGreen(), shade.getBlue(), 190));
+                g.fillRect(0, 0, getWidth(), getHeight());
+            }
+        };
+        panel.setName("colonyWorkTilesPanel");
+        panel.setOpaque(false);
+        panel.setBorder(BorderFactory.createCompoundBorder(FreeColImageBorder.woodenPanelBorder,
+            BorderFactory.createEmptyBorder(padding, padding, padding, padding)));
+        panel.add(populationPanel, BorderLayout.NORTH);
+        panel.add(tilesPanel, BorderLayout.CENTER);
+        return panel;
+    }
+
     private JPanel wrapWithBorder(JComponent c) {
         final JPanel panel = new JPanel(new BorderLayout());
         panel.setBorder(FreeColImageBorder.woodenPanelBorder);
@@ -914,6 +930,9 @@ public final class ColonyPanel extends PortPanel
         colonyUnitsButton.removeActionListener(colonyUnitsCmd);
         if (setGoodsButton != null) {
             setGoodsButton.removeActionListener(setGoodsCmd);
+        }
+        if (addBuildingButton != null) {
+            addBuildingButton.removeActionListener(addBuildingCmd);
         }
         if (traceWorkButton != null) {
             traceWorkButton.removeActionListener(occupationCmd);
@@ -934,7 +953,6 @@ public final class ColonyPanel extends PortPanel
         constructionPanel.cleanup();
         inPortPanel.cleanup();
         outsideColonyPanel.cleanup();
-        populationPanel.cleanup();
         tilesPanel.cleanup();
         warehousePanel.cleanup();
 
@@ -1016,10 +1034,11 @@ public final class ColonyPanel extends PortPanel
             if (change) wl.updateProductionType();
         }
 
-        updateTilesPanel();
         updateBuildingsPanel();
+        updateTilesPanel();
         updateNetProductionPanel();
         updateConstructionPanel();
+        populationPanel.update();
     }
 
     /**
@@ -1035,6 +1054,8 @@ public final class ColonyPanel extends PortPanel
         tilesPanel.update();
         warehousePanel.update();
     }
+
+    @Override public void nationalIdentityChanged() { update(); super.nationalIdentityChanged(); }
 
     /**
      * Enables the unload and fill buttons if the currently selected unit is a
@@ -1303,8 +1324,75 @@ public final class ColonyPanel extends PortPanel
         outsideColonyPanel.update();
     }
 
+    /** Residents are represented by their existing draggable UnitLabel, not copied model units. */
+    private void updateResidentRow() {
+        if (residentRow == null || colony == null) return;
+        residentRow.removeAll();
+        residentCount.setText(Messages.message(StringTemplate.template("colonyPanel.populationLabel")
+            .addAmount("%number%", colony.getUnitCount())));
+        residentRow.add(residentCount);
+        List<Unit> residents = colony.getUnitList().stream()
+            .sorted(Comparator.comparing(Unit::getId)).collect(Collectors.toList());
+        if (!residents.contains(residentSelection)) residentSelection = null;
+        for (Unit unit : residents) {
+            UnitLabel label = new UnitLabel(getFreeColClient(), unit, true, true);
+            label.setBorder(BorderFactory.createLineBorder(unit == residentSelection
+                ? new Color(235, 211, 142) : new Color(0, 0, 0, 0), 2));
+            if (isEditable()) {
+                label.setTransferHandler(defaultTransferHandler);
+                label.addMouseListener(pressListener);
+            }
+            label.addMouseListener(new MouseAdapter() {
+                @Override public void mouseClicked(MouseEvent e) {
+                    if (SwingUtilities.isLeftMouseButton(e) && e.getClickCount() == 1) {
+                        selectResident(unit);
+                    }
+                }
+            });
+            JPanel card = new JPanel(new BorderLayout());
+            card.setOpaque(false);
+            card.add(label, BorderLayout.CENTER);
+            GoodsType work = unit.getWorkType();
+            if (work != null) {
+                if (unit.getLocation() instanceof WorkLocation) {
+                    int amount = ((WorkLocation) unit.getLocation()).getUnitProduction(unit, work);
+                    label.setToolTipText(label.getToolTipText() + " - " + Messages.getName(work) + ": " + amount);
+                }
+                JLabel badge = new JLabel(new ImageIcon(getImageLibrary().getSmallGoodsTypeImage(work)));
+                badge.setPreferredSize(new Dimension(24, 16));
+                badge.setToolTipText(Messages.getName(work));
+                card.add(badge, BorderLayout.SOUTH);
+            }
+            residentRow.add(card);
+        }
+        residentRow.revalidate();
+        residentRow.repaint();
+    }
+
+    private void selectResident(Unit unit) {
+        residentSelection = unit;
+        highlightResident(buildingsPanel, unit);
+        highlightResident(tilesPanel, unit);
+        updateResidentRow();
+        buildingsPanel.repaint();
+        tilesPanel.repaint();
+    }
+
+    private void highlightResident(Container root, Unit unit) {
+        for (Component component : root.getComponents()) {
+            if (component instanceof UnitLabel) {
+                UnitLabel label = (UnitLabel) component;
+                label.setSelected(label.getUnit() == unit);
+                if (label.getUnit() == unit) label.scrollRectToVisible(new Rectangle(label.getSize()));
+                label.repaint();
+            }
+            if (component instanceof Container) highlightResident((Container) component, unit);
+        }
+    }
+
     private void updatePopulationPanel() {
         populationPanel.update();
+        updateResidentRow();
     }
 
     private void updateTilesPanel() {
@@ -1363,7 +1451,9 @@ public final class ColonyPanel extends PortPanel
      */
     @Override
     public List<Unit> getUnitList() {
-        return sort(colony.getTile().getUnits());
+        // Ships of an ally under repair here are not ours to handle.
+        return sort(colony.getTile().getUnits()
+            .filter(u -> u.getOwner() == colony.getOwner()));
     }
 
 
@@ -1458,6 +1548,10 @@ public final class ColonyPanel extends PortPanel
         if (colony == null) return; // Been here already
         colony.setOccupationTrace(false);
         colony = null; // Now Canvas.getColonyPanel will no longer find this
+        cachedDefensiveBuildingImage.clear();
+        cachedDocksBuilding = null;
+        cachedDocksType = null;
+        cachedDocksImage = null;
 
         super.removeNotify();
 
@@ -1468,6 +1562,7 @@ public final class ColonyPanel extends PortPanel
         buildQueueButton = null;
         colonyUnitsButton = null;
         setGoodsButton = null;
+        addBuildingButton = null;
         traceWorkButton = null;
         netProductionPanel = null;
         buildingsPanel = null;
@@ -1522,146 +1617,57 @@ public final class ColonyPanel extends PortPanel
         }
     }
 
-    /**
-     * The panel to display the population breakdown for this colony.
-     */
-    public final class PopulationPanel extends MigPanel {
+    /** The four colony statistics above the work tiles. */
+    public final class PopulationPanel extends JPanel {
 
-        // Predefine all the required labels.
-        private final JLabel rebelShield = new JLabel();
-        private final JLabel rebelLabel = new JLabel();
-        private final JLabel bonusLabel = new JLabel();
-        private final JLabel royalistLabel = new JLabel();
-        private final JLabel royalistShield = new JLabel();
-        private final JLabel rebelMemberLabel = new JLabel();
-        private final JLabel popLabel = new JLabel();
-        private final JLabel royalistMemberLabel = new JLabel();
+        private final JLabel population = new JLabel();
+        private final JLabel growth = new JLabel();
+        private final JLabel rebels = new JLabel();
+        private final JLabel loyalists = new JLabel();
 
-
-        /**
-         * Create a new population panel.
-         */
         public PopulationPanel() {
-            super("PopulationPanelUI",
-                  new MigLayout("wrap 5, fill, insets 0",
-                                "[][]:push[center]:push[right][]"));
-
-            setOpaque(false);
-            setToolTipText(" ");
+            super(new GridLayout(1, 4));
+            final ImageLibrary lib = getImageLibrary();
+            setName("colonyWorkStats");
+            setUI(new javax.swing.plaf.basic.BasicPanelUI());
+            setBackground(ImageLibrary.getColor("color.palette.BrownDarker"));
+            final Color divider = ImageLibrary.getColor("color.palette.Brown");
+            setBorder(BorderFactory.createMatteBorder(0, 0, 1, 0, divider));
+            addStat(population, "population", null, lib);
+            addStat(growth, "growth", divider, lib);
+            addStat(rebels, "rebels", divider, lib);
+            addStat(loyalists, "loyalists", divider, lib);
         }
 
-
-        /**
-         * Initialize this population panel.
-         */
-        public void initialize() {
-            cleanup();
-            update();
+        private void addStat(JLabel label, String id, Color divider, ImageLibrary lib) {
+            label.setName("colonyWorkStat." + id);
+            final String tooltip = Messages.message("colonyPanel.workStats." + id);
+            label.setToolTipText(tooltip);
+            label.getAccessibleContext().setAccessibleName(tooltip);
+            BufferedImage icon = lib.getScaledImage("image.icon.colony.workStats." + id);
+            if (icon != null) label.setIcon(new ImageIcon(icon));
+            label.setHorizontalAlignment(JLabel.CENTER);
+            label.setHorizontalTextPosition(JLabel.CENTER);
+            label.setVerticalTextPosition(JLabel.BOTTOM);
+            label.setIconTextGap(lib.scaleInt(2));
+            label.setFont(lib.getScaledFont("normal-bold-big", null));
+            label.setForeground(ImageLibrary.getColor("color.parchment.paper"));
+            final int gap = lib.scaleInt(5);
+            label.setBorder(BorderFactory.createCompoundBorder(
+                divider == null ? null : BorderFactory.createMatteBorder(0, 1, 0, 0, divider),
+                BorderFactory.createEmptyBorder(gap, 0, gap, 0)));
+            add(label);
         }
 
-        /**
-         * Clean up this population panel.
-         */
-        public void cleanup() {
-            // Nothing yet
-        }
-
-        /**
-         * Update this population panel.
-         */
         public void update() {
             final Colony colony = getColony();
             if (colony == null) return;
-            final ImageLibrary lib = getImageLibrary();
-            final Font font = FontLibrary.getScaledFont("normal-plain-smaller", null);
-            final int uc = colony.getUnitCount();
-            final int solPercent = colony.getSonsOfLiberty();
-            final int rebelCount = Colony.calculateRebelCount(uc, solPercent);
-            final Nation nation = colony.getOwner().getNation();
-            final int grow = colony.getPreferredSizeChange();
-            final int bonus = colony.getProductionBonus();
-            StringTemplate t;
-
-            removeAll();
-
-            rebelShield.setIcon(new ImageIcon(lib.getSmallerNationImage(nation)));
-            add(rebelShield, "bottom");
-
-            t = StringTemplate.template("colonyPanel.rebelLabel")
-                              .addAmount("%number%", rebelCount);
-            rebelLabel.setText(Messages.message(t));
-            rebelLabel.setFont(font);
-            add(rebelLabel, "split 2, flowy");
-
-            rebelMemberLabel.setText(solPercent + "%");
-            rebelMemberLabel.setFont(font);
-            add(rebelMemberLabel);
-
-            t = StringTemplate.template("colonyPanel.populationLabel")
-                              .addAmount("%number%", uc);
-            popLabel.setText(Messages.message(t));
-            popLabel.setFont(font);
-            add(popLabel, "split 2, flowy");
-
-            String growth = (grow == 0) ? ""
-                : '(' + ((grow >= Colony.CHANGE_UPPER_BOUND)
-                    ? Messages.message("many")
-                    : String.valueOf(grow)) + ')';
-            t = StringTemplate.template("colonyPanel.bonusLabel")
-                              .addAmount("%number%", bonus)
-                              .addName("%extra%", growth);
-            bonusLabel.setText(Messages.message(t));
-            bonusLabel.setFont(font);
-            add(bonusLabel);
-
-            t = StringTemplate.template("colonyPanel.royalistLabel")
-                              .addAmount("%number%", uc - rebelCount);
-            royalistLabel.setText(Messages.message(t));
-            royalistLabel.setFont(font);
-            add(royalistLabel, "split 2, flowy");
-
-            royalistMemberLabel.setText((100 - solPercent) + "%");
-            royalistMemberLabel.setFont(font);
-            add(royalistMemberLabel);
-
-            Nation other = (colony.getOwner().isREF())
-                ? nation.getRebelNation()
-                : nation.getREFNation();
-            try {
-                royalistShield.setIcon(new ImageIcon(lib.getSmallerNationImage(other)));
-                add(royalistShield, "bottom");
-            } catch (Exception e) {
-                logger.log(Level.WARNING, "Shield: " + nation + "/" + other, e);
-            }
-
-            revalidate();
-            repaint();
-        }
-
-        /**
-         * Generates the {@code JToolTip} with the colony's
-         * detailed population information.
-         *
-         * @return The JToolTip created.
-         */
-        @Override
-        public JToolTip createToolTip() {
-            JToolTip toolTip = new RebelToolTip(getFreeColClient(), getColony());
-            return toolTip;
-        }
-
-
-        // Override Component
-
-        /**
-         * {@inheritDoc}
-         */
-        @Override
-        public void removeNotify() {
-            super.removeNotify();
-
-            removeAll();
-            setLayout(null);
+            final int change = colony.getPreferredSizeChange();
+            final int support = colony.getSonsOfLiberty();
+            population.setText(Integer.toString(colony.getUnitCount()));
+            growth.setText(change > 9 ? ">9" : (change >= 0 ? "+" : "") + change);
+            rebels.setText(support + "%");
+            loyalists.setText((100 - support) + "%");
         }
     }
 
@@ -1926,7 +1932,7 @@ public final class ColonyPanel extends PortPanel
          */
         public WarehousePanel() {
             super("WarehousePanelUI",
-                  new MigLayout("fill, gap push, insets 0"));
+                  new MigLayout("insets 0, gap 0", "", "[fill]"));
         }
 
 
@@ -1975,23 +1981,27 @@ public final class ColonyPanel extends PortPanel
             if (colony == null) return;
             removeAll();
 
-            ClientOptions options = getClientOptions();
-            final int threshold = (FreeColDebugger.isInDebugMode(FreeColDebugger.DebugMode.MENUS))
-                ? 1
-                : options.getInteger(ClientOptions.MIN_NUMBER_FOR_DISPLAYING_GOODS);
             final Game game = colony.getGame();
             final Specification spec = colony.getSpecification();
             for (GoodsType goodsType : spec.getStorableGoodsTypeList()) {
                 int count = colony.getGoodsCount(goodsType);
-                if (count >= threshold) {
-                    Goods goods = new Goods(game, colony, goodsType, count);
-                    GoodsLabel goodsLabel = new GoodsLabel(getFreeColClient(), goods, true);
-                    if (ColonyPanel.this.isEditable()) {
-                        goodsLabel.setTransferHandler(defaultTransferHandler);
-                        goodsLabel.addMouseListener(pressListener);
-                    }
-                    add(goodsLabel, "alignx center");
+                GoodsLabel label = new GoodsLabel(getFreeColClient(), new Goods(game, colony, goodsType, count), true);
+                label.setHorizontalTextPosition(JLabel.CENTER);
+                label.setVerticalTextPosition(JLabel.BOTTOM);
+                label.setHorizontalAlignment(JLabel.CENTER);
+                label.setIconTextGap(1);
+                label.setBorder(BorderFactory.createCompoundBorder(
+                    BorderFactory.createMatteBorder(0, 0, 0, 1, new Color(103, 78, 44)),
+                    BorderFactory.createEmptyBorder(2, 4, 2, 4)));
+                if (count == 0) label.setIcon(label.getDisabledIcon());
+                label.setToolTipText(label.getToolTipText() + " (" + count + "/"
+                    + (goodsType.limitIgnored() ? "-" : colony.getWarehouseCapacity()) + ")");
+                if (ColonyPanel.this.isEditable() && count > 0) {
+                    label.setTransferHandler(defaultTransferHandler);
+                    label.addMouseListener(pressListener);
                 }
+                int slot = getImageLibrary().scaleInt(52);
+                add(label, "width " + slot + "!, growy");
             }
             ColonyPanel.this.updateProduction();
             revalidate();
@@ -2096,7 +2106,13 @@ public final class ColonyPanel extends PortPanel
     /**
      * This panel is a list of the colony's buildings.
      */
-    public final class BuildingsPanel extends MigPanel {
+    public final class BuildingsPanel extends MigPanel implements javax.swing.Scrollable {
+
+        public Dimension getPreferredScrollableViewportSize() { return new Dimension(1, 1); }
+        public int getScrollableUnitIncrement(Rectangle r, int orientation, int direction) { return 1; }
+        public int getScrollableBlockIncrement(Rectangle r, int orientation, int direction) { return 1; }
+        public boolean getScrollableTracksViewportWidth() { return true; }
+        public boolean getScrollableTracksViewportHeight() { return true; }
 
         /** Always pop up the build queue when clicking on a building. */
         private final MouseAdapter buildQueueListener
@@ -2111,7 +2127,6 @@ public final class ColonyPanel extends PortPanel
          * Creates this BuildingsPanel.
          */
         public BuildingsPanel() {
-            // TODO: Use different seeds per colony for BuildingsLayoutManager?
             super("BuildingsPanelUI", new BuildingsLayoutManager());
         }
 
@@ -2124,36 +2139,18 @@ public final class ColonyPanel extends PortPanel
             if (colony == null) return;
             cleanup();
             
-            final List<BuildingType> allBuildableTypes = getSpecification().getBuildingTypeList().stream()
-                    .filter(bt -> bt.getUpgradesFrom() == null)
-                    .collect(Collectors.toList());
-            final Random random = new Random(13 * getColony().getTile().getX() + 23 * getColony().getTile().getY());
-            Collections.shuffle(allBuildableTypes, random);
-            
-            Map<BuildingType, List<Building>> constructedBuildings = colony.getBuildings().stream().collect(Collectors.groupingBy(g -> g.getType().getFirstLevel()));
-            for (BuildingType bt : allBuildableTypes) {
-                if (bt.isDefenceType()) {
-                    continue;
-                }
-                if (bt.hasAbility(Ability.PRODUCE_IN_WATER)) {
-                    continue;
-                }
-                final List<Building> btBuildings = constructedBuildings.get(bt);
-                if (btBuildings == null) {
-                    final JPanel emptyPlot = new EmptyBuildingSite();
-                    final Dimension size = getImageLibrary().determineMaxSizeUsingSizeFromAllLevels(bt, colony.getOwner());
-                    emptyPlot.setMinimumSize(size);
-                    emptyPlot.setPreferredSize(size);
-                    emptyPlot.setSize(size);
-                    add(emptyPlot);
-                } else {
-                    if (btBuildings.size() != 1) {
-                        throw new IllegalStateException("Expected at most one building of each type.");
-                    }
-                    ASingleBuildingPanel aSBP = new ASingleBuildingPanel(btBuildings.get(0));
-                    aSBP.initialize();
-                    add(aSBP);
-                }
+            // The specification order is stable across colonies and upgrades.
+            int buildingSlot = 0;
+            for (BuildingType type : getSpecification().getBuildingTypeList()) {
+                if (type.getUpgradesFrom() != null) continue;
+                int slot = buildingSlot++;
+                Building building = colony.getBuilding(type);
+                if (building == null || building.getType().isDefenceType()
+                        || building.hasAbility(Ability.PRODUCE_IN_WATER)) continue;
+                ASingleBuildingPanel panel = new ASingleBuildingPanel(building);
+                panel.putClientProperty("colony.buildingSlot", slot);
+                panel.initialize();
+                add(panel);
             }
 
             update();
@@ -2176,12 +2173,22 @@ public final class ColonyPanel extends PortPanel
          * Update this buildings panel.
          */
         public void update() {
+            List<Building> current = getColony().getBuildings().stream()
+                .filter(b -> !b.getType().isDefenceType() && !b.hasAbility(Ability.PRODUCE_IN_WATER))
+                .collect(Collectors.toList());
+            boolean changed = current.size() != getComponentCount();
+            for (Component component : getComponents()) {
+                if (component instanceof ASingleBuildingPanel
+                        && !current.contains(((ASingleBuildingPanel) component).getBuilding())) changed = true;
+            }
+            if (changed) { initialize(); return; }
             for (Component component : getComponents()) {
                 if (component instanceof ASingleBuildingPanel) {
                     ((ASingleBuildingPanel)component).update();
                 }
             }
             
+            revalidate();
             repaint();
         }
 
@@ -2207,6 +2214,24 @@ public final class ColonyPanel extends PortPanel
         public final class ASingleBuildingPanel extends BuildingPanel
             implements DropTarget  {
 
+            private final MouseAdapter shipMarketListener = new MouseAdapter() {
+                @Override public void mouseClicked(MouseEvent event) {
+                    if (SwingUtilities.isLeftMouseButton(event) && getBuilding().hasAbility(Ability.TRADE_SHIPS))
+                        getGUI().showShipMarketPanel(getColony());
+                }
+            };
+
+            @Override protected float getBuildingImageScale() { return 1.25f * getDisplayScale(); }
+            @Override protected boolean useColonyInformation() { return true; }
+
+            @Override protected void paintBorder(Graphics g) {
+                super.paintBorder(g);
+                if (residentSelection != null && residentSelection.getLocation() == getBuilding()) {
+                    g.setColor(new Color(94, 64, 24));
+                    g.drawRect(1, 1, getWidth()-3, getHeight()-3);
+                }
+            }
+
             /**
              * Creates this ASingleBuildingPanel.
              *
@@ -2229,6 +2254,7 @@ public final class ColonyPanel extends PortPanel
                     super.initialize();
 
                     addMouseListener(releaseListener);
+                    if (getBuilding().hasAbility(Ability.TRADE_SHIPS)) addMouseListener(shipMarketListener);
                     if (getBuilding().hasAbility(Ability.BUILD)) {
                         addMouseListener(buildQueueListener);
                     } else {
@@ -2248,6 +2274,7 @@ public final class ColonyPanel extends PortPanel
 
                 removeMouseListener(releaseListener);
                 removeMouseListener(buildQueueListener);
+                removeMouseListener(shipMarketListener);
                 removeMouseListener(frameMoveDispatchListener);
                 removeMouseMotionListener(frameMoveDispatchListener);
                 setTransferHandler(null);
@@ -2352,19 +2379,18 @@ public final class ColonyPanel extends PortPanel
         }
         
         public final class EmptyBuildingSite extends JPanel{
+            private final net.sf.freecol.client.gui.PreparedImageIcon image;
             EmptyBuildingSite() {
                 setOpaque(false);
+                image = new net.sf.freecol.client.gui.PreparedImageIcon(
+                    () -> getImageLibrary().requestEmptyBuildingImage(), this);
             }
             
             protected void paintComponent(Graphics g) {
                 super.paintComponent(g);
-                final ImageLibrary lib = getImageLibrary();
-                final BufferedImage image = lib.getScaledBuildingEmptyLandImage();
                 final Dimension size = getSize();
-                g.drawImage(image,
-                        (size.width - image.getWidth()) / 2,
-                        size.height - image.getHeight(),
-                        this);
+                image.paintIcon(this, g, (size.width - image.getIconWidth()) / 2,
+                    size.height - image.getIconHeight());
             }
         }
     }
@@ -2400,7 +2426,7 @@ public final class ColonyPanel extends PortPanel
          * Creates a TilesPanel.
          */
         public TilesPanel() {
-            setBackground(Color.BLACK);
+            setName("colonyWorkTileMap");
             setBorder(null);
             setLayout(null);
             setOpaque(false);
@@ -2502,13 +2528,33 @@ public final class ColonyPanel extends PortPanel
         @Override
         public void paintComponent(Graphics g) {
             final Colony colony = getColony();
-            if (colony != null) {
-                final Dimension size = getImageLibrary().getTileSize();
-                final int topOffset = tilesPanelTopOffset(size);
-                g.translate(0, topOffset);
-                getGUI().displayColonyTiles((Graphics2D)g, tiles, colony);
-                g.translate(0, -topOffset);
+            if (colony == null) return;
+            final Graphics2D map = (Graphics2D) g.create();
+            map.translate(0, tilesPanelTopOffset(getImageLibrary().getTileSize()));
+            getGUI().displayColonyTiles(map, tiles, colony);
+            map.dispose();
+
+            final Graphics2D overlay = (Graphics2D) g.create();
+            overlay.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
+            for (Component component : getComponents()) {
+                ASingleTilePanel tile = (ASingleTilePanel) component;
+                tile.paintTileState(overlay);
             }
+            overlay.dispose();
+        }
+
+        @Override
+        protected void paintChildren(Graphics g) {
+            super.paintChildren(g);
+            final Graphics2D overlay = (Graphics2D) g.create();
+            overlay.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
+            overlay.setRenderingHint(RenderingHints.KEY_TEXT_ANTIALIASING, RenderingHints.VALUE_TEXT_ANTIALIAS_ON);
+            overlay.setFont(getImageLibrary().getScaledFont("normal-bold-small", null));
+            for (Component component : getComponents()) {
+                ASingleTilePanel tile = (ASingleTilePanel) component;
+                tile.paintProduction(overlay);
+            }
+            overlay.dispose();
         }
 
         /**
@@ -2521,7 +2567,7 @@ public final class ColonyPanel extends PortPanel
 
             /** The colony tile to monitor. */
             private final ColonyTile colonyTile;
-
+            private List<AbstractGoods> production = List.of();
 
             /**
              * Create a new single tile panel.
@@ -2533,7 +2579,7 @@ public final class ColonyPanel extends PortPanel
             public ASingleTilePanel(ColonyTile colonyTile, int x, int y) {
                 this.colonyTile = colonyTile;
 
-                setLayout(new FlowLayout(FlowLayout.CENTER, 0, 0));
+                setLayout(null);
                 setOpaque(false);
                 // Size and position:
                 Dimension size = getImageLibrary().getTileSize();
@@ -2598,29 +2644,134 @@ public final class ColonyPanel extends PortPanel
                     return;
                 }
 
-                final FreeColClient fcc = getFreeColClient();
-                UnitLabel label = null;
-                for (Unit unit : this.colonyTile.getUnitList()) {
-                    label = new UnitLabel(fcc, unit, false, false);
+                final ImageLibrary lib = getImageLibrary();
+                final ProductionInfo info = colony.getProductionInfo(colonyTile);
+                production = info == null ? List.of() : info.getProduction().stream()
+                    .filter(goods -> goods.getAmount() > 0).collect(Collectors.toList());
+                String description = Messages.message(colonyTile.getLabel());
+                final String status = getStatusKey();
+                if (status != null) {
+                    description += " – " + Messages.message(status);
+                }
+                for (AbstractGoods goods : production) {
+                    description += " · " + Messages.message(goods.getLabel());
+                }
+                setToolTipText(description);
+
+                for (Unit unit : colonyTile.getUnitList()) {
+                    UnitLabel label = new UnitLabel(getFreeColClient(), unit, true, true);
+                    BufferedImage image = lib.getSmallerUnitImage(unit);
+                    label.setIcon(new ImageIcon(image));
+                    label.setBorder(null);
+                    label.setBounds(getWidth() * 5 / 12 - image.getWidth() / 2,
+                        getHeight() * 3 / 4 - image.getHeight(), image.getWidth(), image.getHeight());
+                    label.setDescriptionLabel(description + " [" + unit.getDescription(Unit.UnitLabelType.NATIONAL) + "]");
                     if (ColonyPanel.this.isEditable()) {
                         label.setTransferHandler(defaultTransferHandler);
                         label.addMouseListener(pressListener);
+                        label.addMouseListener(new MouseAdapter() {
+                            @Override
+                            public void mouseClicked(MouseEvent event) {
+                                if (SwingUtilities.isLeftMouseButton(event) && event.getClickCount() == 1) {
+                                    selectResident(unit);
+                                }
+                            }
+                        });
                     }
-                    super.add(label);
+                    add(label);
                 }
-                updateDescriptionLabel(label);
-                if (this.colonyTile.isColonyCenterTile()) {
-                    setLayout(new GridLayout(2, 1));
-                    ProductionInfo info
-                        = colony.getProductionInfo(this.colonyTile);
-                    if (info != null) {
-                        for (AbstractGoods ag : info.getProduction()) {
-                            ProductionLabel productionLabel
-                                = new ProductionLabel(fcc, ag);
-                            productionLabel.addMouseListener(pressListener);
-                            add(productionLabel);
-                        }
+                repaint();
+            }
+
+            private String getStatusKey() {
+                switch (colonyTile.getNoWorkReason()) {
+                case NONE: case COLONY_CENTER:
+                    return null;
+                case CLAIM_REQUIRED:
+                    return colony.getOwner().getLandPrice(colonyTile.getWorkTile()) > 0
+                        ? "claimLandAction.name" : null;
+                case MISSING_ABILITY:
+                    return colonyTile.getWorkTile().isLand()
+                        ? "colonyPanel.workTile.unavailable" : "colonyPanel.workTile.docksRequired";
+                default:
+                    return "colonyPanel.workTile.occupied";
+                }
+            }
+
+            private void paintTileState(Graphics2D g) {
+                final Rectangle r = getBounds();
+                final ImageLibrary lib = getImageLibrary();
+                final int pad = lib.scaleInt(2);
+                final java.awt.Polygon outline = new java.awt.Polygon(
+                    new int[]{r.x + r.width / 2, r.x + r.width - pad, r.x + r.width / 2, r.x + pad},
+                    new int[]{r.y + pad, r.y + r.height / 2, r.y + r.height - pad, r.y + r.height / 2}, 4);
+                final String status = getStatusKey();
+                if (status != null && colonyTile.isEmpty()) {
+                    final boolean claimable = colonyTile.getNoWorkReason() == NoAddReason.CLAIM_REQUIRED;
+                    final Color tint = ImageLibrary.getColor(claimable ? "color.parchment.button" : "color.palette.RedMuted");
+                    g.setColor(new Color(29, 19, 13, 135));
+                    g.fill(outline);
+                    g.setColor(tint);
+                    g.setStroke(new BasicStroke(lib.getScaleFactor()));
+                    g.draw(outline);
+                    final Unit occupier = colonyTile.getOccupyingUnit();
+                    int textCenter = r.x + r.width / 2;
+                    if (occupier != null) {
+                        final BufferedImage unit = lib.getSmallerUnitImage(occupier);
+                        g.drawImage(unit, r.x + r.width / 3 - unit.getWidth() / 2,
+                            r.y + r.height / 2 - unit.getHeight() / 2, null);
+                        textCenter = r.x + 5 * r.width / 8;
                     }
+                    String text = Messages.message(status);
+                    g.setFont(lib.getScaledFont("normal-plain-small", text));
+                    FontMetrics metrics = g.getFontMetrics();
+                    g.drawString(text, textCenter - metrics.stringWidth(text) / 2,
+                        r.y + r.height / 2 + (metrics.getAscent() - metrics.getDescent()) / 2);
+                }
+                if (residentSelection != null && residentSelection.getLocation() == colonyTile) {
+                    g.setColor(ImageLibrary.getColor("color.palette.BrownDarkest"));
+                    g.setStroke(new BasicStroke(3 * lib.getScaleFactor()));
+                    g.draw(outline);
+                    g.setColor(ImageLibrary.getColor("color.parchment.button"));
+                    g.setStroke(new BasicStroke(1.5f * lib.getScaleFactor()));
+                    g.draw(outline);
+                }
+            }
+
+            private void paintProduction(Graphics2D g) {
+                if (production.isEmpty()) return;
+                final ImageLibrary lib = getImageLibrary();
+                final Dimension iconSize = lib.scale(new Dimension(20, 17));
+                final int gap = lib.scaleInt(3);
+                final int inset = lib.scaleInt(5);
+                final int height = lib.scaleInt(22);
+                final int corner = lib.scaleInt(5);
+                final FontMetrics metrics = g.getFontMetrics();
+                final int[] widths = new int[production.size()];
+                int totalWidth = -gap;
+                for (int i = 0; i < production.size(); i++) {
+                    widths[i] = 2 * inset + iconSize.width + gap
+                        + metrics.stringWidth("+" + production.get(i).getAmount());
+                    totalWidth += widths[i] + gap;
+                }
+                final int center = getX() + getWidth() * (colonyTile.isColonyCenterTile() ? 3 : 4) / 6;
+                int x = Math.max(0, Math.min(TilesPanel.this.getWidth() - totalWidth, center - totalWidth / 2));
+                final int y = getY() + getHeight() / 2 + lib.scaleInt(4);
+                for (int i = 0; i < production.size(); i++) {
+                    final AbstractGoods goods = production.get(i);
+                    final int width = widths[i];
+                    g.setColor(ImageLibrary.getColor("color.palette.BrownDarkest"));
+                    g.fillRoundRect(x, y, width, height, corner, corner);
+                    g.setColor(ImageLibrary.getColor("color.palette.BrownLight"));
+                    g.setStroke(new BasicStroke(lib.getScaleFactor()));
+                    g.drawRoundRect(x, y, width, height, corner, corner);
+                    final BufferedImage icon = lib.getGoodsTypeImage(goods.getType(), iconSize);
+                    g.drawImage(icon, x + inset + (iconSize.width - icon.getWidth()) / 2,
+                        y + (height - icon.getHeight()) / 2, null);
+                    g.setColor(ImageLibrary.getColor("color.parchment.paper"));
+                    g.drawString("+" + goods.getAmount(), x + inset + iconSize.width + gap,
+                        y + (height + metrics.getAscent() - metrics.getDescent()) / 2);
+                    x += width + gap;
                 }
             }
 
@@ -2631,26 +2782,6 @@ public final class ColonyPanel extends PortPanel
              */
             public ColonyTile getColonyTile() {
                 return this.colonyTile;
-            }
-
-            /**
-             * Updates the description label, which is a tooltip with
-             * the terrain type, road and plow indicator, if any.
-             *
-             * If a unit is on it update the tooltip of it instead.
-             *
-             * @param unitLabel The {@code UnitLabel} to update.
-             */
-            private void updateDescriptionLabel(UnitLabel unitLabel) {
-                String tileMsg = Messages.message(this.colonyTile.getLabel());
-                if (unitLabel == null) {
-                    setToolTipText(tileMsg);
-                } else {
-                    final Unit unit = unitLabel.getUnit();
-                    unitLabel.setDescriptionLabel(tileMsg + " ["
-                        + unit.getDescription(Unit.UnitLabelType.NATIONAL)
-                        + "]");
-                }
             }
 
             /**
@@ -2669,7 +2800,7 @@ public final class ColonyPanel extends PortPanel
                     NoClaimReason claim
                         = player.canClaimForSettlementReason(tile);
                     switch (claim) {
-                    case NONE: case NATIVES:
+                    case NONE: case NATIVES: case PEACE:
                         if (igc().claimTile(tile, colony)
                             && tile.getOwningSettlement() == colony) {
                             logger.info("Colony " + colony.getName()
@@ -2742,7 +2873,6 @@ public final class ColonyPanel extends PortPanel
                     if (comp instanceof UnitLabel) {
                         UnitLabel label = (UnitLabel)comp;
                         if (!tryWork(label.getUnit())) return null;
-                        label.setSmall(false);
                     } else {
                         logger.warning("An invalid component was dropped"
                                        + " on this ASingleTilePanel.");

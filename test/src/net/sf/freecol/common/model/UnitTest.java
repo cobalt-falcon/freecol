@@ -81,10 +81,6 @@ public class UnitTest extends FreeColTestCase {
         = spec().getUnitType("model.unit.seasonedScout");
     private static final UnitType treasureTrainType
         = spec().getUnitType("model.unit.treasureTrain");
-    private static final UnitType revengerType
-        = spec().getUnitType("model.unit.revenger");
-    private static final UnitType undeadType
-        = spec().getUnitType("model.unit.undead");
     private static final UnitType veteranSoldierType
         = spec().getUnitType("model.unit.veteranSoldier");
     private static final UnitType wagonType
@@ -242,8 +238,6 @@ public class UnitTest extends FreeColTestCase {
         assertEquals(2, frigate.getLineOfSight());
         assertTrue(frigate.hasAbility(Ability.NAVAL_UNIT));
 
-        Unit revenger = new ServerUnit(game, tile, player, revengerType);
-        assertEquals(3, revenger.getLineOfSight());
 
         Unit colonist = new ServerUnit(game, tile, player, colonistType);
         assertEquals(1, colonist.getLineOfSight());
@@ -258,7 +252,6 @@ public class UnitTest extends FreeColTestCase {
         player.addFather(father);
 
         assertEquals(2, frigate.getLineOfSight());  // should not increase
-        assertEquals(4, revenger.getLineOfSight()); // should get +1 bonus
         assertEquals(3, colonist.getLineOfSight()); // should get +1 bonus
     }
 
@@ -343,9 +336,6 @@ public class UnitTest extends FreeColTestCase {
         assertTrue(braveType.isAvailableTo(indian));
         assertFalse(braveType.isAvailableTo(european));
 
-        assertFalse(undeadType.isAvailableTo(king));
-        assertFalse(undeadType.isAvailableTo(indian));
-        assertFalse(undeadType.isAvailableTo(european));
 
         european.addAbility(new Ability(Ability.INDEPENDENCE_DECLARED));
         assertTrue(colonialRegularType.isAvailableTo(european));

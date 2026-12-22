@@ -649,6 +649,36 @@ public class MapTest extends FreeColTestCase {
             path.getTransportDropNode());
     }
 
+    public void testEuropeRoutesTrackUsableCrossings() {
+        Game game = getStandardGame();
+        Map map = getCoastTestMap(plainsType, true);
+        game.changeMap(map);
+        Player dutch = game.getPlayerByNationId("model.nation.dutch");
+        Europe europe = dutch.getEurope();
+        Tile ocean = map.getTile(13, 2);
+        Tile crossing = map.getTile(19, 2);
+        Unit ship = new ServerUnit(game, ocean, dutch, galleonType);
+        for (Tile tile : map) tile.setMoveToEurope(tile == crossing);
+        dutch.setEntryTile(crossing);
+
+        crossing.setExplored(dutch, false);
+        assertNull(ship.findPath(europe, ocean));
+        assertNull(ship.findPath(ocean, europe));
+
+        crossing.setExplored(dutch, true);
+        assertNotNull(ship.findPath(europe, ocean));
+        assertNotNull(ship.findPath(ocean, europe));
+
+        Player english = game.getPlayerByNationId("model.nation.english");
+        Unit blocker = new ServerUnit(game, crossing, english, galleonType);
+        assertNull(ship.findPath(europe, ocean));
+        assertNull(ship.findPath(ocean, europe));
+
+        blocker.setLocation(map.getTile(19, 11));
+        assertNotNull(ship.findPath(europe, ocean));
+        assertNotNull(ship.findPath(ocean, europe));
+    }
+
     public void testCopy() {
         Game game = getStandardGame();
         Map map = getTestMap();

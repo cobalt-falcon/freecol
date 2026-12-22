@@ -187,8 +187,11 @@ public class ConstructionPanel extends MigPanel
             final JPanel infoPanel = new JPanel(new MigLayout("wrap 1", "[center]"));
             infoPanel.setOpaque(false);
             
-            final Image image = lib.getSmallBuildableTypeImageWithWithSize(buildable, colony.getOwner(), new Dimension(lib.scaleInt(100), lib.scaleInt(96)));
-            add(new JLabel(new ImageIcon(image)), "spany");
+            final JLabel image = new JLabel();
+            final Dimension imageSize = new Dimension(lib.scaleInt(100), lib.scaleInt(96));
+            image.setIcon(new net.sf.freecol.client.gui.PreparedImageIcon(
+                () -> lib.requestConstructionImage(buildable, colony.getOwner(), imageSize), image));
+            add(image, "spany");
             
             final JLabel label0 = Utility.localizedLabel(buildable.getCurrentlyBuildingLabel());
             label0.setFont(fontTitle);

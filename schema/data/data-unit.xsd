@@ -79,6 +79,14 @@
     <xs:attribute name="unitType" type="xs:string" use="required"/>
     <xs:attribute name="movesLeft" type="xs:int" use="required"/>
     <xs:attribute name="state" type="UnitState" use="required"/>
+    <xs:attribute name="facing" use="optional">
+      <xs:simpleType>
+        <xs:restriction base="xs:string">
+          <xs:enumeration value="e"/>
+          <xs:enumeration value="w"/>
+        </xs:restriction>
+      </xs:simpleType>
+    </xs:attribute>
     <xs:attribute name="role" type="RoleId" use="required"/>
     <!-- @compat 0.11.x To Become Required -->
     <xs:attribute name="roleCount" type="xs:int" use="optional"/>

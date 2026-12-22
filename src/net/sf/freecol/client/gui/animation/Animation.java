@@ -23,6 +23,7 @@ import java.awt.Point;
 import javax.swing.JLabel;
 import java.util.List;
 
+import net.sf.freecol.common.model.Direction;
 import net.sf.freecol.common.model.Tile;
 import net.sf.freecol.common.model.Unit;
 
@@ -66,6 +67,10 @@ public abstract class Animation {
      */
     public Unit getUnit() {
         return this.unit;
+    }
+
+    public Direction getFacing() {
+        return unit.getFacing();
     }
 
     /**

@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- One rules type per file; see data/base/how-to.md, "Rules folders". -->
+<unit-types>
+  <unit-type id="model.unit.frigate" extends="ship" price="5000"
+             offence="16" defence="16" movement="18"
+             line-of-sight="2" space="4" spaceTaken="32" hit-points="6"
+             score-value="6">
+    <required-goods id="model.goods.hammers"
+                    value="512"/>
+    <required-goods id="model.goods.tools"
+                    value="200"/>
+    <ability id="model.ability.captureGoods"
+             value="true"/>
+    <ability id="model.ability.supportUnit"
+             value="true"/>
+  </unit-type>
+</unit-types>

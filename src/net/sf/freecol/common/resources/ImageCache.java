@@ -23,9 +23,14 @@ import java.awt.Dimension;
 import java.awt.image.BufferedImage;
 import java.lang.ref.ReferenceQueue;
 import java.lang.ref.SoftReference;
-import java.util.HashMap;
+import java.util.Arrays;
+import java.util.LinkedHashMap;
+import java.util.Iterator;
 import java.util.Map;
 import java.util.concurrent.Callable;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CompletionException;
+import java.util.function.Function;
 import java.util.logging.Level;
 import java.util.logging.Logger;
 
@@ -47,20 +52,62 @@ public class ImageCache {
     private final Map<Long, BufferedImage> cache;
     private final Map<Long, CacheSoftReference<Long, BufferedImage>> lowPriorityCache;
     private final ReferenceQueue<BufferedImage> lowPriorityCacheReferenceQueue = new ReferenceQueue<>();
-    private final CacheCleanupThread cleanupThread = new CacheCleanupThread();
+    // Keep useful zoom levels without retaining an unbounded history of wheel sizes.
+    private final long cacheLimit = Math.min(128L << 20, Runtime.getRuntime().maxMemory() / 8);
+    private final long lowPriorityCacheLimit = Math.min(64L << 20, Runtime.getRuntime().maxMemory() / 16);
     
     private long cacheSize = 0;
     private long lowPriorityCacheSize = 0;
+    private long generation;
+
+    /** A resource/cache revision captured before a preparation pipeline starts. */
+    public static final class Generation {
+        private final ImageCache owner;
+        private final long cache, resources;
+        private Generation(ImageCache owner, long cache, long resources) {
+            this.owner = owner; this.cache = cache; this.resources = resources;
+        }
+    }
+
+    public synchronized Generation captureGeneration() {
+        return new Generation(this, generation, ResourceManager.getResourceVersion());
+    }
+
+    public synchronized boolean isCurrent(Generation token) {
+        return token.owner == this && token.cache == generation
+            && token.resources == ResourceManager.getResourceVersion();
+    }
+
+    /** A fixed-size, nonblocking image result. Visible views retain their ready image. */
+    public final class PreparedImage {
+        private final Generation token;
+        private final Dimension size;
+        private final CompletableFuture<BufferedImage> result;
+        private BufferedImage empty;
+        private PreparedImage(Generation token, Dimension size, CompletableFuture<BufferedImage> result) {
+            this.token = token; this.size = new Dimension(size); this.result = result;
+        }
+        public Dimension getSize() { return new Dimension(size); }
+        public boolean isCurrent() { return ImageCache.this.isCurrent(token); }
+        public boolean isReady() { return result.isDone() && !result.isCompletedExceptionally(); }
+        public CompletableFuture<BufferedImage> completion() { return result; }
+        public BufferedImage getImage() {
+            try {
+                BufferedImage ready = result.getNow(null);
+                if (ready != null) return ready;
+            } catch (CompletionException | java.util.concurrent.CancellationException ignored) {}
+            if (empty == null) empty = new BufferedImage(Math.max(1, size.width), Math.max(1, size.height), BufferedImage.TYPE_INT_ARGB);
+            return empty;
+        }
+    }
 
 
     /**
      * Initialize this image cache.
      */
     public ImageCache() {
-        this.cache = new HashMap<>();
-        this.lowPriorityCache = new HashMap<>();
-        
-        cleanupThread.start();
+        this.cache = new LinkedHashMap<>(64, .75f, true);
+        this.lowPriorityCache = new LinkedHashMap<>(64, .75f, true);
     }
 
 
@@ -134,6 +181,12 @@ public class ImageCache {
                                          final Dimension size,
                                          final boolean grayscale,
                                          final int variation) {
+        return getCachedImage(ir, size, grayscale, variation, captureGeneration());
+    }
+
+    public BufferedImage getCachedImage(final ImageResource ir, final Dimension size,
+            final boolean grayscale, final int variation, Generation token) {
+        if (!isCurrent(token)) return null;
 
         final long cacheKey = imageHash(ir.getCachingKey(), size, grayscale, variation);
         final BufferedImage cached = searchCaches(cacheKey);
@@ -142,7 +195,7 @@ public class ImageCache {
         }
 
         BufferedImage image = ir.getImage(variation, size, grayscale);
-        placeImageInCache(cacheKey, image);
+        synchronized (this) { if (isCurrent(token)) placeImageInCache(cacheKey, image); }
         return image;
     }
     
@@ -151,6 +204,13 @@ public class ImageCache {
             final boolean grayscale,
             final int variation,
             Callable<BufferedImage> imageCreator) {
+        return getCachedImageOrGenerate(key, size, grayscale, variation, imageCreator, captureGeneration());
+    }
+
+    public BufferedImage getCachedImageOrGenerate(final String key, final Dimension size,
+            final boolean grayscale, final int variation, Callable<BufferedImage> imageCreator,
+            Generation token) {
+        if (!isCurrent(token)) return null;
         
         final long cacheKey = imageHash(key, size, grayscale, variation);
         final BufferedImage cached = searchCaches(cacheKey);
@@ -160,7 +220,8 @@ public class ImageCache {
         
         try {
             final BufferedImage image = imageCreator.call();
-            placeImageInLowPriorityCache(cacheKey, image);
+            if (image == null) return null;
+            synchronized (this) { if (isCurrent(token)) placeImageInLowPriorityCache(cacheKey, image); }
             return image;
         } catch (Exception e) {
             logger.log(Level.WARNING, "Exception while producing image", e);
@@ -168,7 +229,8 @@ public class ImageCache {
         }
     }
     
-    private BufferedImage searchCaches(long cacheKey) {
+    private synchronized BufferedImage searchCaches(long cacheKey) {
+        drainClearedReferences();
         BufferedImage image = this.cache.get(cacheKey);
         if (image != null) {
             return image;
@@ -185,21 +247,44 @@ public class ImageCache {
         return (ref != null) ? ref.get() : null;
     }
     
-    private void placeImageInCache(long hashKey, BufferedImage image) {
-        if (image != null) {
-            this.cache.put(hashKey, image);
-            cacheSize += image.getWidth() * image.getHeight() * 4;
-            debugPrintCacheSizes();
+    private synchronized void placeImageInCache(long hashKey, BufferedImage image) {
+        if (image == null) return;
+        BufferedImage previous = cache.put(hashKey, image);
+        cacheSize += imageBytes(image) - (previous == null ? 0 : imageBytes(previous));
+        Iterator<BufferedImage> entries = cache.values().iterator();
+        while (cacheSize > cacheLimit && entries.hasNext()) {
+            cacheSize -= imageBytes(entries.next());
+            entries.remove();
         }
+        debugPrintCacheSizes();
     }
-    
-    private void placeImageInLowPriorityCache(long hashKey, BufferedImage image) {
-        if (image != null) {
-            final long size = image.getWidth() * image.getHeight() * 4;
-            final CacheSoftReference<Long, BufferedImage> ref = new CacheSoftReference<>(hashKey, size, image, lowPriorityCacheReferenceQueue);
-            this.lowPriorityCache.put(hashKey, ref);
-            lowPriorityCacheSize += size;
-            debugPrintCacheSizes();
+
+    private synchronized void placeImageInLowPriorityCache(long hashKey, BufferedImage image) {
+        if (image == null) return;
+        drainClearedReferences();
+        long size = imageBytes(image);
+        CacheSoftReference<Long, BufferedImage> previous = lowPriorityCache.put(hashKey,
+            new CacheSoftReference<>(hashKey, size, image, lowPriorityCacheReferenceQueue));
+        lowPriorityCacheSize += size - (previous == null ? 0 : previous.getSize());
+        Iterator<CacheSoftReference<Long, BufferedImage>> entries = lowPriorityCache.values().iterator();
+        while (lowPriorityCacheSize > lowPriorityCacheLimit && entries.hasNext()) {
+            lowPriorityCacheSize -= entries.next().getSize();
+            entries.remove();
+        }
+        debugPrintCacheSizes();
+    }
+
+    private static long imageBytes(BufferedImage image) {
+        return (long) image.getWidth() * image.getHeight() * 4;
+    }
+
+    /** No permanent thread per cache; stale references are drained when the cache is used. */
+    private void drainClearedReferences() {
+        CacheSoftReference<?, ?> reference;
+        while ((reference = (CacheSoftReference<?, ?>) lowPriorityCacheReferenceQueue.poll()) != null) {
+            if (lowPriorityCache.remove(reference.getKey(), reference)) {
+                lowPriorityCacheSize -= reference.getSize();
+            }
         }
     }
 
@@ -210,6 +295,84 @@ public class ImageCache {
     }
 
     // Public interface
+
+    /** Dimensions for layout, without loading or inserting any pixel images. */
+    public Dimension getScaledImageSize(final String key, final float scale) {
+        return getImageResource(key).getScaledImageSize(scale);
+    }
+
+    private static Dimension scaledRequest(ImageResource resource, float scale) {
+        Dimension base = resource.getImageSize();
+        return base == null ? null : new Dimension(Math.round(base.width * scale), Math.round(base.height * scale));
+    }
+
+    /** Synchronous worker implementation using a captured resource, never the live model. */
+    public BufferedImage getScaledImage(ImageResource resource, float scale, boolean grayscale, Generation token) {
+        Dimension requested = scaledRequest(resource, scale);
+        resource.getScaledImageSize(scale); // Publish metadata before entering a pixel-decode lock.
+        return requested == null ? null : getCachedImage(resource, requested, grayscale, 0, token);
+    }
+
+    private Object preparationKey(Object request, Generation token) {
+        return Arrays.asList(this, token.cache, token.resources, request);
+    }
+
+    private CompletableFuture<BufferedImage> prepareScaled(ImageResource resource, float scale,
+            boolean grayscale, int priority, Generation token) {
+        return ImagePreparationService.shared().submit(
+            preparationKey(Arrays.asList("scaled", resource, scale, grayscale), token), priority,
+            () -> isCurrent(token), () -> {
+                BufferedImage image = getScaledImage(resource, scale, grayscale, token);
+                if (image == null) throw new IllegalStateException("Image preparation failed: " + resource.getResourceLocator());
+                return image;
+            });
+    }
+
+    /** Queue useful work without reading headers or pixels on the requesting thread. */
+    public CompletableFuture<BufferedImage> prepareScaledImage(String key, float scale, boolean grayscale) {
+        Generation token = captureGeneration();
+        return prepareScaled(getImageResource(key), scale, grayscale, ImagePreparationService.PREFETCH, token);
+    }
+
+    public void prepareImageMetadata(String key, float scale) {
+        Generation token = captureGeneration(); ImageResource resource = getImageResource(key);
+        ImagePreparationService.shared().submit(preparationKey(Arrays.asList("metadata", resource, scale), token),
+            ImagePreparationService.PREFETCH, () -> isCurrent(token), () -> resource.getScaledImageSize(scale));
+    }
+
+    /** Ask for a visible image; an unfinished result reserves its exact footprint. */
+    public PreparedImage requestScaledImage(String key, float scale, boolean grayscale) {
+        Generation token = captureGeneration(); ImageResource resource = getImageResource(key);
+        Dimension requested = scaledRequest(resource, scale);
+        BufferedImage ready = requested == null ? null : searchCaches(imageHash(resource.getCachingKey(), requested, grayscale, 0));
+        if (ready != null) return new PreparedImage(token, new Dimension(ready.getWidth(), ready.getHeight()), CompletableFuture.completedFuture(ready));
+        Dimension size = resource.getScaledImageSize(scale);
+        if (size == null) size = new Dimension(1, 1);
+        return new PreparedImage(token, size, prepareScaled(resource, scale, grayscale, ImagePreparationService.VISIBLE, token));
+    }
+
+    /** Shared preparation also supports pure derived images such as construction previews. */
+    public PreparedImage requestGeneratedImage(String key, Dimension size, Function<Generation, BufferedImage> factory) {
+        Generation token = captureGeneration(); Dimension target = new Dimension(size);
+        BufferedImage ready = searchCaches(imageHash(key, target, false, 0));
+        if (ready != null) return new PreparedImage(token, target, CompletableFuture.completedFuture(ready));
+        CompletableFuture<BufferedImage> future = prepareGeneratedImage(key, target, factory, ImagePreparationService.VISIBLE, token);
+        return new PreparedImage(token, target, future);
+    }
+
+    public void prepareGeneratedImage(String key, Dimension size, Function<Generation, BufferedImage> factory) {
+        prepareGeneratedImage(key, new Dimension(size), factory, ImagePreparationService.PREFETCH, captureGeneration());
+    }
+
+    private CompletableFuture<BufferedImage> prepareGeneratedImage(String key, Dimension size,
+            Function<Generation, BufferedImage> factory, int priority, Generation token) {
+        return ImagePreparationService.shared().submit(preparationKey(Arrays.asList("generated", key, size.width, size.height), token),
+            priority, () -> isCurrent(token), () -> {
+                BufferedImage image = getCachedImageOrGenerate(key, size, false, 0, () -> factory.apply(token), token);
+                if (image == null) throw new IllegalStateException("Derived image preparation failed: " + key);
+                return image;
+            });
+    }
 
     /**
      * Get the image specified by the given name, scale and grayscale.
@@ -222,6 +385,7 @@ public class ImageCache {
     public BufferedImage getScaledImage(final String key,
                                         final float scale,
                                         boolean grayscale) {
+        final Generation token = captureGeneration();
         final ImageResource ir = getImageResource(key);
         final BufferedImage image = ir.getImage();
         // Shortcut trivial cases
@@ -229,7 +393,7 @@ public class ImageCache {
 
         Dimension d = new Dimension(Math.round(image.getWidth() * scale),
                                     Math.round(image.getHeight() * scale));
-        return getCachedImage(ir, d, grayscale, 0);
+        return getCachedImage(ir, d, grayscale, 0, token);
     }
 
     /**
@@ -275,33 +439,17 @@ public class ImageCache {
     /**
      * Clear this cache.
      */
-    public void clear() {
+    public synchronized void clear() {
+        generation++;
         this.cache.clear();
         this.cacheSize = 0;
         
         clearLowPriorityCache();
     }
     
-    public void clearLowPriorityCache() {
+    public synchronized void clearLowPriorityCache() {
         this.lowPriorityCache.clear();
         this.lowPriorityCacheSize = 0;
-    }
-    
-    private final class CacheCleanupThread extends Thread {
-        @Override
-        public void run() {
-            try {
-                while (true) {
-                    @SuppressWarnings("unchecked")
-                    final CacheSoftReference<Long,BufferedImage> ref = (CacheSoftReference<Long,BufferedImage>) lowPriorityCacheReferenceQueue.remove();
-                    if (ref == null) {
-                        continue;
-                    }
-                    lowPriorityCacheSize -= ref.getSize();
-                    lowPriorityCache.remove(ref.getKey());
-                }
-            } catch (InterruptedException e) {}
-        }
     }
     
     private final class CacheSoftReference<K, V> extends SoftReference<V> {

@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<building-types>
+  <building-type id="model.building.pirateHarbour" workplaces="0" upkeep="0">
+    <required-ability id="model.ability.pirateHarbour"/>
+    <ability id="model.ability.tradeShips" value="true"/>
+    <ability id="model.ability.export" value="true"/>
+    <production unattended="true">
+      <input goods-type="model.goods.sugar" value="2"/>
+      <output goods-type="model.goods.rum" value="6"/>
+    </production>
+  </building-type>
+</building-types>

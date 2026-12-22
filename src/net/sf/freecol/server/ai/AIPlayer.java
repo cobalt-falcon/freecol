@@ -149,16 +149,32 @@ public abstract class AIPlayer extends AIObject {
     }
 
     /**
-     * Gets the advantage of this AI player from the nation type.
+     * An AI preference of a nation type, from the rules.
      *
-     * @return A short string stating the national advantage.
+     * @param type The nation type (may be null).
+     * @param id The preference, e.g. "military".
+     * @param otherwise The value when not declared.
+     * @return The preference as a number.
      */
-    protected String getAIAdvantage() {
-        final String prefix = "model.nationType.";
-        String id = (player == null || player.getNationType() == null) ? ""
-            : player.getNationType().getId();
-        return (id.startsWith(prefix)) ? id.substring(prefix.length())
-            : "";
+    protected static double getAIPreference(net.sf.freecol.common.model.NationType type,
+                                            String id, double otherwise) {
+        if (!(type instanceof net.sf.freecol.common.model.EuropeanNationType)) return otherwise;
+        String v = ((net.sf.freecol.common.model.EuropeanNationType)type).getAIPreference(id);
+        if (v == null) return otherwise;
+        if ("true".equalsIgnoreCase(v.trim())) return 1.0;
+        if ("false".equalsIgnoreCase(v.trim())) return 0.0;
+        try { return Double.parseDouble(v.trim()); } catch (NumberFormatException e) { return otherwise; }
+    }
+
+    /**
+     * A weight preference of this player's nation type.
+     *
+     * @param id The preference.
+     * @param otherwise The value when not declared.
+     * @return The weight.
+     */
+    public double getAIWeight(String id, double otherwise) {
+        return getAIPreference(player == null ? null : player.getNationType(), id, otherwise);
     }
 
     /**
@@ -255,8 +271,21 @@ public abstract class AIPlayer extends AIObject {
      * @return The new {@code Stance}.
      */
     protected Stance determineStance(Player other) {
-        return player.getStance(other)
+        final Stance bound = getBoundStance(other);
+        return (bound != null) ? bound : player.getStance(other)
             .getStanceFromTension(player.getTension(other));
+    }
+
+    /**
+     * Get the stance that we are bound to.  A war begins when we meet.
+     *
+     * @param other The other {@code Player}.
+     * @return The {@code Stance}, or null if we are free to choose.
+     */
+    protected Stance getBoundStance(Player other) {
+        final Stance bound = Player.boundStance(player, other);
+        return (bound == Stance.WAR && !player.hasContacted(other))
+            ? player.getStance(other) : bound;
     }
 
     /**

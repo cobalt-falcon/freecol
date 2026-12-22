@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<unit-types>
+  <unit-type id="model.unit.masterMason" extends="colonist"
+             price="1000" skill="1" expert-production="model.goods.stonework"
+             recruit-probability="1" score-value="4">
+    <modifier id="model.goods.stonework" index="30"
+              type="additive" value="3"/>
+  </unit-type>
+</unit-types>

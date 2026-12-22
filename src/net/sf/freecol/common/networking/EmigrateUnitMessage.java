@@ -113,6 +113,7 @@ public class EmigrateUnitMessage extends AttributeMessage {
             type = MigrationType.NORMAL;
         } else {
             int cost = europe.getCurrentRecruitPrice();
+            if (cost < 0) return serverPlayer.clientError("Recruitment is not available here");
             if (!serverPlayer.checkGold(cost)) {
                 return serverPlayer.clientError("No migrants available at cost "
                     + cost + " for player with "

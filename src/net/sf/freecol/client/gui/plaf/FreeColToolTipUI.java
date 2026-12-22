@@ -37,7 +37,6 @@ import javax.swing.plaf.ComponentUI;
 import javax.swing.plaf.basic.BasicToolTipUI;
 
 import net.sf.freecol.client.gui.ImageLibrary;
-import net.sf.freecol.common.util.ImageUtils;
 
 
 /**
@@ -77,11 +76,11 @@ public class FreeColToolTipUI extends BasicToolTipUI {
     @Override
     public void paint(Graphics g, JComponent c) {
         if (c.isOpaque()) {
-            ImageUtils.drawTiledImage(ImageLibrary.getToolTipBackground(),
+            LAFUtilities.drawTiledImage(ImageLibrary.getToolTipBackground(),
                                       g, c, null);
         }
         
-        g.setColor(Color.BLACK); // FIXME: find out why this is necessary
+        g.setColor(c.getForeground());
 
         Graphics2D graphics = (Graphics2D)g;
         float x = margin;

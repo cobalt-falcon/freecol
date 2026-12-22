@@ -68,11 +68,101 @@ public class Nation extends FreeColSpecObjectType {
     /** Can this nation be selected? */
     private boolean selectable;
 
+    /** A sovereign state from the start, rather than a colony seeking independence. */
+    private boolean independentAtStart;
+
+    public boolean isIndependentAtStart() { return independentAtStart; }
+
+    /** Absence of on-map forces does not automatically eliminate this state. */
+    private boolean survivesWithoutMapUnits;
+
+    public boolean survivesWithoutMapUnits() { return survivesWithoutMapUnits; }
+
+    /**
+     * An outlaw nation: at war with all Europeans it meets, for good, see
+     * {@link Player#boundStance}.
+     */
+    private boolean alwaysAtWar;
+
+    public boolean isAlwaysAtWar() { return alwaysAtWar; }
+
+    /**
+     * Trades with all comers whatever the stance, without a trade
+     * agreement, see {@link Player#tradesDespiteWar}.
+     */
+    private boolean alwaysAllowedToTrade;
+
+    public boolean isAlwaysAllowedToTrade() { return alwaysAllowedToTrade; }
+
+    /**
+     * The food for a new colonist in the colonies of this nation, or
+     * zero for what the unit type asks for.
+     */
+    private int birthFood = 0;
+
+    /**
+     * The food that a colony of this nation needs for a new colonist.
+     *
+     * @return The amount, or zero to follow the unit type.
+     */
+    public int getBirthFood() { return birthFood; }
+
+    /** The identifiers of the unit types that are born, comma separated. */
+    private String birthUnits = null;
+
+    /**
+     * Who joins a colony of this nation when there is food for one more?
+     *
+     * @return A list of {@code UnitType}s with equal chances, empty to
+     *     follow the colony.
+     */
+    public java.util.List<UnitType> getBirthUnits() {
+        final java.util.List<UnitType> ret = new java.util.ArrayList<>();
+        if (birthUnits != null) {
+            for (String id : birthUnits.split("[,;]")) {
+                if (!id.isBlank()) ret.add(getSpecification().getUnitType(id.trim()));
+            }
+        }
+        return ret;
+    }
+
+    private int startingGold;
+    private UnitType preferredShip;
+
+    public int getStartingGold() { return startingGold; }
+    public UnitType getPreferredShip() { return preferredShip; }
+
+    /** How the AI plays this nation, or null to follow the nation type. */
+    private AIProfile aiProfile;
+
+    /**
+     * Get the AI personality of this nation.
+     *
+     * @return The {@code AIProfile}, or null if not configured.
+     */
+    public AIProfile getAIProfile() { return aiProfile; }
+
     /** The REF nation to oppose this nation. */
     private Nation refNation;
 
     /** The preferred starting latitude for this nation. */
     private int preferredLatitude = 0;
+
+    /**
+     * How a native nation lives: in fewer, larger settlements (some
+     * medium, one or two large) or in more, smaller ones (several small,
+     * one or two medium).  Null for Europeans, or in an older save until
+     * filled from the nation settings.
+     */
+    public static final String FEWER_LARGER = "fewerLarger",
+                               MORE_SMALLER = "moreSmaller";
+    private String settlementPattern = null;
+
+    /**
+     * Is this native nation nomadic: do its settlements move now and
+     * then (2026-12-13)?  Null when not set (an older save).
+     */
+    private Boolean nomadic = null;
 
     /** Whether this nation starts on the East coast by default. */
     private boolean startsOnEastCoast = true;
@@ -133,6 +223,12 @@ public class Nation extends FreeColSpecObjectType {
      *
      * @return The REF {@code Nation}, or null if not applicable.
      */
+    /** Cultural origin shared by colonial and royal rules profiles. */
+    public final Nation getCulture() {
+        Nation colonial = getRebelNation();
+        return colonial == null ? this : colonial;
+    }
+
     public final Nation getREFNation() {
         return refNation;
     }
@@ -189,7 +285,7 @@ public class Nation extends FreeColSpecObjectType {
      * @return The name key for the ruler.
      */
     public final String getRulerNameKey() {
-        return Messages.rulerKey(getId());
+        return Messages.rulerKey(getCulture().getId());
     }
 
     /**
@@ -215,7 +311,7 @@ public class Nation extends FreeColSpecObjectType {
         for (int index = 0; index < nations; index++) {
             String nationId = "model.nation."
                 + EUROPEAN_NATIONS.get((start + index) % nations);
-            if (game.getPlayerByNationId(nationId) == null) {
+            if (game.getPlayersByNationId(nationId).isEmpty()) {
                 return Messages.nameKey(nationId);
             }
         }
@@ -227,6 +323,63 @@ public class Nation extends FreeColSpecObjectType {
     // Override FreeColObject
 
     /**
+     * How this native nation lives: {@link #FEWER_LARGER} or
+     * {@link #MORE_SMALLER}.  Defaults to more, smaller settlements.
+     *
+     * @return The settlement pattern.
+     */
+    public String getSettlementPattern() {
+        return (settlementPattern == null) ? MORE_SMALLER : settlementPattern;
+    }
+
+    /**
+     * Has the settlement pattern been set (from the rules or a save)?
+     *
+     * @return True if set.
+     */
+    public boolean hasSettlementPattern() {
+        return settlementPattern != null;
+    }
+
+    /**
+     * Set the settlement pattern.
+     *
+     * @param pattern {@link #FEWER_LARGER} or {@link #MORE_SMALLER}.
+     */
+    public void setSettlementPattern(String pattern) {
+        this.settlementPattern = (FEWER_LARGER.equals(pattern)
+            || MORE_SMALLER.equals(pattern)) ? pattern : null;
+    }
+
+    /**
+     * Is this a nomadic native nation, whose settlements move now and
+     * then to a new place a few tiles away?
+     *
+     * @return True if nomadic.
+     */
+    public boolean isNomadic() {
+        return nomadic != null && nomadic;
+    }
+
+    /**
+     * Has the nomadic flag been set (from the rules or a save)?
+     *
+     * @return True if set.
+     */
+    public boolean hasNomadic() {
+        return nomadic != null;
+    }
+
+    /**
+     * Set the nomadic flag.
+     *
+     * @param nomadic True for a nomadic nation.
+     */
+    public void setNomadic(boolean nomadic) {
+        this.nomadic = nomadic;
+    }
+
+    /**
      * {@inheritDoc}
      */
     @Override
@@ -235,8 +388,19 @@ public class Nation extends FreeColSpecObjectType {
         if (o == null || !super.copyIn(o)) return false;
         this.type = o.getType();
         this.selectable = o.isSelectable();
+        this.independentAtStart = o.independentAtStart;
+        this.survivesWithoutMapUnits = o.survivesWithoutMapUnits;
+        this.alwaysAtWar = o.alwaysAtWar;
+        this.alwaysAllowedToTrade = o.alwaysAllowedToTrade;
+        this.startingGold = o.startingGold;
+        this.birthFood = o.birthFood;
+        this.birthUnits = o.birthUnits;
+        this.preferredShip = o.preferredShip;
+        this.aiProfile = o.aiProfile;
         this.refNation = o.getREFNation();
         this.preferredLatitude = o.getPreferredLatitude();
+        this.settlementPattern = o.settlementPattern;
+        this.nomadic = o.nomadic;
         this.startsOnEastCoast = o.getStartsOnEastCoast();
         this.color = o.getColor();
         return true;
@@ -250,6 +414,8 @@ public class Nation extends FreeColSpecObjectType {
     private static final String PREFERRED_LATITUDE_TAG = "preferred-latitude";
     private static final String REF_TAG = "ref";
     private static final String SELECTABLE_TAG = "selectable";
+    private static final String SETTLEMENT_PATTERN_TAG = "settlement-pattern";
+    private static final String NOMADIC_TAG = "nomadic";
     private static final String STARTS_ON_EAST_COAST_TAG = "starts-on-east-coast";
     // @compat 0.11.3
     private static final String OLD_PREFERRED_LATITUDE_TAG = "preferredLatitude";
@@ -267,10 +433,26 @@ public class Nation extends FreeColSpecObjectType {
         xw.writeAttribute(NATION_TYPE_TAG, type);
 
         xw.writeAttribute(SELECTABLE_TAG, selectable);
+        if (independentAtStart) xw.writeAttribute("independent-at-start", true);
+        if (survivesWithoutMapUnits) xw.writeAttribute("survives-without-map-units", true);
+        if (alwaysAtWar) xw.writeAttribute("always-at-war", true);
+        if (alwaysAllowedToTrade) xw.writeAttribute("always-allowed-to-trade", true);
+        if (startingGold != 0) xw.writeAttribute("starting-gold", startingGold);
+        if (birthFood != 0) xw.writeAttribute("birth-food", birthFood);
+        if (birthUnits != null) xw.writeAttribute("birth-units", birthUnits);
+        if (preferredShip != null) xw.writeAttribute("preferred-ship", preferredShip);
+
+        if (aiProfile != null) aiProfile.writeAttributes(xw);
 
         xw.writeAttribute(PREFERRED_LATITUDE_TAG, preferredLatitude);
 
         xw.writeAttribute(STARTS_ON_EAST_COAST_TAG, startsOnEastCoast);
+
+        if (settlementPattern != null) {
+            xw.writeAttribute(SETTLEMENT_PATTERN_TAG, settlementPattern);
+        }
+
+        if (nomadic != null) xw.writeAttribute(NOMADIC_TAG, nomadic.booleanValue());
 
         if (refNation != null) xw.writeAttribute(REF_TAG, refNation);
 
@@ -290,6 +472,18 @@ public class Nation extends FreeColSpecObjectType {
                           NationType.class, (NationType)null);
 
         selectable = xr.getAttribute(SELECTABLE_TAG, false);
+        independentAtStart = xr.getAttribute("independent-at-start", false);
+        survivesWithoutMapUnits = xr.getAttribute("survives-without-map-units", false);
+        alwaysAtWar = xr.getAttribute("always-at-war", false);
+        alwaysAllowedToTrade = xr.getAttribute("always-allowed-to-trade", false);
+        startingGold = xr.getAttribute("starting-gold", 0);
+        if (startingGold < 0) throw new XMLStreamException("Negative starting gold");
+        birthFood = xr.getAttribute("birth-food", 0);
+        if (birthFood < 0) throw new XMLStreamException("Negative birth food");
+        birthUnits = xr.getAttribute("birth-units", (String)null);
+        preferredShip = xr.getType(spec, "preferred-ship", UnitType.class, (UnitType)null);
+
+        aiProfile = AIProfile.fromAttributes(a -> xr.getAttribute(a, (String)null));
 
         // @compat 0.11.3
         if (xr.hasAttribute(OLD_PREFERRED_LATITUDE_TAG)) {
@@ -305,10 +499,66 @@ public class Nation extends FreeColSpecObjectType {
         // end @compat 0.11.3
             startsOnEastCoast = xr.getAttribute(STARTS_ON_EAST_COAST_TAG, true);
 
+        setSettlementPattern(xr.getAttribute(SETTLEMENT_PATTERN_TAG, (String)null));
+
+        nomadic = (xr.hasAttribute(NOMADIC_TAG))
+            ? xr.getAttribute(NOMADIC_TAG, false) : null;
+
         refNation = xr.getType(spec, REF_TAG, Nation.class, (Nation)null);
+        if (independentAtStart) refNation = null;
 
         int rgb = xr.getAttribute(COLOR_TAG, UNDEFINED);
         if (rgb != UNDEFINED) setColor(new Color(rgb));
+    }
+
+    /**
+     * Apply rules values from a nations/*.properties file.  Absent keys
+     * keep their current value.
+     *
+     * @param p The settings.
+     * @param nationType The resolved nation type, or null to keep.
+     * @param homeland The resolved homeland, or null to clear when its key is supplied.
+     */
+    public void applySettings(java.util.Properties p, NationType nationType, Nation homeland) {
+        if (nationType != null) this.type = nationType;
+        if (p.containsKey("homeland")) this.refNation = homeland;
+        String v;
+        if ((v = p.getProperty("selectable")) != null) selectable = Boolean.parseBoolean(v.trim());
+        if ((v = p.getProperty("independentAtStart")) != null) independentAtStart = Boolean.parseBoolean(v.trim());
+        if ((v = p.getProperty("survivesWithoutMapUnits")) != null) survivesWithoutMapUnits = Boolean.parseBoolean(v.trim());
+        if ((v = p.getProperty("alwaysAtWar")) != null) alwaysAtWar = Boolean.parseBoolean(v.trim());
+        if ((v = p.getProperty("alwaysAllowedToTrade")) != null) alwaysAllowedToTrade = Boolean.parseBoolean(v.trim());
+        if ((v = p.getProperty("startingGold")) != null) {
+            startingGold = Integer.parseInt(v.trim());
+            if (startingGold < 0) throw new IllegalArgumentException("Negative startingGold for " + getId());
+        }
+        if ((v = p.getProperty("birthFood")) != null) {
+            birthFood = Integer.parseInt(v.trim());
+            if (birthFood < 0) throw new IllegalArgumentException("Negative birthFood for " + getId());
+        }
+        if ((v = p.getProperty("birthUnits")) != null) {
+            birthUnits = v.isBlank() ? null : v.trim();
+            getBirthUnits(); // Fails for an unknown type
+        }
+        if ((v = p.getProperty("preferredShip")) != null)
+            preferredShip = v.isBlank() ? null : getSpecification().getUnitType(v.trim());
+        aiProfile = AIProfile.fromSettings(p::getProperty, aiProfile);
+        if ((v = p.getProperty("abilities")) != null) {
+            getAbilities().map(Ability::getId).distinct().collect(java.util.stream.Collectors.toList())
+                .forEach(this::removeAbilities);
+            for (String id : v.split(";")) if (!id.isBlank()) {
+                Ability ability = new Ability(id.trim(), true);
+                ability.setSource(this);
+                addAbility(ability);
+                getSpecification().addAbility(ability);
+            }
+        }
+        if (independentAtStart) refNation = null;
+        if ((v = p.getProperty("preferredLatitude")) != null) preferredLatitude = Integer.parseInt(v.trim());
+        if ((v = p.getProperty("settlementPattern")) != null) setSettlementPattern(v.trim());
+        if ((v = p.getProperty("nomadic")) != null) nomadic = Boolean.parseBoolean(v.trim());
+        if ((v = p.getProperty("startsOnEastCoast")) != null) startsOnEastCoast = Boolean.parseBoolean(v.trim());
+        if ((v = p.getProperty("color")) != null) setColor(Color.decode(v.trim()));
     }
 
     /**

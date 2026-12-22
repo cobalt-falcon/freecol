@@ -120,6 +120,7 @@ public final class MapViewerState {
             && !unitAnimator.isOutForAnimation(this.activeUnit)) {
             result = this.activeUnit;
         } else if (unitTile.hasSettlement()) {
+            // Ports and garrisons stay hidden unless their unit is selected.
             result = null;
         } else if (this.activeUnit != null
             && this.activeUnit.isOffensiveUnit()) {

@@ -95,8 +95,7 @@ public final class AboutPanel extends FreeColPanel {
         super(freeColClient, null, new MigLayout("wrap"));
 
         // Header with image
-        JLabel apLogoLabel = new JLabel(new ImageIcon(ImageLibrary
-                .getUnscaledImage("image.flavor.Title")));
+        JLabel apLogoLabel = new JLabel(new ImageIcon(ImageLibrary.getUnscaledImage("image.mainmenu.title")));
         add(apLogoLabel, "center");
 
         // Create available Font choices

@@ -128,7 +128,7 @@ public final class ModOptionUI extends OptionUI<ModOption>  {
             label.setToolTipText(Messages.getShortDescription(key));
         }
         
-        final boolean containsSpecification = modFile.hasSpecification();
+        final boolean containsSpecification = modFile.changesGame();
         if (containsSpecification) {
             label.setIcon(new ImageIcon(ResourceManager.getImage("image.ui.includesSpecification")));
         } else {

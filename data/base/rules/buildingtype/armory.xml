@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- One rules type per file; see data/base/how-to.md, "Rules folders". -->
+<building-types>
+  <building-type id="model.building.armory"
+                 priority="400" upkeep="5">
+    <production>
+      <input goods-type="model.goods.tools" value="3"/>
+      <output goods-type="model.goods.muskets" value="3"/>
+    </production>
+    <!-- priority should be less than the colony's build queue -->
+    <required-goods id="model.goods.hammers"
+                    value="52"/>
+    <ability id="model.ability.build"
+             value="true">
+      <scope type="model.unit.artillery"/>
+    </ability>
+  </building-type>
+</building-types>

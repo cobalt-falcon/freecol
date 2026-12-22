@@ -240,6 +240,7 @@ public final class MissionaryMission extends Mission {
         final Unit unit = aiUnit.getUnit();
         return (!unit.isPerson()) ? Mission.UNITNOTAPERSON
             : (unit.getSkillLevel() >= -1
+                && !unit.hasAbility(Ability.ESTABLISH_MISSION)
                 && !unit.hasAbility(Ability.EXPERT_MISSIONARY))
             ? "unit-is-not-subskilled-or-expertMissionary"
             : (unit.isInEurope() || unit.isAtSea()) 

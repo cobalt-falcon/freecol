@@ -148,8 +148,10 @@ public class MissionaryMessage extends AttributeMessage {
         }
 
         // Valid, proceed to denounce/establish.
-        return (denounce)
+        ChangeSet cs = (denounce)
             ? igc(freeColServer).denounceMission(serverPlayer, unit, is)
             : igc(freeColServer).establishMission(serverPlayer, unit, is);
+        serverPlayer.csShowEvent("enteringNativeVillage", is.getName(), cs);
+        return cs;
     }
 }

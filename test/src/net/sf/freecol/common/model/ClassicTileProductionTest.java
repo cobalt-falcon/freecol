@@ -46,7 +46,9 @@ public class ClassicTileProductionTest extends FreeColTestCase {
     private void produceActualResultFile(File actualResultFile) throws FileNotFoundException {
         final Game game = getStandardGame();
         
-        final List<TileImprovementType> tileImprovementColumns = spec().getTileImprovementTypeList();
+        // Forts are settlements, not production improvements: left out.
+        final List<TileImprovementType> tileImprovementColumns = spec().getTileImprovementTypeList()
+            .stream().filter(t -> !Fort.isFortImprovement(t)).collect(java.util.stream.Collectors.toList());
         final String tileImprovementFormatString = tileImprovementColumns.stream().map(t -> "%s;").reduce(String::concat).orElseThrow();
         
         try (PrintWriter out = new PrintWriter(actualResultFile)) {
@@ -224,6 +226,7 @@ public class ClassicTileProductionTest extends FreeColTestCase {
     private List<List<TileImprovementTypeWithMagnitude>> determineTileImprovementPermutations(TileType tileType) {
         final List<TileImprovementType> tileImprovements = spec().getTileImprovementTypeList()
                 .stream()
+                .filter(ti -> !Fort.isFortImprovement(ti))
                 .filter(ti -> ti.isTileTypeAllowed(tileType))
                 .collect(Collectors.toList());
         

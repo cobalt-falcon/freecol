@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- One rules type per file; see data/base/how-to.md, "Rules folders". -->
+<tile-types>
+  <tile-type id="model.tile.prairie"
+             basic-move-cost="3" basic-work-turns="3">
+    <gen humidity-minimum="20" humidity-maximum="50"
+         temperature-minimum="15" temperature-maximum="30"
+         altitude-minimum="1" altitude-maximum="1"/>
+    <production unattended="true">
+      <output goods-type="model.goods.grain" value="3"/>
+      <output goods-type="model.goods.cotton" value="3"/>
+    </production>
+    <production>
+      <output goods-type="model.goods.grain" value="3"/>
+    </production>
+    <production>
+      <output goods-type="model.goods.cotton" value="3"/>
+    </production>
+    <resource type="model.resource.cotton" probability="100"/>
+    <disaster id="model.disaster.tornado" probability="100"/>
+  </tile-type>
+</tile-types>

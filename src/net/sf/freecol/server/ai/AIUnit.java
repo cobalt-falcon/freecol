@@ -54,11 +54,15 @@ import net.sf.freecol.server.ai.mission.EscortUnitMission;
 import net.sf.freecol.server.ai.mission.IdleAtSettlementMission;
 import net.sf.freecol.server.ai.mission.IndianBringGiftMission;
 import net.sf.freecol.server.ai.mission.IndianDemandMission;
+import net.sf.freecol.server.ai.mission.InvasionMission;
 import net.sf.freecol.server.ai.mission.Mission;
 import net.sf.freecol.server.ai.mission.MissionaryMission;
+import net.sf.freecol.server.ai.mission.NativeTradeMission;
+import net.sf.freecol.server.ai.mission.NavalMission;
 import net.sf.freecol.server.ai.mission.PioneeringMission;
 import net.sf.freecol.server.ai.mission.PrivateerMission;
 import net.sf.freecol.server.ai.mission.ScoutingMission;
+import net.sf.freecol.server.ai.mission.SmugglingMission;
 import net.sf.freecol.server.ai.mission.TransportMission;
 import net.sf.freecol.server.ai.mission.UnitSeekAndDestroyMission;
 import net.sf.freecol.server.ai.mission.UnitWanderHostileMission;
@@ -415,6 +419,7 @@ public final class AIUnit extends TransportableAIObject {
         Mission m = getMission();
         if (m instanceof BuildColonyMission
             || m instanceof DefendSettlementMission
+            || m instanceof InvasionMission
             || m instanceof MissionaryMission
             || m instanceof PioneeringMission
             || m instanceof ScoutingMission
@@ -893,8 +898,17 @@ public final class AIUnit extends TransportableAIObject {
         } else if (IndianDemandMission.TAG.equals(tag)) {
             mission = new IndianDemandMission(aiMain, this, xr);
 
+        } else if (InvasionMission.TAG.equals(tag)) {
+            mission = new InvasionMission(aiMain, this, xr);
+
         } else if (MissionaryMission.TAG.equals(tag)) {
             mission = new MissionaryMission(aiMain, this, xr);
+
+        } else if (NativeTradeMission.TAG.equals(tag)) {
+            mission = new NativeTradeMission(aiMain, this, xr);
+
+        } else if (NavalMission.TAG.equals(tag)) {
+            mission = new NavalMission(aiMain, this, xr);
 
         } else if (PioneeringMission.TAG.equals(tag)) {
             mission = new PioneeringMission(aiMain, this, xr);
@@ -904,6 +918,9 @@ public final class AIUnit extends TransportableAIObject {
 
         } else if (ScoutingMission.TAG.equals(tag)) {
             mission = new ScoutingMission(aiMain, this, xr);
+
+        } else if (SmugglingMission.TAG.equals(tag)) {
+            mission = new SmugglingMission(aiMain, this, xr);
 
         } else if (TransportMission.TAG.equals(tag)) {
             mission = new TransportMission(aiMain, this, xr);

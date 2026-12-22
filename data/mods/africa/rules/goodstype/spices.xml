@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<goods-types>
+  <goods-type is-farmed="true" production-weight="2.0" id="model.goods.spices">
+    <market initial-price="7" initial-amount="1500" price-difference="2" />
+  </goods-type>
+</goods-types>

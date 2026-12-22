@@ -143,6 +143,181 @@ public class IndianSettlement extends Settlement implements TradeLocation {
     /** The missionary at this settlement. */
     protected Unit missionary = null;
 
+    /** The three sizes of a native settlement. */
+    public static final String SMALL = "small", MEDIUM = "medium", LARGE = "large";
+
+    /**
+     * The size of this settlement: small, medium or large.  It sets its
+     * territory (radius 1 for small, 2 for medium and large), its
+     * population and how it looks.  Null in an older save until the
+     * server assigns sizes after loading.
+     */
+    private String settlementSize = null;
+
+    /**
+     * How well the settlement is doing (2026-12-13): rises with plenty of
+     * people, food and tribal gold, falls with long hunger and no gold.
+     * At the top it grows a size (or, when large, sends people out to
+     * found a new camp); at the bottom it shrinks a size.  Server only.
+     */
+    private int prosperity = 0;
+
+    /** Last observed size, kept in client and fog-of-war copies. */
+    private String appearanceSize;
+
+    /**
+     * Is a string one of the three sizes?
+     *
+     * @param size The string.
+     * @return True for small, medium or large.
+     */
+    public static boolean isSize(String size) {
+        return SMALL.equals(size) || MEDIUM.equals(size) || LARGE.equals(size);
+    }
+
+    /**
+     * The size of this settlement.  An older settlement without one is
+     * sized by its old type: camps small, villages medium, cities large.
+     *
+     * @return The size: small, medium or large.
+     */
+    public String getSettlementSize() {
+        if (settlementSize != null) return settlementSize;
+        if (appearanceSize != null && getType() == null) return appearanceSize;
+        return legacySize(getType());
+    }
+
+    /**
+     * Does this settlement have a size of its own (and not one guessed
+     * from an older save)?
+     *
+     * @return True if the size was set.
+     */
+    public boolean hasSettlementSize() {
+        return settlementSize != null;
+    }
+
+    /** @return The prosperity counter. */
+    public int getProsperity() {
+        return prosperity;
+    }
+
+    /** @param prosperity The new prosperity counter. */
+    public void setProsperity(int prosperity) {
+        this.prosperity = prosperity;
+    }
+
+    /**
+     * Set the size of this settlement.
+     *
+     * @param size The size: small, medium or large.
+     */
+    public void setSettlementSize(String size) {
+        this.settlementSize = (isSize(size)) ? size : null;
+    }
+
+    /**
+     * The size an older settlement type stood for.
+     *
+     * @param type The {@code SettlementType}.
+     * @return The size.
+     */
+    public static String legacySize(SettlementType type) {
+        if (type == null) return SMALL;
+        String id = type.getId();
+        return (id.contains("inca") || id.contains("aztec") || id.contains("city"))
+            ? LARGE
+            : (id.contains("village")) ? MEDIUM : SMALL;
+    }
+
+    /**
+     * The territory radius of a settlement of a size: small 1, medium and
+     * large 2, capital or not.
+     *
+     * @param size The size.
+     * @return The radius.
+     */
+    public static int radiusOf(String size) {
+        return (SMALL.equals(size)) ? 1 : 2;
+    }
+
+    /**
+     * The population a settlement of a size starts with at least.
+     *
+     * @param size The size.
+     * @return The minimum population.
+     */
+    public static int minimumPopulationOf(String size) {
+        return (LARGE.equals(size)) ? 8 : (MEDIUM.equals(size)) ? 5 : 3;
+    }
+
+    /**
+     * The population a settlement of a size grows to at most.
+     *
+     * @param size The size.
+     * @return The maximum population.
+     */
+    public static int maximumPopulationOf(String size) {
+        return (LARGE.equals(size)) ? 12 : (MEDIUM.equals(size)) ? 8 : 5;
+    }
+
+    /**
+     * The message key of a size's name: camp, village, city.
+     *
+     * @param size The size.
+     * @param plural Plural (lower case) or the name.
+     * @return The message key.
+     */
+    public static String sizeNameKey(String size, boolean plural) {
+        return "model.settlement.native." + (isSize(size) ? size : SMALL)
+            + ((plural) ? ".plural" : ".name");
+    }
+
+    /**
+     * The size most of a nation's settlements have: village for a nation
+     * of fewer, larger settlements, camp otherwise.
+     *
+     * @param nation The {@code Nation}.
+     * @return The usual size.
+     */
+    public static String usualSize(Nation nation) {
+        return (nation != null && Nation.FEWER_LARGER.equals(nation.getSettlementPattern()))
+            ? MEDIUM : SMALL;
+    }
+
+    /** @return The message key of this settlement's kind (camp, village, city). */
+    public String getSizeNameKey() {
+        return sizeNameKey(getSettlementSize(), false);
+    }
+
+    /** @return The minimum population of this settlement. */
+    public int getMinimumPopulation() {
+        return minimumPopulationOf(getSettlementSize());
+    }
+
+    /** @return The maximum population of this settlement. */
+    public int getMaximumPopulation() {
+        return maximumPopulationOf(getSettlementSize());
+    }
+
+    /**
+     * {@inheritDoc}
+     */
+    @Override
+    public int getRadius() {
+        return radiusOf(getSettlementSize());
+    }
+
+    /** Return the public size band, retaining the last observation in client/fog copies. */
+    public String getAppearanceSize() {
+        // A newly explored owned tile may refer to a village that has not
+        // itself been seen. Tile.copyIn deliberately creates an id-only
+        // settlement for that reference, with no owner/type/population yet.
+        if (settlementSize != null) return settlementSize;
+        if (appearanceSize != null) return appearanceSize;
+        return (getType() == null) ? SMALL : legacySize(getType());
+    }
+
     /** Used for monitoring the progress towards creating a convert. */
     protected int convertProgress = 0;
 
@@ -898,7 +1073,7 @@ public class IndianSettlement extends Settlement implements TradeLocation {
 
         // Unit price then is maximum price plus the bonus for the
         // settlement type, reduced by the proportion of goods present.
-        int unitPrice = (GOODS_BASE_PRICE + getType().getTradeBonus())
+        int unitPrice = (GOODS_BASE_PRICE + getTradeBonus())
             * Math.max(0, capacity - current) / capacity;
 
         // But farmed goods are always less interesting.
@@ -953,7 +1128,7 @@ public class IndianSettlement extends Settlement implements TradeLocation {
      * @return A price for the goods.
      */
     private int getMilitaryGoodsPriceToBuy(GoodsType type, int amount) {
-        final int full = GOODS_BASE_PRICE + getType().getTradeBonus();
+        final int full = GOODS_BASE_PRICE + getTradeBonus();
         int required = getWantedGoodsAmount(type);
         if (required == 0) return 0; // Do not pay military price
 
@@ -1003,7 +1178,7 @@ public class IndianSettlement extends Settlement implements TradeLocation {
             throw new RuntimeException("Amount " + amount
                 + " > " + GoodsContainer.CARGO_SIZE);
         }
-        final int full = GOODS_BASE_PRICE + getType().getTradeBonus();
+        final int full = GOODS_BASE_PRICE + getTradeBonus();
 
         // Base price is purchase price plus delta.
         // - military goods at double value
@@ -1220,7 +1395,7 @@ public class IndianSettlement extends Settlement implements TradeLocation {
      * @return The required defender number.
      */
     public int getRequiredDefenders() {
-        return getType().getMinimumSize() - 1;
+        return getMinimumPopulation() - 1;
     }
 
 
@@ -1358,8 +1533,8 @@ public class IndianSettlement extends Settlement implements TradeLocation {
      */
     @Override
     public double getDefenceRatio() {
-        return getUnitCount() * 2.0 / (getType().getMinimumSize()
-            + getType().getMaximumSize());
+        return getUnitCount() * 2.0 / (getMinimumPopulation()
+            + getMaximumPopulation());
     }
 
     /**
@@ -1375,7 +1550,87 @@ public class IndianSettlement extends Settlement implements TradeLocation {
      */
     @Override
     public RandomRange getPlunderRange(Unit attacker) {
-        return getType().getPlunderRange(attacker);
+        return scaled(getType().getPlunderRange(attacker));
+    }
+
+    // -- Scaling with the size --
+
+    /** Relative weight of the sizes: small 1, medium 1.6, large 2.5. */
+    private static double weightOf(String size) {
+        return (LARGE.equals(size)) ? 2.5 : (MEDIUM.equals(size)) ? 1.6 : 1.0;
+    }
+
+    /**
+     * How much this settlement counts relative to the size its type was
+     * made for (camp types small, village types medium, city types large):
+     * plunder, gifts, trade, conversion and defence scale with it.  A
+     * Sioux settlement that grows from camp to village counts 1.6 times.
+     *
+     * @return The scale, 1 when the size matches the type.
+     */
+    public double getSizeScale() {
+        return weightOf(getSettlementSize()) / weightOf(legacySize(getType()));
+    }
+
+    /** A random range with its amount scaled to the size. */
+    private RandomRange scaled(RandomRange r) {
+        if (r == null) return null;
+        final double k = getSizeScale();
+        if (k == 1.0) return r;
+        return new RandomRange(r.getProbability(), r.getMinimum(), r.getMaximum(),
+            Math.max(1, (int)Math.round(r.getFactor() * k)));
+    }
+
+    /**
+     * The gifts this settlement gives (to a visiting scout, as tribute),
+     * scaled to its size.
+     *
+     * @return The gifts range, or null.
+     */
+    public RandomRange getGifts() {
+        return scaled(getType().getGifts());
+    }
+
+    /**
+     * The trade bonus of this settlement, scaled to its size: larger
+     * settlements pay better.
+     *
+     * @return The trade bonus.
+     */
+    public int getTradeBonus() {
+        return (int)Math.round(getType().getTradeBonus() * getSizeScale());
+    }
+
+    /**
+     * The conversion progress needed for a convert: a larger settlement,
+     * with more people, gives converts sooner.
+     *
+     * @return The threshold.
+     */
+    public int getConvertThreshold() {
+        return Math.max(1, (int)Math.round(getType().getConvertThreshold() / getSizeScale()));
+    }
+
+    /**
+     * {@inheritDoc}
+     *
+     * The settlement's defence bonus scales with its size.
+     */
+    @Override
+    public List<Modifier> getDefenceModifiers() {
+        final double k = getSizeScale();
+        List<Modifier> result = new ArrayList<>();
+        for (Modifier m : super.getDefenceModifiers()) {
+            if (k != 1.0 && m.getType() == Modifier.ModifierType.PERCENTAGE
+                && m.getValue() > 0) {
+                Modifier s = Modifier.makeModifier(m);
+                s.setValue((float)(m.getValue() * k));
+                result.add(s);
+            } else {
+                result.add(m);
+            }
+        }
+        return result;
     }
 
     /**
@@ -1567,6 +1822,9 @@ public class IndianSettlement extends Settlement implements TradeLocation {
         }
         this.setOwnedUnitList(game.updateRef(o.getOwnedUnitList()));
         this.missionary = game.update(o.getMissionary(), false);
+        this.appearanceSize = o.getAppearanceSize();
+        if (o.hasSettlementSize()) this.settlementSize = o.getSettlementSize();
+        this.prosperity = o.getProsperity();
         this.convertProgress = o.getConvertProgress();
         this.lastTribute = o.getLastTribute();
         this.mostHated = o.getMostHated();
@@ -1579,6 +1837,9 @@ public class IndianSettlement extends Settlement implements TradeLocation {
     // Serialization
 
     private static final String ALARM_TAG = "alarm";
+    private static final String APPEARANCE_SIZE_TAG = "appearanceSize";
+    private static final String SETTLEMENT_SIZE_TAG = "settlementSize";
+    private static final String PROSPERITY_TAG = "prosperity";
     private static final String CONTACT_LEVEL_TAG = "contactLevel";
     private static final String CONVERT_PROGRESS_TAG = "convertProgress";
     private static final String LAST_TRIBUTE_TAG = "lastTribute";
@@ -1600,8 +1861,13 @@ public class IndianSettlement extends Settlement implements TradeLocation {
     @Override
     protected void writeAttributes(FreeColXMLWriter xw) throws XMLStreamException {
         super.writeAttributes(xw);
+        xw.writeAttribute(APPEARANCE_SIZE_TAG, getAppearanceSize());
+        if (settlementSize != null) {
+            xw.writeAttribute(SETTLEMENT_SIZE_TAG, settlementSize);
+        }
         final ContactLevel cl = getContactLevel(xw.getClientPlayer());
         final boolean full = xw.validFor(getOwner());
+        if (full && prosperity != 0) xw.writeAttribute(PROSPERITY_TAG, prosperity);
         
         // Delegated from Settlement
         String name = getName();
@@ -1710,6 +1976,11 @@ public class IndianSettlement extends Settlement implements TradeLocation {
     @Override
     protected void readAttributes(FreeColXMLReader xr) throws XMLStreamException {
         super.readAttributes(xr);
+        String visibleSize = xr.getAttribute(APPEARANCE_SIZE_TAG, (String) null);
+        appearanceSize = isSize(visibleSize) ? visibleSize : null;
+        String size = xr.getAttribute(SETTLEMENT_SIZE_TAG, (String)null);
+        settlementSize = isSize(size) ? size : null;
+        prosperity = xr.getAttribute(PROSPERITY_TAG, 0);
 
         final Specification spec = getSpecification();
 

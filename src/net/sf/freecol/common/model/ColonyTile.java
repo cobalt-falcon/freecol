@@ -397,8 +397,11 @@ public class ColonyTile extends WorkLocation {
             ? NoAddReason.ANOTHER_COLONY
             : (claim == NoClaimReason.EUROPEANS)
             ? NoAddReason.OWNED_BY_ENEMY
-            : (claim == NoClaimReason.NATIVES)
+            : (claim == NoClaimReason.NATIVES
+                || claim == NoClaimReason.PEACE)
             ? NoAddReason.CLAIM_REQUIRED
+            : (claim == NoClaimReason.ALLY)
+            ? NoAddReason.OWNED_BY_ENEMY
             : NoAddReason.WRONG_TYPE;
     }
 

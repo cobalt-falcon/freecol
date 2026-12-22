@@ -187,6 +187,20 @@ public class Building extends WorkLocation
      */
     public List<Unit> upgrade() {
         if (!canBuildNext()) return null;
+        return forceUpgrade();
+    }
+
+    /**
+     * Upgrade this building to its next level, whether or not the
+     * colony could build it (debug).
+     *
+     * -til: Changes the tile appearance if the building is stockade-type
+     *
+     * @return A list of units present that need to be removed, or null
+     *     if there is no next level.
+     */
+    public List<Unit> forceUpgrade() {
+        if (getType().getUpgradesTo() == null) return null;
         List<Unit> ret = setType(getType().getUpgradesTo());
         getColony().invalidateCache();
         return ret;

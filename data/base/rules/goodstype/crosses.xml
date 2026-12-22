@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- One rules type per file; see data/base/how-to.md, "Rules folders". -->
+<goods-types>
+  <goods-type id="model.goods.crosses" is-farmed="false"
+              ignore-limit="true" storable="false">
+    <modifier id="model.modifier.immigration"
+              type="multiplicative" value="1" />
+  </goods-type>
+</goods-types>

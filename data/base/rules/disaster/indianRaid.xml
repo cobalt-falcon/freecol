@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- One rules type per file; see data/base/how-to.md, "Rules folders". -->
+<disasters>
+  <disaster id="model.disaster.indianRaid" effects="ONE" natural="false">
+    <effect id="model.disaster.effect.lossOfMoney" probability="30"/>
+    <effect id="model.disaster.effect.lossOfGoods" probability="50"/>
+    <effect id="model.disaster.effect.lossOfBuilding" probability="10"/>
+    <effect id="model.disaster.effect.damagedUnit" probability="5">
+      <scope ability-id="model.ability.navalUnit"/>
+    </effect>
+    <effect id="model.disaster.effect.lossOfUnit" probability="5">
+      <scope ability-id="model.ability.person"/>
+    </effect>
+  </disaster>
+</disasters>

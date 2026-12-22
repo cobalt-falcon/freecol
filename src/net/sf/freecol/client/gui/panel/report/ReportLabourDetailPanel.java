@@ -36,6 +36,7 @@ import net.sf.freecol.common.model.Location;
 import net.sf.freecol.common.model.TypeCountMap;
 import net.sf.freecol.common.model.UnitType;
 import static net.sf.freecol.common.util.CollectionUtils.*;
+import net.sf.freecol.common.util.ImageUtils;
 
 
 /**
@@ -64,6 +65,7 @@ public final class ReportLabourDetailPanel extends ReportPanel {
                                    TypeCountMap<UnitType> unitCount,
                                    List<Colony> colonies) {
         super(freeColClient, "report.labour.details");
+        reportPanel.putClientProperty("backgroundImage", "image.background.WoodDarker");
 
         this.unitType = unitType;
         this.data = data;
@@ -79,8 +81,9 @@ public final class ReportLabourDetailPanel extends ReportPanel {
 
 
         // summary
-        detailPanel.add(new JLabel(new ImageIcon(getImageLibrary()
-                    .getScaledUnitTypeImage(unitType))), "spany");
+        detailPanel.add(new JLabel(new ImageIcon(
+            ImageUtils.createShadowedImage(
+                getImageLibrary().getScaledUnitTypeImage(unitType), 20, 0.85f))), "spany");
         detailPanel.add(Utility.localizedLabel(unitType));
         detailPanel.add(new JLabel(String.valueOf(unitCount.getCount(unitType))), "wrap 10");
         boolean canTrain = false;

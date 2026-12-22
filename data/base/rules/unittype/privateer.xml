@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- One rules type per file; see data/base/how-to.md, "Rules folders". -->
+<unit-types>
+  <unit-type id="model.unit.privateer" extends="ship" price="2000"
+             offence="8" defence="8" movement="24"
+             line-of-sight="2" space="2" spaceTaken="24" hit-points="6"
+             score-value="4">
+    <required-goods id="model.goods.hammers"
+                    value="256"/>
+    <required-goods id="model.goods.tools"
+                    value="120"/>
+    <ability id="model.ability.captureGoods"
+             value="true"/>
+    <ability id="model.ability.piracy"
+             value="true"/>
+  </unit-type>
+</unit-types>

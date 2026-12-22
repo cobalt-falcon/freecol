@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- One rules type per file; see data/base/how-to.md, "Rules folders". -->
+<building-types>
+  <building-type id="model.building.ironWorks"
+                 extends="model.building.blacksmithShop"
+                 upgrades-from="model.building.blacksmithShop"
+                 experts-with-connections-production="4"
+                 competence-factor="3" rebel-factor="1.5"
+                 required-population="8" upkeep="15">
+    <production>
+      <input goods-type="model.goods.ore" value="6"/>
+      <output goods-type="model.goods.tools" value="9"/>
+    </production>
+    <required-goods id="model.goods.hammers"
+                    value="240"/>
+    <required-goods id="model.goods.tools"
+                    value="100"/>
+    <required-ability id="model.ability.buildFactory"/>
+    <ability id="model.ability.expertsUseConnections"
+             value="true"/>
+  </building-type>
+</building-types>

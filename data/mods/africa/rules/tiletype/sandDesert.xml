@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<tile-types>
+  <tile-type basic-move-cost="6" basic-work-turns="5" id="model.tile.sandDesert">
+    <gen humidity-minimum="0" humidity-maximum="12" temperature-minimum="30" temperature-maximum="40" altitude-minimum="1" altitude-maximum="1" />
+    <production unattended="true">
+      <output goods-type="model.goods.grain" value="0" />
+    </production>
+    <production>
+      <output goods-type="model.goods.grain" value="0" />
+    </production>
+    <production>
+      <output goods-type="model.goods.salt" value="1" />
+    </production>
+    <resource type="model.resource.salt" probability="60" />
+    <resource type="model.resource.oasis" probability="40" />
+  </tile-type>
+</tile-types>

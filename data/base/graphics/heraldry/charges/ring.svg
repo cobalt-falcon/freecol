@@ -1,0 +1,34 @@
+<?xml version="1.0" encoding="UTF-8" standalone="no"?>
+<svg
+   width="500"
+   height="500"
+   version="1.1"
+   id="svg1"
+   sodipodi:docname="ring.svg"
+   inkscape:version="1.4.4 (dcaf3e7, 2026-05-05)"
+   xmlns:inkscape="http://www.inkscape.org/namespaces/inkscape"
+   xmlns:sodipodi="http://sodipodi.sourceforge.net/DTD/sodipodi-0.dtd"
+   xmlns="http://www.w3.org/2000/svg"
+   xmlns:svg="http://www.w3.org/2000/svg">
+  <defs
+     id="defs1" />
+  <sodipodi:namedview
+     id="namedview1"
+     pagecolor="#505050"
+     bordercolor="#eeeeee"
+     borderopacity="1"
+     inkscape:showpageshadow="0"
+     inkscape:pageopacity="0"
+     inkscape:pagecheckerboard="0"
+     inkscape:deskcolor="#d1d1d1"
+     inkscape:current-layer="g38" />
+  <g
+     style="display:inline;stroke-width:1.3681;stroke-miterlimit:4;stroke-dasharray:none"
+     transform="matrix(2.8614506,0,0,2.8616549,218.08764,251.31526)"
+     id="g38">
+    <path
+       id="path1"
+       style="fill:#ff0000;stroke:#000000;stroke-width:0.524191"
+       d="M 11.152511 -87.035393 A 86.58197 86.575775 0 0 0 -75.429448 -0.45961517 A 86.58197 86.575775 0 0 0 11.152511 86.116163 A 86.58197 86.575775 0 0 0 97.734471 -0.45961517 A 86.58197 86.575775 0 0 0 11.152511 -87.035393 z M 11.152511 -70.087158 A 69.632523 69.627533 0 0 1 80.785026 -0.45961517 A 69.632523 69.627533 0 0 1 11.152511 69.167928 A 69.632523 69.627533 0 0 1 -58.480003 -0.45961517 A 69.632523 69.627533 0 0 1 11.152511 -70.087158 z " />
+  </g>
+</svg>

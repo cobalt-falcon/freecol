@@ -1068,6 +1068,9 @@ public final class TransportMission extends Mission {
             optimizeCargoes(lb);
         }
 
+        // A ship that is needed for the war takes nothing new.
+        if (getEuropeanAIPlayer().isCalledUp(unit)) return;
+
         queueEasilyTransportedCargo(unit);
         
         // Replenish cargoes up to available destination capacity
@@ -1394,6 +1397,15 @@ public final class TransportMission extends Mission {
     }
 
     /**
+     * Drop all collections so that only the cargo aboard is delivered.
+     */
+    public void dropCollections() {
+        for (Cargo c : tCopy()) {
+            if (c.getMode().isCollection()) removeCargo(c);
+        }
+    }
+
+    /**
      * Drop all collections so that cargo is delivered only, then
      * collect this unit.  Useful for prioritizing treasure
      * collection.
@@ -1403,9 +1415,7 @@ public final class TransportMission extends Mission {
      * @return True if the unit was queued.
      */
     public boolean forceCollection(AIUnit aiu, LogBuilder lb) {
-        for (Cargo c : tCopy()) {
-            if (c.getMode().isCollection()) removeCargo(c);
-        }            
+        dropCollections();
         return queueTransportable(aiu, false, lb);
     }
     

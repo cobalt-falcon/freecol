@@ -385,7 +385,8 @@ public class SimpleCombatModel extends CombatModel {
                     result.addAll(toList(attacker.getModifiers(Modifier.BOMBARD_BONUS)));
 
                     // Popular support bonus
-                    if (combatIsWarOfIndependence(attacker, defender)) {
+                    if (combatIsWarOfIndependence(attacker, defender)
+                        && tile.getSettlement() instanceof Colony) {
                         addPopularSupportBonus((Colony)tile.getSettlement(),
                                                attacker, result);
                     }
@@ -751,7 +752,7 @@ public class SimpleCombatModel extends CombatModel {
                         ? CombatEffectType.SINK_COLONY_SHIPS
                         : CombatEffectType.DAMAGE_COLONY_SHIPS;
 
-                    if (winnerPlayer.isEuropean() || winnerPlayer.isUndead()) {
+                    if (winnerPlayer.isEuropean()) {
                         if (loserMustDie) {
                             crs.add(CombatEffectType.SLAUGHTER_UNIT);
                         }
@@ -861,9 +862,6 @@ public class SimpleCombatModel extends CombatModel {
                 } else if (loser.getUnitChange(UnitChangeType.DEMOTION) != null) {
                     crs.add(CombatEffectType.DEMOTE_UNIT);
 
-                } else if (winner.isUndead() && !loser.isUndead() && loser.getUnitChange(UnitChangeType.UNDEAD, null, winner.getOwner()) != null) {
-                    crs.add(CombatEffectType.CAPTURE_UNIT);
-                    
                 // But finally, the default is to kill them.
                 } else {
                     crs.add(CombatEffectType.SLAUGHTER_UNIT);

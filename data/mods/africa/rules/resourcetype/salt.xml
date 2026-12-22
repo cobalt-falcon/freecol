@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<resource-types>
+  <resource-type id="model.resource.salt">
+    <modifier id="model.goods.salt" index="10" type="additive" value="2" />
+  </resource-type>
+</resource-types>

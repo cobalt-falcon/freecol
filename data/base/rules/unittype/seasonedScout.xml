@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- One rules type per file; see data/base/how-to.md, "Rules folders". -->
+<unit-types>
+  <unit-type id="model.unit.seasonedScout" extends="colonist"
+             skill="1"
+             recruit-probability="1" score-value="4">
+    <default-role id="model.role.scout"/>
+    <ability id="model.ability.expertScout" value="true"/>
+    <modifier id="model.modifier.exploreLostCityRumour"
+              type="percentage" value="10"/>
+  </unit-type>
+</unit-types>

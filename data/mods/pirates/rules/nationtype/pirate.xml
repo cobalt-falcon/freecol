@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<european-nation-types>
+  <european-nation-type id="model.nationType.pirate" extends="model.nationType.default">
+    <unit id="ship" type="model.unit.pirateSloop"/>
+    <!-- Small strongholds on hills and coasts, with walls and little to
+         loot: not worth the trouble of an attack. -->
+    <ai-preference id="stronghold" value="2"/>
+    <ai-preference id="fortify" value="8"/>
+    <ai-preference id="garrison" value="1"/>
+    <ai-preference id="colonySize" value="6"/>
+    <ai-preference id="colonies" value="8"/>
+    <!-- Rum first, but cigars and silver as well; arms to buy, and other
+         people's ships. -->
+    <ai-preference id="piracy" value="2"/>
+    <ai-preference id="model.goods.rum" value="3"/>
+    <ai-preference id="model.goods.cigars" value="2"/>
+    <ai-preference id="model.goods.silver" value="1.5"/>
+    <ai-preference id="model.goods.muskets" value="1.5"/>
+    <ai-preference id="model.goods.horses" value="1.5"/>
+    <ai-preference id="model.goods.tools" value="1.3"/>
+    <ai-preference id="aggressive" value="true"/>
+    <ai-preference id="military" value="1.3"/>
+    <ai-preference id="repair" value="1.4"/>
+  </european-nation-type>
+</european-nation-types>

@@ -73,7 +73,7 @@ public final class ColopediaPanel extends FreeColPanel
      * @param id The object identifier of the item to select.
      */
     public ColopediaPanel(FreeColClient freeColClient, String id) {
-        super(freeColClient, "ColopediaPanelUI",
+        super(freeColClient, null,
               new MigLayout("fill", "[grow, fill]",
                             "[][grow, fill][]"));
 

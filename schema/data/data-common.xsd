@@ -83,6 +83,12 @@
     </xs:restriction>
   </xs:simpleType>
 
+  <xs:simpleType name="FortId">
+    <xs:restriction base="xs:string">
+      <xs:pattern value="fort:([0-9])+" />
+    </xs:restriction>
+  </xs:simpleType>
+
   <xs:simpleType name="IndianSettlementId">
     <xs:restriction base="xs:string">
       <xs:pattern value="indianSettlement:([0-9])+" />
@@ -145,7 +151,7 @@
 
   <xs:simpleType name="SettlementId">
     <xs:restriction base="xs:string">
-      <xs:pattern value="(indianSettlement|colony):([0-9])+" />
+      <xs:pattern value="(indianSettlement|colony|fort):([0-9])+" />
     </xs:restriction>
   </xs:simpleType>
 

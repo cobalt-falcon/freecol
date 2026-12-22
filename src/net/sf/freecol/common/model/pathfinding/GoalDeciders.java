@@ -138,6 +138,15 @@ public final class GoalDeciders {
     }
 
     /**
+     * Whether a player may use this tile as a route to or from Europe.
+     */
+    public static boolean isHighSeasGoal(Tile tile, Player player) {
+        return tile != null && tile.isDirectlyHighSeasConnected()
+            && tile.isExploredBy(player)
+            && (tile.getFirstUnit() == null || player.owns(tile.getFirstUnit()));
+    }
+
+    /**
      * Gets a GoalDecider to find the closest high seas tile to a target.
      * Used when arriving on the map from Europe.
      *
@@ -153,12 +162,7 @@ public final class GoalDeciders {
             public boolean hasSubGoals() { return false; }
             @Override
             public boolean check(Unit u, PathNode path) {
-                Tile tile = path.getTile();
-                if (tile != null
-                    && tile.isExploredBy(u.getOwner())
-                    && tile.isDirectlyHighSeasConnected()
-                    && (tile.getFirstUnit() == null
-                        || u.getOwner().owns(tile.getFirstUnit()))) {
+                if (isHighSeasGoal(path.getTile(), u.getOwner())) {
                     if (best == null || path.getCost() < best.getCost()) {
                         best = path;
                         return true;

@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<unit-change-types>
+  <unit-change-type id="model.unitChange.experience">
+    <unit-type-change id="model.unitChange.experience.expertFarmer" from="model.unit.freeColonist" to="model.unit.expertFarmer" probability="4" />
+    <unit-type-change id="model.unitChange.experience.expertFisherman" from="model.unit.freeColonist" to="model.unit.expertFisherman" probability="4" />
+    <unit-type-change id="model.unitChange.experience.expertFurTrapper" from="model.unit.freeColonist" to="model.unit.expertFurTrapper" probability="4" />
+    <unit-type-change id="model.unitChange.experience.expertGoldMiner" from="model.unit.freeColonist" to="model.unit.expertGoldMiner" probability="4" />
+    <unit-type-change id="model.unitChange.experience.expertLumberJack" from="model.unit.freeColonist" to="model.unit.expertLumberJack" probability="4" />
+    <unit-type-change id="model.unitChange.experience.expertOreMiner" from="model.unit.freeColonist" to="model.unit.expertOreMiner" probability="4" />
+    <unit-type-change id="model.unitChange.experience.masterSugarPlanter" from="model.unit.freeColonist" to="model.unit.masterSugarPlanter" probability="4" />
+    <unit-type-change id="model.unitChange.experience.masterCottonPlanter" from="model.unit.freeColonist" to="model.unit.masterCottonPlanter" probability="4" />
+    <unit-type-change id="model.unitChange.experience.masterTobaccoPlanter" from="model.unit.freeColonist" to="model.unit.masterTobaccoPlanter" probability="4" />
+  </unit-change-type>
+</unit-change-types>

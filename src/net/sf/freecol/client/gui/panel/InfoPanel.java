@@ -23,10 +23,9 @@ import static net.sf.freecol.common.util.CollectionUtils.sort;
 import static net.sf.freecol.common.util.StringUtils.splitText;
 
 import java.awt.BorderLayout;
+import java.awt.Color;
 import java.awt.Dimension;
 import java.awt.Font;
-import java.awt.Graphics;
-import java.awt.Image;
 import java.awt.LayoutManager;
 import java.awt.event.MouseAdapter;
 import java.awt.event.MouseEvent;
@@ -34,7 +33,6 @@ import java.awt.image.BufferedImage;
 import java.beans.PropertyChangeEvent;
 import java.beans.PropertyChangeListener;
 import java.util.ArrayList;
-import java.util.IntSummaryStatistics;
 import java.util.List;
 import java.util.logging.Logger;
 
@@ -43,6 +41,7 @@ import javax.swing.ImageIcon;
 import javax.swing.JButton;
 import javax.swing.JLabel;
 import javax.swing.JPanel;
+import javax.swing.SwingUtilities;
 
 import net.miginfocom.swing.MigLayout;
 import net.sf.freecol.client.FreeColClient;
@@ -59,8 +58,7 @@ import net.sf.freecol.common.model.Player;
 import net.sf.freecol.common.model.StringTemplate;
 import net.sf.freecol.common.model.Tile;
 import net.sf.freecol.common.model.Unit;
-import net.sf.freecol.common.resources.PropertyList;
-import net.sf.freecol.common.resources.ResourceManager;
+import net.sf.freecol.common.util.ImageUtils;
 
 
 /**
@@ -78,9 +76,6 @@ public final class InfoPanel extends FreeColPanel
         NONE, END, MAP, TILE, UNIT;
     }
 
-    /** Pixel width of text area beside icon. */
-    private static final int TEXT_WIDTH = 150;
-
     /** A small pixel gap. */
     private static final int SLACK = 5;
 
@@ -95,9 +90,6 @@ public final class InfoPanel extends FreeColPanel
 
     /** The font for the end turn message. */
     private Font font;
-
-    /** An optional background image (the standard one has shape). */
-    private Image skin;
 
     /** The mouse listener for the various subpanels. */
     private final MouseAdapter mouseAdapter;
@@ -114,8 +106,7 @@ public final class InfoPanel extends FreeColPanel
     /** The associated unit when in UNIT mode. */
     private Unit unit = null;
     
-    /** Use the info panel skin. */
-    private boolean useSkin;
+    private boolean embedded;
 
 
     /**
@@ -124,22 +115,9 @@ public final class InfoPanel extends FreeColPanel
      * @param freeColClient The {@code FreeColClient} for the game.
      */
     public InfoPanel(final FreeColClient freeColClient) {
-        this(freeColClient, true);
-    }
-
-    /**
-     * The constructor that will add the items to this panel.
-     *
-     * @param freeColClient The {@code FreeColClient} for the game.
-     * @param useSkin Use the info panel skin.
-     */
-    public InfoPanel(final FreeColClient freeColClient, boolean useSkin) {
-        super(freeColClient, null, null);
+        super(freeColClient, null, new BorderLayout());
 
         this.lib = freeColClient.getGUI().getFixedImageLibrary();
-        this.useSkin = useSkin;
-        
-        // No layout manager!  Panels will be sized and placed explicitly
 
         this.mouseAdapter = new MouseAdapter() {
                 /**
@@ -153,35 +131,15 @@ public final class InfoPanel extends FreeColPanel
             };
     }
     
-    public void updateLayoutIfNeeded(boolean newUseSkin) {
-        final Font newFont = this.lib.getScaledFont("normal-plain-tiny", null);
-        final Image newSkin = (newUseSkin) ? this.lib.getScaledImage("image.skin.InfoPanel")
-            : null;
-        
-        if (useSkin == newUseSkin && newFont == font && newSkin == skin) {
-            // No change.
-            return;
-        }
-
+    public void updateLayoutIfNeeded(boolean inHud) {
+        final Font newFont = lib.getScaledFont(inHud ? "normal-plain-small" : "normal-plain-tiny", null);
+        if (embedded == inHud && newFont == font) return;
         this.font = newFont;
-        this.skin = newSkin;
-        this.useSkin = newUseSkin;
-
-        if (this.skin != null) {
-            setBorder(null);
-            setSize(this.skin.getWidth(null), this.skin.getHeight(null));
-            // skin is output in overridden paintComponent(), which calls
-            // its parent, which will display panels added here
-            setOpaque(false);
-        } else if (!useSkin) {
-            setSize(this.lib.scale(PREFERRED_SIZE));
-            setBorder(BorderFactory.createEmptyBorder());
-            setOpaque(true);
-        } else {
-            setSize(this.lib.scale(PREFERRED_SIZE));
-            setBorder(FreeColImageBorder.panelWithoutShadowBorder);
-            setOpaque(true);
-        }
+        this.embedded = inHud;
+        setBorder(BorderFactory.createEmptyBorder());
+        setOpaque(!inHud);
+        if (!inHud) setSize(lib.scale(PREFERRED_SIZE));
+        refresh();
     }
 
     /**
@@ -192,8 +150,8 @@ public final class InfoPanel extends FreeColPanel
      */
     private MigPanel newPanel(LayoutManager layout) {
         MigPanel panel = new MigPanel(layout);
-        panel.setSize(new Dimension((int)(this.getWidth() * 0.8),
-                (int)(this.getHeight() * 0.6)));
+        panel.setOpaque(false);
+        panel.setSize(lib.scale(PREFERRED_SIZE));
         return panel;
     }
     
@@ -203,25 +161,26 @@ public final class InfoPanel extends FreeColPanel
      * @param panel The new panel to display.
      */
     private void setPanel(MigPanel panel) {
-        panel.addMouseListener(this.mouseAdapter);        
-        if (this.skin != null) {
-            panel.setOpaque(false);
-            final PropertyList pl = ResourceManager.getPropertyList("image.skin.InfoPanel.properties");
-            panel.setLocation(lib.scaleInt(pl.getInt("panel.x")), lib.scaleInt(pl.getInt("panel.y")));
-            panel.setSize(lib.scaleInt(pl.getInt("panel.width")), lib.scaleInt(pl.getInt("panel.height")));
-        } else {
-            final int y = (this.getHeight() - panel.getHeight()) / 2;
-            final int x = (this.getWidth() - panel.getWidth()) / 2;
-            panel.setSize(lib.scale(PREFERRED_SIZE));
-            panel.setLocation(0, 0);
+        panel.addMouseListener(this.mouseAdapter);
+        if (embedded) {
+            colorLabels(panel);
         }
- 
         this.removeAll();
-        this.add(panel);
+        this.add(panel, BorderLayout.CENTER);
+        Dimension size = lib.scale(PREFERRED_SIZE);
+        if (embedded) size.height = Math.max(lib.scaleInt(78), panel.getPreferredSize().height);
+        setPreferredSize(size);
         this.revalidate();
         this.repaint();
     }
     
+    private void colorLabels(JPanel panel) {
+        for (var child : panel.getComponents()) {
+            if (child instanceof JLabel) child.setForeground(new Color(0xf2ddba));
+            if (child instanceof JPanel) colorLabels((JPanel)child);
+        }
+    }
+
     /**
      * Get the mode-dependent associated tile.
      *
@@ -258,10 +217,7 @@ public final class InfoPanel extends FreeColPanel
                 this.tile = null;
                 break;
             case UNIT:
-                this.unit.removePropertyChangeListener(this);
-                GoodsContainer gc = this.unit.getGoodsContainer();
-                if (gc != null) gc.removePropertyChangeListener(this);
-                this.unit = null;
+                stopWatchingUnit();
                 break;
             default:
                 break;
@@ -271,16 +227,22 @@ public final class InfoPanel extends FreeColPanel
         return oldMode;
     }
 
+    private void stopWatchingUnit() {
+        if (unit == null) return;
+        unit.removePropertyChangeListener(this);
+        GoodsContainer goods = unit.getGoodsContainer();
+        if (goods != null) goods.removePropertyChangeListener(this);
+        unit = null;
+    }
+
     /**
      * Fill in an end turn message into a new panel and add it.
      */
     private void fillEndPanel() {
         MigPanel panel = newPanel(new MigLayout("wrap 1, center",
                                                 "[center]", ""));
-        
         String labelString = Messages.message("infoPanel.endTurn");
-        final int width = (int)(0.3 * this.getWidth());
-        panel.add(new JLabel("")); // hack, one blank entry at top
+        final int width = panel.getWidth() - lib.scaleInt(20);
         for (String s : splitText(labelString, " /",
                                   getFontMetrics(this.font), width)) {
             JLabel label = new JLabel(s);
@@ -361,7 +323,7 @@ public final class InfoPanel extends FreeColPanel
                     .template("infoPanel.movementCost")
                     .addAmount("%cost%", tile.getType().getBasicMoveCost()/3));
                 moveLabel.setFont(this.font);
-                add(moveLabel, "span " + PRODUCTION);
+                panel.add(moveLabel, "span " + PRODUCTION);
 
                 List<AbstractGoods> produce
                     = sort(tile.getType().getPossibleProduction(true),
@@ -392,87 +354,74 @@ public final class InfoPanel extends FreeColPanel
     }
 
     /**
-     * Add labels to a panel with MigLayout, on one line.
-     *
-     * @param panel The {@code JPanel} to add to.
-     * @param labels A list of {@code JLabel}s to add.
-     * @param max The maximum number of labels to put on a line
-     */
-    private static void addLabels(JPanel panel, List<JLabel> labels, int max) {
-        for (;;) {
-            int n = Math.min(max, labels.size());
-            if (n <= 0) {
-                break;
-            } else if (n == 1) {
-                panel.add(labels.get(0));
-                break;
-            } else {
-                panel.add(labels.remove(0), "split " + n);
-                for (int i = 1; i < n; i++) panel.add(labels.remove(0));
-            }            
-        }
-    }
-    
-    /**
      * Fill unit information into a new panel and add it.
      *
      * @param unit The {@code Unit} to display.
      * @return The {@code Unit}.
      */
     private Unit fillUnitPanel(Unit unit) {
-        ImageIcon ii = new ImageIcon(lib.getScaledUnitImage(unit));
+        BufferedImage portrait = lib.getScaledUnitImage(unit);
+        double scale = Math.min(1.0, Math.min(lib.scaleInt(78) / (double)portrait.getWidth(),
+            lib.scaleInt(70) / (double)portrait.getHeight()));
+        ImageIcon ii = new ImageIcon(scale == 1.0 ? portrait : ImageUtils.createResizedImage(portrait,
+            Math.max(1, (int)Math.round(scale * portrait.getWidth())),
+            Math.max(1, (int)Math.round(scale * portrait.getHeight())), true));
         final int width = ii.getIconWidth();
-        // Two columns filling whole space with no gaps
-        //   1. Icon of fixed width spanning full height
-        //   2. Text/icon fields filling the remaining horizontal space
-        MigPanel panel = newPanel(new MigLayout("wrap 2, fill, gap 0 0",
-                                               "[" + width + "][fill]", ""));
-        panel.add(new JLabel(ii), "spany, center");
-        String text = unit.getDescription(Unit.UnitLabelType.FULL);
-        JLabel textLabel;
-        for (String s : splitText(text, " /", getFontMetrics(this.font),
-                                  panel.getWidth() - width)) {
-            textLabel = new JLabel(s);
-            textLabel.setFont(this.font);
-            panel.add(textLabel);
+        MigPanel panel = newPanel(new MigLayout("wrap 1, fillx, insets 4 5, gap 1 4", "[grow,fill]", ""));
+        MigPanel header = new MigPanel(new MigLayout("wrap 2, fillx, insets 0, gap 5 1", "[][fill,grow]", ""));
+        header.setOpaque(false);
+        header.add(new JLabel(ii), "spany, center");
+        Font heading = embedded ? lib.getScaledFont("header-plain-small", null) : this.font;
+        String description = unit.getDescription(Unit.UnitLabelType.FULL);
+        for (String line : splitText(description, " /", getFontMetrics(heading),
+                panel.getWidth() - width - lib.scaleInt(18))) {
+            JLabel label = new JLabel(line);
+            label.setFont(heading);
+            header.add(label);
         }
-        
-        text = (unit.isInEurope())
-            ? Messages.getName(unit.getOwner().getEurope())
-            : Messages.message("infoPanel.moves")
-            + " " + unit.getMovesAsString();
-        textLabel = new JLabel(text);
-        textLabel.setFont(this.font);
-        panel.add(textLabel);
-        
-        if (unit.isCarrier()) {
-            List<JLabel> labels = new ArrayList<>();
-            ImageIcon icon;
-            JLabel label;
-            for (Unit carriedUnit : unit.getUnitList()) {
-                icon = new ImageIcon(lib.getSmallerUnitImage(carriedUnit));
-                label = new JLabel(icon);
-                text = carriedUnit.getDescription(Unit.UnitLabelType.NATIONAL);
-                label.setFont(this.font);
-                label.setToolTipText(text);
-                labels.add(label);
-            }
-            addLabels(panel, labels, 6); // 6 units fit well enough
+        String moves = unit.isInEurope() ? Messages.getName(unit.getOwner().getEurope())
+            : Messages.message("infoPanel.moves") + " " + unit.getMovesAsString();
+        JLabel moveLabel = new JLabel(moves);
+        moveLabel.setFont(font);
+        header.add(moveLabel);
+        if (unit.getState() == Unit.UnitState.IMPROVING && unit.getWorkImprovement() != null) {
+            JLabel order = new JLabel(Messages.getName(unit.getWorkImprovement().getType().getId()));
+            order.setFont(font);
+            header.add(order);
+        }
+        panel.add(header);
 
-            labels.clear();
-            for (Goods goods : unit.getGoodsList()) {
-                int amount = goods.getAmount();
-                GoodsType gt = goods.getType();
-                icon = new ImageIcon(lib.getSmallerGoodsTypeImage(gt));
-                label = new JLabel(String.valueOf(amount), icon, JLabel.CENTER);
-                text = Messages.message(goods.getLabel(true));
-                label.setFont(this.font);
-                label.setToolTipText(text);
+        if (unit.isCarrier() && (!unit.getUnitList().isEmpty() || !unit.getGoodsList().isEmpty())) {
+            MigPanel cargo = new MigPanel(new MigLayout("insets 0, gap 5 2, alignx left"));
+            cargo.setOpaque(false);
+            List<JLabel> labels = new ArrayList<>();
+            labels.add(Utility.localizedLabel("cargo"));
+            for (Unit passenger : unit.getUnitList()) {
+                JLabel label = new JLabel(new ImageIcon(lib.getSmallerUnitImage(passenger)));
+                label.setToolTipText(passenger.getDescription(Unit.UnitLabelType.NATIONAL));
                 labels.add(label);
             }
-            addLabels(panel, labels, 3); // goods icon+number is fits less well
+            for (Goods goods : unit.getGoodsList()) {
+                ImageIcon icon = new ImageIcon(lib.getSmallerGoodsTypeImage(goods.getType()));
+                JLabel label = new JLabel(String.valueOf(goods.getAmount()), icon, JLabel.LEFT);
+                label.setToolTipText(Messages.message(goods.getLabel(true)));
+                labels.add(label);
+            }
+            int lineWidth = 0;
+            int available = panel.getWidth() - lib.scaleInt(20);
+            for (JLabel label : labels) {
+                label.setFont(font);
+                int next = label.getPreferredSize().width + lib.scaleInt(5);
+                if (lineWidth > 0 && lineWidth + next > available) {
+                    cargo.add(label, "newline");
+                    lineWidth = next;
+                } else {
+                    cargo.add(label);
+                    lineWidth += next;
+                }
+            }
+            panel.add(cargo);
         }
-        panel.add(new JLabel(""), "growy"); // fill up remaining vertical space
         setPanel(panel);
         return unit;
     }
@@ -545,12 +494,7 @@ public final class InfoPanel extends FreeColPanel
         boolean updated = false;
         InfoPanelMode oldMode = changeMode(InfoPanelMode.UNIT);
         if (unit != this.unit) {
-            // Only update the PCLs when the unit changes
-            if (this.unit != null) {
-                this.unit.removePropertyChangeListener(this);
-                GoodsContainer gc = this.unit.getGoodsContainer();
-                if (gc != null) gc.removePropertyChangeListener(this);
-            }
+            stopWatchingUnit();
             unit.addPropertyChangeListener(this);
             GoodsContainer gc = unit.getGoodsContainer();
             if (gc != null) gc.addPropertyChangeListener(this);
@@ -566,10 +510,6 @@ public final class InfoPanel extends FreeColPanel
     /**
      * Refresh this panel.
      *
-     * Apparently this is necessary when adding the info panel back into the
-     * canvas with the skinned corner, otherwise the unit does not get
-     * displayed.
-     * TODO: Explain why, or fix so we do not need this.
      */
     public void refresh() {
         switch (this.mode) {
@@ -600,18 +540,6 @@ public final class InfoPanel extends FreeColPanel
         return Messages.message("infoPanel.title");
     }
 
-    // Override JComponent
-
-    /**
-     * {@inheritDoc}
-     */
-    @Override
-    public void paintComponent(Graphics graphics) {
-        if (this.skin != null) graphics.drawImage(this.skin, 0, 0, null);
-        super.paintComponent(graphics);
-    }
-
-
     // Interface PropertyChangeListener
 
     /**
@@ -619,6 +547,7 @@ public final class InfoPanel extends FreeColPanel
      */
     @Override
     public void propertyChange(PropertyChangeEvent event) {
-        refresh();
+        if (SwingUtilities.isEventDispatchThread()) refresh();
+        else SwingUtilities.invokeLater(this::refresh);
     }
 }

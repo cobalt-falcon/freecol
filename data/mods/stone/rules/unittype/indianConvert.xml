@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<unit-types>
+  <unit-type id="model.unit.indianConvert" preserve="true">
+    <modifier id="model.goods.stonework" index="30" type="additive" value="-2"/>
+  </unit-type>
+</unit-types>

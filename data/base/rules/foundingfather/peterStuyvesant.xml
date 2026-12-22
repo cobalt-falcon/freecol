@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- One rules type per file; see data/base/how-to.md, "Rules folders". -->
+<founding-fathers>
+  <founding-father id="model.foundingFather.peterStuyvesant" type="trade"
+                   weight1="2" weight2="4" weight3="8">
+    <ability id="model.ability.buildCustomHouse"
+             value="true"/>
+  </founding-father>
+</founding-fathers>

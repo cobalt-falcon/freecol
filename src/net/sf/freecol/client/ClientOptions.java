@@ -55,6 +55,7 @@ import net.sf.freecol.common.model.ModelMessage;
 import net.sf.freecol.common.model.Specification;
 import net.sf.freecol.common.option.BooleanOption;
 import net.sf.freecol.common.option.IntegerOption;
+import net.sf.freecol.common.option.ModListOption;
 import net.sf.freecol.common.option.Option;
 import net.sf.freecol.common.option.OptionGroup;
 import net.sf.freecol.common.option.PercentageOption;
@@ -222,6 +223,9 @@ public class ClientOptions extends OptionGroup {
     /** Whether to display borders by default or not. */
     public static final String DISPLAY_BORDERS
         = "model.option.displayBorders";
+
+    /** Subtle labels for named, explored geographical regions. */
+    public static final String DISPLAY_REGION_NAMES = "model.option.displayRegionNames";
     
     /** Whether to draw the fog of war on the actual map or not. */
     public static final String DISPLAY_FOG_OF_WAR
@@ -649,15 +653,33 @@ public class ClientOptions extends OptionGroup {
      * @return True if the options were merged without error.
      */
     public boolean merge(FreeColSavegameFile save) {
-        ClientOptions clop = new ClientOptions();
-        if (!clop.load(save)) return false;
-        LogBuilder lb = new LogBuilder(64);
-        
-        /** Only the mods should be loaded from the savegame: */
-        boolean ret = this.merge(clop.getOption(USER_MODS), lb);
-        
-        lb.shrink("\n"); lb.log(logger, Level.FINEST);
-        return ret;
+        // Save requirements come from the game manifest. Never replace the
+        // player's persistent main-menu selection with a save's client options.
+        return true;
+    }
+
+    private List<FreeColModFile> sessionMods;
+
+    public void setSessionMods(List<FreeColModFile> mods) {
+        sessionMods = mods == null ? null : new java.util.ArrayList<>(mods);
+    }
+
+    public boolean hasSessionMods() { return sessionMods != null; }
+
+    public void setMenuMods(List<FreeColModFile> mods) {
+        ModListOption option = getOption(USER_MODS, ModListOption.class);
+        List<net.sf.freecol.common.option.AbstractOption<FreeColModFile>> values = new java.util.ArrayList<>();
+        for (FreeColModFile mod : mods) {
+            net.sf.freecol.common.option.ModOption member = new net.sf.freecol.common.option.ModOption(null);
+            member.setValue(mod);
+            values.add(member);
+        }
+        option.setValue(values);
+    }
+
+    public List<FreeColModFile> getMenuMods() {
+        return transform(getModList(USER_MODS), m -> m != null && m.getId() != null,
+            m -> FreeColModFile.getFreeColModFile(m.getId()), toListNoNulls());
     }
 
     /**
@@ -666,6 +688,7 @@ public class ClientOptions extends OptionGroup {
      * @return A list of active mods.
      */
     public List<FreeColModFile> getActiveMods() {
+        if (sessionMods != null) return new java.util.ArrayList<>(sessionMods);
         final Predicate<FreeColModFile> validModPred = m ->
             m != null && m.getId() != null;
         final Function<FreeColModFile, FreeColModFile> modFileMapper = m ->
@@ -840,9 +863,9 @@ public class ClientOptions extends OptionGroup {
         // Most of the remaining options move to the MAPVIEW_GROUP...
         addOptionGroup(INTERFACE_GROUP, TAG);
         addOptionGroup(MAPVIEW_GROUP, INTERFACE_GROUP);
+        addBooleanOption(DISPLAY_REGION_NAMES, MAPVIEW_GROUP, true);
         for (String n: new String[] {
                 DEFAULT_ZOOM_LEVEL, ALWAYS_CENTER, JUMP_TO_ACTIVE_UNIT,
-                MAP_SCROLL_ON_DRAG, AUTO_SCROLL,
                 DISPLAY_GRID, DISPLAY_BORDERS, UNIT_LAST_MOVE_DELAY,
                 DISPLAY_TILE_TEXT, DISPLAY_COLONY_LABELS }) {
             regroup(n, MAPVIEW_GROUP);
@@ -881,6 +904,9 @@ public class ClientOptions extends OptionGroup {
             op.setItemValueAtIndex(1, 75, "model.option.displayScaling.75");
         }
         // end @compat 1.1.0
+        // Main-map navigation now uses Ctrl + right drag. Hide obsolete saved options.
+        remove(MAP_SCROLL_ON_DRAG);
+        remove(AUTO_SCROLL);
     }
     
     private void addPercentageOption(String id, String gr, int val) {

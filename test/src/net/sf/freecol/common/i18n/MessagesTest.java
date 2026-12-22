@@ -114,7 +114,7 @@ public class MessagesTest extends FreeColTestCase {
             Messages.message("menuBar.statusLine"));
 
         // Long String
-        assertEquals("Food is necessary to feed your colonists and to breed horses. A new colonist is born whenever a colony has 200 units of food or more.",
+        assertEquals("Food is necessary to feed your colonists and to breed horses. A new colonist is born whenever a settlement has 200 units of food or more.",
             Messages.message("model.goods.food.description"));
 
         // Message not found
@@ -138,7 +138,7 @@ public class MessagesTest extends FreeColTestCase {
     public void testMessageWithSpecialChars() {
         final String key = HistoryEvent.HistoryEventType.FOUND_COLONY.getDescriptionKey();
         try {
-            assertEquals("You establish the colony of %colony%.",
+            assertEquals("You establish the settlement of %colony%.",
                          Messages.message(key));
         } catch (Exception e) {
             fail("Message fail");
@@ -146,7 +146,7 @@ public class MessagesTest extends FreeColTestCase {
         }
         final String colNameWithSpecialChars="$specialColName\\";
         try {
-            assertEquals("You establish the colony of $specialColName\\.",
+            assertEquals("You establish the settlement of $specialColName\\.",
                          Messages.message(StringTemplate
                              .template(key)
                              .addName("%colony%", colNameWithSpecialChars)));
@@ -359,8 +359,8 @@ public class MessagesTest extends FreeColTestCase {
             .template(Monarch.MonarchAction.ADD_TO_REF.getTextKey())
             .addAmount("%number%", 1)
             .addNamed("%unit%", kingsRegular);
-        String expected = "The Crown has added 1 King's Regular"
-            + " to the Royal Expeditionary Force."
+        String expected = "The Crown has added 1 Regular"
+            + " to the Expeditionary Force."
             + " Colonial leaders express concern.";
         assertEquals(expected, Messages.message(template));
 
@@ -369,7 +369,7 @@ public class MessagesTest extends FreeColTestCase {
             .addAmount("%number%", 2)
             .addNamed("%unit%", artillery);
         expected = "The Crown has added 2 Pieces of Artillery"
-            + " to the Royal Expeditionary Force."
+            + " to the Expeditionary Force."
             + " Colonial leaders express concern.";
         assertEquals(expected, Messages.message(template));
 
@@ -378,7 +378,7 @@ public class MessagesTest extends FreeColTestCase {
             .addAmount("%number%", 3)
             .addNamed("%unit%", manOWar);
         expected = "The Crown has added 3 Men of War"
-            + " to the Royal Expeditionary Force."
+            + " to the Expeditionary Force."
             + " Colonial leaders express concern.";
         assertEquals(expected, Messages.message(template));
     }
@@ -401,44 +401,44 @@ public class MessagesTest extends FreeColTestCase {
 
         // King's regulars
         unit = new ServerUnit(game, null, dutchREF, kingsRegular, defaultRole);
-        assertEquals("King's Regular",
+        assertEquals("Regular",
             unit.getDescription());
-        assertEquals("Dutch Royal Expeditionary Force King's Regular",
+        assertEquals("Dutch Expeditionary Force Regular",
             unit.getDescription(UnitLabelType.NATIONAL));
-        assertEquals("Dutch Royal Expeditionary Force King's Regular",
+        assertEquals("Dutch Expeditionary Force Regular",
             unit.getDescription(UnitLabelType.FULL));
 
         unit.changeRole(infantryRole, 1);
-        assertEquals("Infantry",
+        assertEquals("Regular",
             unit.getDescription());
-        assertEquals("Dutch Royal Expeditionary Force Infantry",
+        assertEquals("Dutch Expeditionary Force Regular",
             unit.getDescription(UnitLabelType.NATIONAL));
-        assertEquals("Dutch Royal Expeditionary Force Infantry (50 Muskets)",
+        assertEquals("Dutch Expeditionary Force Regular (50 Muskets)",
             unit.getDescription(UnitLabelType.FULL));
 
         unit.changeRole(cavalryRole, 1);
         assertEquals("Cavalry",
             unit.getDescription());
-        assertEquals("Dutch Royal Expeditionary Force Cavalry",
+        assertEquals("Dutch Expeditionary Force Cavalry",
             unit.getDescription(UnitLabelType.NATIONAL));
-        assertEquals("Dutch Royal Expeditionary Force Cavalry (50 Muskets 50 Horses)",
+        assertEquals("Dutch Expeditionary Force Cavalry (50 Muskets 50 Horses)",
             unit.getDescription(UnitLabelType.FULL));
 
         // Colonial regulars
         unit = new ServerUnit(game, null, dutch, colonialRegular, defaultRole);
-        assertEquals("Colonial Regular",
+        assertEquals("Continental Regular",
             unit.getDescription());
-        assertEquals("Dutch Colonial Regular",
+        assertEquals("Dutch Continental Regular",
             unit.getDescription(UnitLabelType.NATIONAL));
-        assertEquals("Dutch Colonial Regular",
+        assertEquals("Dutch Continental Regular",
             unit.getDescription(UnitLabelType.FULL));
 
         unit.changeRole(soldierRole, 1);
-        assertEquals("Continental Army",
+        assertEquals("Continental Regular",
             unit.getDescription());
-        assertEquals("Dutch Continental Army",
+        assertEquals("Dutch Continental Regular",
             unit.getDescription(UnitLabelType.NATIONAL));
-        assertEquals("Dutch Continental Army (50 Muskets)",
+        assertEquals("Dutch Continental Regular (50 Muskets)",
             unit.getDescription(UnitLabelType.FULL));
 
         unit.changeRole(dragoonRole, 1);
@@ -508,19 +508,19 @@ public class MessagesTest extends FreeColTestCase {
             unit.getDescription(UnitLabelType.FULL));
 
         unit.changeRole(nativeDragoonRole, 1);
-        assertEquals("Native Dragoon",
+        assertEquals("Mounted Warrior",
             unit.getDescription());
-        assertEquals("Sioux Native Dragoon",
+        assertEquals("Sioux Mounted Warrior",
             unit.getDescription(UnitLabelType.NATIONAL));
-        assertEquals("Sioux Native Dragoon (25 Muskets 25 Horses)",
+        assertEquals("Sioux Mounted Warrior (25 Muskets 25 Horses)",
             unit.getDescription(UnitLabelType.FULL));
 
         unit.setName("Chingachgook");
-        assertEquals("Chingachgook (Native Dragoon)",
+        assertEquals("Chingachgook (Mounted Warrior)",
             unit.getDescription());
-        assertEquals("Chingachgook (Sioux Native Dragoon)",
+        assertEquals("Chingachgook (Sioux Mounted Warrior)",
             unit.getDescription(UnitLabelType.NATIONAL));
-        assertEquals("Chingachgook (Sioux Native Dragoon/25 Muskets 25 Horses)",
+        assertEquals("Chingachgook (Sioux Mounted Warrior/25 Muskets 25 Horses)",
             unit.getDescription(UnitLabelType.FULL));
 
         // Hardy Pioneers

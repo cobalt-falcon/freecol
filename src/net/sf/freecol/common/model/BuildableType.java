@@ -100,6 +100,25 @@ public abstract class BuildableType extends FreeColSpecObjectType {
                 : new HashMap<>(requiredAbilities);
     }
 
+    /**
+     * Does a holder meet the requirements of this buildable that no
+     * founding father can grant: those of the nation, its type or the
+     * site (a pirate harbour only for pirates, docks only with a port)?
+     * What a founding father allows (factories, the custom house) does
+     * not count here: a colony keeps such a building when it changes
+     * hands, and the debug menu offers it without the father.
+     *
+     * @param holder The {@code FreeColObject} that would hold it,
+     *     usually a colony.
+     * @return True if nothing permanent stands in the way.
+     */
+    public boolean meetsFixedRequirements(FreeColObject holder) {
+        final List<FoundingFather> fathers = getSpecification().getFoundingFathers();
+        return none(getRequiredAbilities().entrySet(), e ->
+            none(fathers, f -> f.hasAbility(e.getKey()))
+            && e.getValue() != holder.hasAbility(e.getKey()));
+    }
+
     public boolean requiresAbility(String key) {
         return (requiredAbilities == null) ? false
                 : (!requiredAbilities.containsKey(key)) ? false

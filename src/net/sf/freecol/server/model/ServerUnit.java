@@ -33,6 +33,7 @@ import net.sf.freecol.common.model.AbstractGoods;
 import net.sf.freecol.common.model.Colony;
 import net.sf.freecol.common.model.CombatModel;
 import net.sf.freecol.common.model.Europe;
+import net.sf.freecol.common.model.Fort;
 import net.sf.freecol.common.model.FreeColGameObject;
 import net.sf.freecol.common.model.Game;
 import net.sf.freecol.common.model.GoodsContainer;
@@ -127,8 +128,13 @@ public class ServerUnit extends Unit implements TurnTaker {
      * @param template A {@code Unit} to copy from.
      */
     public ServerUnit(Game game, Location location, Unit template) {
+        this(game, location, templateOwner(game, template), template);
+    }
+
+    /** Copy a template with an explicitly mapped political owner (map import). */
+    public ServerUnit(Game game, Location location, Player owner, Unit template) {
         this(game, location,
-            game.getPlayerByNationId(template.getOwner().getNationId()),
+            requireOwner(game, owner),
             game.getSpecification().getUnitType(template.getType().getId()),
             game.getSpecification().getDefaultRole());
 
@@ -137,7 +143,8 @@ public class ServerUnit extends Unit implements TurnTaker {
         setNationality(template.getNationality());
         setEthnicity(template.getEthnicity());
         workLeft = template.getWorkLeft();
-        workType = spec.getGoodsType(template.getWorkType().getId());
+        workType = template.getWorkType() == null ? null
+            : spec.getGoodsType(template.getWorkType().getId());
         movesLeft = template.getMovesLeft();
         hitPoints = template.getType().getHitPoints();
         changeRole(spec.getRole(template.getRole().getId()),
@@ -147,6 +154,20 @@ public class ServerUnit extends Unit implements TurnTaker {
             setGoodsContainer(new GoodsContainer(game, this));
         }
         this.visibleGoodsCount = -1;
+    }
+
+    private static Player requireOwner(Game game, Player owner) {
+        if (owner == null || owner.getGame() != game || owner.isDisposed())
+            throw new IllegalArgumentException("Missing or foreign template owner");
+        return owner;
+    }
+
+    private static Player templateOwner(Game game, Unit template) {
+        Player source = template.getOwner();
+        // IDs from unrelated games may collide. Cross-game callers should supply
+        // their import mapping; the legacy constructor is safe only when unique.
+        return requireOwner(game, source.getGame() == game ? source
+            : game.getUniquePlayerByNationId(source.getNationId()));
     }
 
     /**
@@ -213,6 +234,18 @@ public class ServerUnit extends Unit implements TurnTaker {
 
 
     /**
+     * The mood of a native settlement towards a player.
+     *
+     * @param is The {@code IndianSettlement}.
+     * @param player The {@code Player}.
+     * @return The alarm level, HAPPY if none.
+     */
+    private static Tension.Level alarmLevel(IndianSettlement is, Player player) {
+        Tension alarm = is.getAlarm(player);
+        return (alarm == null) ? Tension.Level.HAPPY : alarm.getLevel();
+    }
+
+    /**
      * Completes a tile improvement.
      *
      * +til: Resolves the change of appearance.
@@ -240,6 +273,26 @@ public class ServerUnit extends Unit implements TurnTaker {
 
         // Finish up
         TileImprovement ti = getWorkImprovement();
+        boolean fortFailed = false;
+        if (Fort.isFortImprovement(ti.getType())) {
+            // The work becomes a fort, not an improvement on the tile.
+            // If the site is no longer allowed (a settlement was founded
+            // next to it meanwhile), nothing is built and no tools used.
+            tile.removeTileImprovement(ti);//-til
+            final ServerPlayer builder = (ServerPlayer)getOwner();
+            if (Fort.BUILD_IMPROVEMENT.equals(ti.getType().getId())) {
+                if (Fort.canBuildAt(builder, tile)) {
+                    builder.csBuildFort(tile, random, cs);
+                } else {
+                    fortFailed = true;
+                }
+            } else if (Fort.canUpgradeAt(builder, tile)) {
+                builder.csUpgradeFort((Fort)tile.getSettlement(), cs);
+            } else {
+                fortFailed = true;
+            }
+            if (fortFailed) cs.add(See.only(builder), tile);
+        }
         TileType changeType = ti.getChange(tile.getType());
         if (changeType != null) {
             // Changes like clearing a forest need to be completed,
@@ -269,7 +322,7 @@ public class ServerUnit extends Unit implements TurnTaker {
         }
 
         // Expend equipment.
-        if (changeRoleCount(-ti.getType().getExpendedAmount())) {
+        if (!fortFailed && changeRoleCount(-ti.getType().getExpendedAmount())) {
             // FIXME: assumes tools, make more generic, use
             // ti.getType().getRequiredRole().getRequiredGoods()
             final Player owner = getOwner();
@@ -440,6 +493,8 @@ public class ServerUnit extends Unit implements TurnTaker {
         Tile tile = getTile();
         LostCityRumour lostCity = tile.getLostCityRumour();
         if (lostCity == null) return true;
+        // The first rumour explored: an event screen (2026-12-14).
+        ((ServerPlayer)owner).csShowEvent("exploreRumour", null, cs);
 
         Game game = getGame();
         Specification spec = game.getSpecification();
@@ -609,6 +664,7 @@ public class ServerUnit extends Unit implements TurnTaker {
                     .addAmount("%money%", ruinsAmount));
             break;
         case FOUNTAIN_OF_YOUTH:
+            ((ServerPlayer)owner).csShowEvent("fountainOfYouth", null, cs);
             ServerEurope europe = (ServerEurope)owner.getEurope();
             if (europe == null) {
                 // FoY should now be disabled for non-colonial
@@ -786,6 +842,7 @@ public class ServerUnit extends Unit implements TurnTaker {
             oldLocation.getTile().cacheUnseen();//+til
         }
         setLocation(newTile);//-vis(serverPlayer),-til if in colony
+        updateFacing(oldLocation.getTile(), newTile);
         if (newTile.hasLostCityRumour() && owner.isEuropean()
             && !csExploreLostCityRumour(random, cs)) {
             this.csRemove(See.perhaps().always(owner),
@@ -817,18 +874,39 @@ public class ServerUnit extends Unit implements TurnTaker {
             Settlement settlement;
             Unit unit = null;
             int d;
-            // Claim land for tribe?
-            if ((newTile.getOwner() == null
-                    || (newTile.getOwner().isEuropean()
-                        && newTile.getOwningSettlement() == null))
+            // A military unit at war moved into an empty enemy fort.
+            if (newTile.getSettlement() instanceof Fort
+                && newTile.getSettlement().getOwner() != owner) {
+                ((ServerPlayer)owner).csTakeFort(this,
+                    (Fort)newTile.getSettlement(), cs);
+            }
+            // Claim land for tribe?  Free land now and then.  Land a
+            // European holds without a settlement only when the home
+            // settlement is not friendly to that European, and always
+            // when it is angry or hateful (2026-12-13).
+            final Player loose = (newTile.getOwner() != null
+                && newTile.getOwner().isEuropean()
+                && newTile.getOwningSettlement() == null)
+                ? newTile.getOwner() : null;
+            Tension.Level mood = null;
+            if ((newTile.getOwner() == null || loose != null)
                 && owner.isIndian()
                 && (settlement = getHomeIndianSettlement()) != null
                 && ((d = newTile.getDistanceTo(settlement.getTile()))
-                    < (settlement.getRadius()
-                        + settlement.getType().getExtraClaimableRadius()))
-                && randomInt(logger, "Claim tribal land", random, d + 1) == 0) {
+                    <= settlement.getRadius())
+                && (loose == null
+                    || (mood = alarmLevel((IndianSettlement)settlement, loose))
+                        .ordinal() >= Tension.Level.DISPLEASED.ordinal())
+                && ((mood != null && mood.ordinal() >= Tension.Level.ANGRY.ordinal())
+                    || randomInt(logger, "Claim tribal land", random, d + 1) == 0)) {
                 newTile.cacheUnseen();//+til
                 newTile.changeOwnership(owner, settlement);//-til
+                if (loose != null) {
+                    cs.addMessage(loose,
+                        new ModelMessage(ModelMessage.MessageType.FOREIGN_DIPLOMACY,
+                                         "model.player.nativesSeizeLand", owner)
+                            .addName("%settlement%", settlement.getName()));
+                }
             }
 
             // Check for first landing
@@ -1062,10 +1140,6 @@ public class ServerUnit extends Unit implements TurnTaker {
                 break;
             }
 
-            if (loc instanceof HighSeas && getOwner().isREF()) {
-                // Swift travel to America for the REF
-                setWorkLeft(0);
-            }
         }
 
         if (getState() == UnitState.SKIPPED) {

@@ -59,6 +59,27 @@
       <xs:attribute name="owner" type="PlayerId" use="required"/>
       <xs:attribute name="tile" type="TileId" use="required"/>
       <xs:attribute name="settlementType" type="xs:string"/>
+      <!-- small / medium / large: territory, population and looks -->
+      <xs:attribute name="settlementSize" use="optional">
+        <xs:simpleType>
+          <xs:restriction base="xs:string">
+            <xs:enumeration value="small"/>
+            <xs:enumeration value="medium"/>
+            <xs:enumeration value="large"/>
+          </xs:restriction>
+        </xs:simpleType>
+      </xs:attribute>
+      <!-- how well it is doing: growth, new camps, shrinking (server) -->
+      <xs:attribute name="prosperity" type="xs:int" use="optional"/>
+      <xs:attribute name="appearanceSize" use="optional">
+        <xs:simpleType>
+          <xs:restriction base="xs:string">
+            <xs:enumeration value="small"/>
+            <xs:enumeration value="medium"/>
+            <xs:enumeration value="large"/>
+          </xs:restriction>
+        </xs:simpleType>
+      </xs:attribute>
 
       <xs:attribute name="convertProgress" type="xs:int" use="optional"
 		                default="0"/>

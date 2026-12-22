@@ -32,6 +32,7 @@ import java.io.InputStreamReader;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.util.AbstractMap.SimpleEntry;
+import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
@@ -48,6 +49,8 @@ import net.sf.freecol.common.ObjectWithId;
 import net.sf.freecol.common.io.FreeColDirectories;
 import net.sf.freecol.common.io.FreeColModFile;
 import net.sf.freecol.common.io.FreeColRules;
+import net.sf.freecol.common.io.FreeColDataFile;
+import net.sf.freecol.common.io.NationSettings;
 import net.sf.freecol.common.model.Named;
 import net.sf.freecol.common.model.Role;
 import net.sf.freecol.common.model.StringTemplate;
@@ -59,7 +62,8 @@ import net.sf.freecol.common.util.LogBuilder;
  * Represents a collection of messages in a particular locale.
  *
  * The individual messages are read from property files in the
- * {@code data/strings} directory. The property files are called
+ * {@code data/base/strings} directory, and in the {@code strings}
+ * folder of each active rules set and mod. The property files are called
  * "FreeColMessages[_LANGUAGE[_COUNTRY[_VARIANT]]].properties", where
  * LANGUAGE should be an ISO 639-2 or ISO 639-3 language code, COUNTRY
  * should be an ISO 3166-2 country code, and VARIANT is an arbitrary
@@ -114,6 +118,12 @@ public class Messages {
      */
     private static final Map<String, String> messageBundle = new HashMap<>();
 
+    /** The locale the message bundle was last loaded for. */
+    private static Locale bundleLocale = Locale.getDefault();
+
+    /** The mod selections whose messages are in the bundle. */
+    private static final java.util.Set<String> loadedModSets = new java.util.HashSet<>();
+
     /**
      * A map with Selector values and the tag keys used in choice
      * formats.
@@ -152,6 +162,8 @@ public class Messages {
      */
     public static void loadMessageBundle(Locale locale) {
         messageBundle.clear(); // Reset the message bundle.
+        bundleLocale = locale;
+        synchronized (loadedModSets) { loadedModSets.clear(); }
 
         if (!NumberRules.isInitialized()) {
             // attempt to read grammatical rules
@@ -183,8 +195,9 @@ public class Messages {
             }
         }
 
+        // Rules sets are layers like mods: their strings/ folder.
         List<String> filenames
-            = FreeColDirectories.getMessageFileNameList(locale);
+            = FreeColDirectories.getModMessageFileNames(locale);
         for (FreeColModFile fctf : FreeColRules.getRulesList()) {
             for (String fn : filenames) {
                 InputStream is = null;
@@ -203,6 +216,38 @@ public class Messages {
                 }
             }
         }
+        loadNationMessages(baseLayers(), locale);
+    }
+
+    /** The base data and the rules sets, as nation settings layers. */
+    private static List<FreeColDataFile> baseLayers() {
+        List<FreeColDataFile> layers = new ArrayList<>();
+        try {
+            File base = FreeColDirectories.getBaseDirectory();
+            if (base != null && base.exists()) layers.add(new FreeColDataFile(base));
+        } catch (IOException | RuntimeException ex) {
+            System.err.println("No base data for nation names: " + ex.getMessage());
+        }
+        layers.addAll(FreeColRules.getRulesList());
+        return layers;
+    }
+
+    /**
+     * Load the names in rules/nations/*.properties of the given layers.
+     *
+     * @param layers The layers, in order.
+     * @param locale The {@code Locale}.
+     */
+    public static void loadNationMessages(List<? extends FreeColDataFile> layers, Locale locale) {
+        try {
+            NationSettings.messages(layers, NationSettings.localeIds(locale),
+                messageBundle::put,
+                // A replaced list: drop its numbered items and their weights.
+                prefix -> messageBundle.keySet().removeIf(k -> k.startsWith(prefix)
+                    && k.substring(prefix.length()).matches("\\d+(\\.weight)?")));
+        } catch (RuntimeException ex) {
+            System.err.println("Failed to load nation names: " + ex.getMessage());
+        }
     }
 
     /**
@@ -216,6 +261,24 @@ public class Messages {
      * @throws IOException on failure to read from the stream.
      */
     public static void loadMessages(InputStream is) throws IOException {
+        readMessages(is).forEach((key, value) -> {
+            messageBundle.put(key, value);
+            if (key.startsWith("FileChooser.")) {
+                UIManager.put(key, value);
+            }
+        });
+    }
+
+    /**
+     * Parse a messages file without adding it to the message bundle,
+     * e.g. to show texts of a mod that is not active.
+     *
+     * @param is The {@code InputStream} to read from (closed here).
+     * @return The keys and values, in file order.
+     * @throws IOException on failure to read from the stream.
+     */
+    public static Map<String, String> readMessages(InputStream is) throws IOException {
+        Map<String, String> result = new java.util.LinkedHashMap<>();
         try (BufferedReader in = new BufferedReader(new InputStreamReader(is, StandardCharsets.UTF_8))) {
             String line = null;
             while((line = in.readLine()) != null) {
@@ -224,46 +287,13 @@ public class Messages {
                 if (index == 0) continue;
                 index = line.indexOf('=');
                 if (index > 0) {
-                    String key = line.substring(0, index).trim();
-                    String value = line.substring(index + 1).trim()
-                        .replace("\\n", "\n").replace("\\t", "\t");
-                    messageBundle.put(key, value);
-                    if (key.startsWith("FileChooser.")) {
-                        UIManager.put(key, value);
-                    }
+                    result.put(line.substring(0, index).trim(),
+                        line.substring(index + 1).trim()
+                            .replace("\\n", "\n").replace("\\t", "\t"));
                 }
             }
         }
-    }
-
-    /**
-     * Load localized messages for all mods.
-     *
-     * We can not initially load resources from mods because not all
-     * mods can be loaded until the user mod directory is initialized,
-     * which depends on the command line processing, which in turn
-     * requires at least the basic localized message resources to be
-     * loaded.  So this routine is called separately when the mods are
-     * finally loaded.
-     *
-     * @param locale The {@code Locale} to load resources for.
-     */
-    public static void loadModMessageBundle(Locale locale) {
-        List<String> filenames
-            = FreeColDirectories.getMessageFileNameList(locale);
-        LogBuilder lb = new LogBuilder(32);
-        lb.add("Failed to load mod messages:");
-        lb.mark();
-        for (FreeColModFile fcmf : FreeColModFile.getModsList()) {
-            for (String name : filenames) {
-                try {
-                    loadMessages(fcmf.getInputStream(name));
-                } catch (IOException e) { // Failures expected
-                    lb.add(' ', fcmf.getId(), '/', name);
-                }
-            }
-        }
-        if (lb.grew()) lb.log(logger, Level.FINE);
+        return result;
     }
 
     /**
@@ -290,7 +320,35 @@ public class Messages {
                 }
             }
         }
+        loadNationMessages(mods, locale);
+        try {
+            String set = net.sf.freecol.common.io.ModManifest.encode(mods);
+            synchronized (loadedModSets) { loadedModSets.add(set); }
+        } catch (RuntimeException ex) {} // Not a valid set, load again
         if (lb.grew()) lb.log(logger, Level.FINE);
+    }
+
+    /**
+     * Make sure the messages of the mods of a specification are loaded,
+     * such as the settlement names of the nations a mod adds.  A client
+     * loads them with its mod selection, but a server without a client
+     * (a dedicated server, the test tools) only has its specification.
+     *
+     * @param spec The {@code Specification} of a game.
+     */
+    public static void requireModMessages(net.sf.freecol.common.model.Specification spec) {
+        final String manifest = (spec == null) ? null : spec.getModManifest();
+        if (manifest == null || manifest.isEmpty()) return;
+        synchronized (loadedModSets) {
+            if (!loadedModSets.add(manifest)) return;
+        }
+        try {
+            loadActiveModMessageBundle(net.sf.freecol.common.io.ModManifest
+                .resolve(manifest), bundleLocale);
+            logger.info("Loaded the messages of the mods " + manifest);
+        } catch (RuntimeException ex) {
+            logger.log(Level.WARNING, "No messages for mods " + manifest, ex);
+        }
     }
     
     /**

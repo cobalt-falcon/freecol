@@ -43,6 +43,7 @@ import javax.swing.ListCellRenderer;
 import javax.swing.ListSelectionModel;
 
 import net.miginfocom.swing.MigLayout;
+
 import net.sf.freecol.client.FreeColClient;
 import net.sf.freecol.client.gui.panel.FreeColPanel;
 import net.sf.freecol.client.gui.panel.MigPanel;
@@ -53,7 +54,7 @@ import net.sf.freecol.common.model.Player;
 import net.sf.freecol.common.model.TypeCountMap;
 import net.sf.freecol.common.model.Unit;
 import net.sf.freecol.common.model.UnitType;
-
+import net.sf.freecol.common.util.ImageUtils;
 
 /**
  * This panel displays the Labour Report.
@@ -73,8 +74,11 @@ public final class ReportLabourPanel extends ReportPanel {
 
             this.unitType = unitType;
             setOpaque(false);
-            add(new JLabel(new ImageIcon(freeColClient.getGUI().getFixedImageLibrary()
-                        .getSmallUnitTypeImage(unitType, (count == 0)))),
+            add(new JLabel(new ImageIcon(
+                    ImageUtils.createShadowedImage(
+                        freeColClient.getGUI().getFixedImageLibrary()
+                            .getSmallUnitTypeImage(unitType, (count == 0)),
+                        8, 0.75f))),
                 "spany 2");
             add(new JLabel(Messages.getName(unitType)));
             add(new JLabel(Integer.toString(count)));
@@ -193,6 +197,7 @@ public final class ReportLabourPanel extends ReportPanel {
 
         // Add all the components
         this.panelList = new JList<>(model);
+        // Keep the list transparent over the shared report background.
         this.panelList.getInputMap()
             .put(KeyStroke.getKeyStroke("ENTER"), "select");
         this.panelList.getActionMap().put("select", selectAction);
@@ -209,8 +214,28 @@ public final class ReportLabourPanel extends ReportPanel {
         this.panelList.setSelectionMode(ListSelectionModel.SINGLE_SELECTION);
         this.panelList.setLayoutOrientation(JList.HORIZONTAL_WRAP);
         this.panelList.setCellRenderer(new LabourUnitPanelRenderer());
+        this.panelList.setVisibleRowCount(0);
+
+        // Use the widest unit card and allow at most four columns.
+        int cellWidth = 1;
+        int cellHeight = 1;
+        for (int i = 0; i < model.getSize(); i++) {
+            cellWidth = Math.max(cellWidth, model.getElementAt(i).getPreferredSize().width);
+            cellHeight = Math.max(cellHeight, model.getElementAt(i).getPreferredSize().height);
+        }
+        this.panelList.setFixedCellWidth(cellWidth);
+        this.panelList.setFixedCellHeight(cellHeight);
 
         this.scrollPane.setViewportView(this.panelList);
+
+        // Keep the scroll pane centered and let it shrink on smaller screens.
+        final int width = Math.min(4, Math.max(1, model.getSize())) * cellWidth
+                + panelList.getInsets().left + panelList.getInsets().right
+                + scrollPane.getInsets().left + scrollPane.getInsets().right
+                + scrollPane.getVerticalScrollBar().getPreferredSize().width;
+        ((MigLayout) getLayout()).setComponentConstraints(scrollPane,
+                "cell 0 1, grow, w 0:" + width + "px:" + width
+                        + "px, hmin 0, alignx center");
     }
 
     private void showDetails() {

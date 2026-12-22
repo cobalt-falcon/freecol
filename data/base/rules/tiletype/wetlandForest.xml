@@ -1,0 +1,37 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- One rules type per file; see data/base/how-to.md, "Rules folders". -->
+<tile-types>
+  <tile-type id="model.tile.wetlandForest"
+             basic-move-cost="9" basic-work-turns="6" is-forest="true">
+    <gen humidity-minimum="50" humidity-maximum="100"
+         temperature-minimum="5" temperature-maximum="15"
+         altitude-minimum="2" altitude-maximum="2"/>
+    <modifier id="model.modifier.defence" index="50"
+              type="percentage" value="50"/>
+    <production unattended="true">
+      <output goods-type="model.goods.grain" value="2"/>
+      <output goods-type="model.goods.furs" value="2"/>
+    </production>
+    <production>
+      <output goods-type="model.goods.grain" value="2"/>
+    </production>
+    <production>
+      <output goods-type="model.goods.tobacco" value="1"/>
+    </production>
+    <production>
+      <output goods-type="model.goods.furs" value="2"/>
+    </production>
+    <production>
+      <output goods-type="model.goods.lumber" value="4"/>
+    </production>
+    <production>
+      <output goods-type="model.goods.ore" value="1"/>
+    </production>
+    <production> <!-- Minerals! -->
+      <output goods-type="model.goods.silver" value="0"/>
+    </production>
+    <resource type="model.resource.minerals" probability="100"/>
+    <ability id="model.ability.ambushTerrain"
+             value="true"/>
+  </tile-type>
+</tile-types>

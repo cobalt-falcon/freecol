@@ -928,11 +928,20 @@ public final class Tile extends UnitLocation implements Named, Ownable {
     }
 
     /**
-     * Removes a road from this tile.
+     * Remove a tile improvement from this tile.  Used when the work on
+     * a fort is done: the fort replaces the improvement.
      *
-     * -til: Changes appearance.
+     * @param ti The {@code TileImprovement} to remove.
+     * @return The removed improvement, or null if none.
+     */
+    public TileImprovement removeTileImprovement(TileImprovement ti) {
+        return (ti == null) ? null : removeTileItem(ti);
+    }
+
+    /**
+     * Remove the road from this tile.
      *
-     * @return The removed road.
+     * @return The removed road, or null if none.
      */
     public TileImprovement removeRoad() {
         TileImprovement road = getRoad();
@@ -999,8 +1008,21 @@ public final class Tile extends UnitLocation implements Named, Ownable {
      */
     public boolean isImprovementTypeAllowed(TileImprovementType type) {
         TileImprovement ti;
-        return type != null
-            && type.isTileTypeAllowed(getType())
+        if (type == null) return false;
+        // A fort is built on settleable land with no settlement on or
+        // next to it; an upgrade needs a small fort here.  Who may do
+        // it is checked with the player, see Fort.canBuildAt/canUpgradeAt.
+        if (Fort.BUILD_IMPROVEMENT.equals(type.getId())) {
+            if (!isLand() || !getType().canSettle() || hasSettlement()
+                || hasLostCityRumour()) return false;
+            for (Tile t : getSurroundingTiles(1, 1)) {
+                if (t.hasSettlement()) return false;
+            }
+        } else if (Fort.UPGRADE_IMPROVEMENT.equals(type.getId())) {
+            if (!(settlement instanceof Fort)
+                || ((Fort)settlement).isLarge()) return false;
+        }
+        return type.isTileTypeAllowed(getType())
             && ((ti = getTileImprovement(type)) == null || !ti.isComplete());
     }
         
@@ -1395,7 +1417,8 @@ public final class Tile extends UnitLocation implements Named, Ownable {
             if (t == this
                 || (same && !isConnectedTo(t))) continue;
             Settlement settlement = t.getSettlement();
-            if (settlement != null
+            // A fort has nobody to receive converts, goods or units.
+            if (settlement != null && !(settlement instanceof Fort)
                 && (owner == null || owner.owns(settlement))) {
                 return settlement;
             }
@@ -1978,6 +2001,23 @@ public final class Tile extends UnitLocation implements Named, Ownable {
      * @param tile The view of the {@code Tile} (either this
      *     tile, or an uninterned copy of it).
      */
+    /**
+     * Give the settlement on this tile its current name in every
+     * player's view of the tile too, as after the repair of an older
+     * save, so that the map shows the new name.
+     */
+    public void refreshCachedSettlementName() {
+        final Settlement settlement = getSettlement();
+        if (settlement == null || cachedTiles == null) return;
+        for (Tile t : cachedTiles.values()) {
+            Settlement copy = (t == null || t == this) ? null : t.getSettlement();
+            if (copy != null && copy != settlement
+                && settlement.getId().equals(copy.getId())) {
+                copy.setName(settlement.getName());
+            }
+        }
+    }
+
     public void setCachedTile(Player player, Tile tile) {
         if (cachedTiles == null || !player.isEuropean()) return;
         cachedTiles.put(player, tile);
@@ -2152,6 +2192,27 @@ public final class Tile extends UnitLocation implements Named, Ownable {
      * @param player The {@code Player} that is exploring.
      * @param reveal The exploration state.
      */
+    /**
+     * Pass what one player knows of this tile to another that never
+     * explored it, as by a map: the tile as the first last saw it,
+     * never its units, and no sight of it.  The details of a native
+     * settlement (skill, wanted goods) stay with the first player.
+     * Unlike {@link #setExplored} this does not show the present state
+     * of a tile the first player no longer sees.
+     *
+     * @param from The {@code Player} that knows the tile.
+     * @param to The {@code Player} that learns of it.
+     * @return True if the second player learnt of the tile.
+     */
+    public boolean shareKnowledge(Player from, Player to) {
+        if (cachedTiles == null || !to.isEuropean()
+            || !isExplored() || isExploredBy(to)) return false;
+        final Tile known = getCachedTile(from);
+        if (known == null) return false;
+        setCachedTile(to, known);
+        return true;
+    }
+
     public void setExplored(Player player, boolean reveal) {
         if (cachedTiles == null || !player.isEuropean()) return;
         if (reveal) {
@@ -2227,6 +2288,58 @@ public final class Tile extends UnitLocation implements Named, Ownable {
         if (defender == null && isLand()) defender = getFirstUnit();
 
         return defender;
+    }
+
+    /**
+     * Is a unit an ally's ship under repair in this tile's colony?
+     * Such ships share the tile with the colony owner's units, but
+     * the tile stays the colony owner's.
+     *
+     * @param unit The {@code Unit} to check.
+     * @return True for an allied ship in this settlement.
+     */
+    public boolean isAlliedGuest(Unit unit) {
+        final Settlement s = getSettlement();
+        if (s == null || unit == null || !unit.isNaval()) return false;
+        final Player owner = s.getOwner(), guest = unit.getOwner();
+        return owner != null && guest != null && owner != guest
+            && owner.getStance(guest) == Stance.ALLIANCE
+            && guest.getStance(owner) == Stance.ALLIANCE;
+    }
+
+    /**
+     * {@inheritDoc}
+     *
+     * On a settlement tile, the first unit of the settlement owner:
+     * ships of allies under repair there do not occupy the tile.
+     */
+    @Override
+    public Unit getFirstUnit() {
+        final Settlement s = getSettlement();
+        if (s == null || s.getOwner() == null) return super.getFirstUnit();
+        final Player owner = s.getOwner();
+        final Unit own = find(getUnits(), u -> u.getOwner() == owner);
+        return (own != null) ? own
+            : find(getUnits(), u -> !isAlliedGuest(u));
+    }
+
+    /**
+     * {@inheritDoc}
+     */
+    @Override
+    public NoAddReason getNoAddReason(Locatable locatable) {
+        final Settlement s = getSettlement();
+        if (s == null || !(locatable instanceof Unit)) {
+            return super.getNoAddReason(locatable);
+        }
+        final Unit unit = (Unit)locatable;
+        if (contains(unit)) return NoAddReason.ALREADY_PRESENT;
+        if (isAlliedGuest(unit)) return NoAddReason.NONE;
+        // Otherwise as usual, but allied guests do not occupy the tile.
+        final Player player = unit.getOwner();
+        return (any(getUnits(), u -> u.getOwner() != player && !isAlliedGuest(u)))
+            ? NoAddReason.OCCUPIED_BY_ENEMY
+            : NoAddReason.NONE;
     }
 
     /**
@@ -2349,7 +2462,9 @@ public final class Tile extends UnitLocation implements Named, Ownable {
     @Override
     public boolean canAdd(Locatable locatable) {
         if (locatable instanceof Unit) {
-            return ((Unit)locatable).isTileAccessible(this);
+            // An ally's ship may lie in this colony for repair.
+            return ((Unit)locatable).isTileAccessible(this)
+                || isAlliedGuest((Unit)locatable);
         } else if (locatable instanceof TileImprovement) {
             return ((TileImprovement)locatable).getType()
                 .isTileTypeAllowed(getType());
@@ -2859,6 +2974,9 @@ public final class Tile extends UnitLocation implements Named, Ownable {
 
         } else if (IndianSettlement.TAG.equals(tag)) {
             settlement = xr.readFreeColObject(game, IndianSettlement.class);
+
+        } else if (Fort.TAG.equals(tag)) {
+            settlement = xr.readFreeColObject(game, Fort.class);
 
         // @compat 0.11.0
         } else if (OLD_PLAYER_EXPLORED_TILE_TAG.equals(tag)) {

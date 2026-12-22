@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- One rules type per file; see data/base/how-to.md, "Rules folders". -->
+<building-types>
+  <building-type id="model.building.depot"
+                 workplaces="0" priority="750">
+    <modifier id="model.modifier.warehouseStorage"
+              type="additive" value="100"/>
+  </building-type>
+</building-types>

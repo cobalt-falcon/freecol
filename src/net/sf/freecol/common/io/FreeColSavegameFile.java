@@ -43,6 +43,9 @@ public class FreeColSavegameFile extends FreeColDataFile {
     /** The tag for the version string in the saved game. */
     public static final String VERSION_TAG = "version";
 
+    /** Ruleset ID for maps that omit the specification XML. */
+    public static final String MAP_RULESET_TAG = "mapRuleset";
+
     /** The name of the file that contains the actual savegame. */
     public static final String SAVEGAME_FILE = "savegame.xml";
 
@@ -115,6 +118,86 @@ public class FreeColSavegameFile extends FreeColDataFile {
             properties.load(in);
         }
         return properties;
+    }
+
+    public List<FreeColModFile> getRequiredMods() throws IOException, XMLStreamException {
+        List<String> values = peekAttributes(List.of(ModManifest.ATTRIBUTE));
+        return ModManifest.resolve(values == null ? null : values.get(0));
+    }
+
+    /** The setup information already present in a map archive. */
+    public static final class MapSetup {
+        public final String rules;
+        public final java.util.Set<String> europeanStarts;
+        public final java.util.Set<String> nativeNations;
+
+        private MapSetup(String rules, java.util.Set<String> starts, java.util.Set<String> natives) {
+            this.rules = rules;
+            this.europeanStarts = java.util.Set.copyOf(starts);
+            this.nativeNations = java.util.Set.copyOf(natives);
+        }
+    }
+
+    /** Read actual areas and settlement owners without creating game objects. */
+    public MapSetup readMapSetup() throws IOException, XMLStreamException {
+        String rules = null;
+        java.util.Set<String> starts = new java.util.HashSet<>();
+        java.util.Set<String> owners = new java.util.HashSet<>();
+        java.util.Map<String, String> playerNations = new java.util.HashMap<>();
+        java.util.Deque<String> parents = new java.util.ArrayDeque<>();
+        String areaId = null;
+        String prefix = net.sf.freecol.common.model.Area.PREFIX_PLAYER_STARTING_POSITION;
+        try (FreeColXMLReader xr = getSavedGameFreeColXMLReader()) {
+            while (xr.hasNext()) {
+                int event = xr.next();
+                if (event == javax.xml.stream.XMLStreamConstants.END_ELEMENT) {
+                    if ("area".equals(parents.pop())) areaId = null;
+                    continue;
+                }
+                if (event != javax.xml.stream.XMLStreamConstants.START_ELEMENT) continue;
+                String tag = xr.getLocalName();
+                String parent = parents.peek();
+                if (parents.isEmpty()) {
+                    rules = xr.getAttribute(MAP_RULESET_TAG, (String) null);
+                } else if ("game".equals(parent) && "freecol-specification".equals(tag)) {
+                    rules = xr.readId();
+                } else if ("game".equals(parent) && "player".equals(tag)) {
+                    if (!xr.getAttribute("dead", false)) {
+                        playerNations.put(xr.readId(), xr.getAttribute("nationId", (String) null));
+                    }
+                } else if ("area".equals(tag)) {
+                    areaId = xr.readId();
+                } else if ("tileReference".equals(tag) && "area".equals(parent)
+                        && areaId != null && areaId.startsWith(prefix)) {
+                    starts.add(areaId.substring(prefix.length()));
+                } else if ("tile".equals(parent) && "indianSettlement".equals(tag)) {
+                    owners.add(xr.getAttribute("owner", (String) null));
+                }
+                parents.push(tag);
+            }
+        }
+        java.util.Set<String> natives = new java.util.HashSet<>();
+        for (String owner : owners) {
+            String nation = playerNations.get(owner);
+            if (nation != null) natives.add(nation);
+        }
+        return new MapSetup(rules, starts, natives);
+    }
+
+    /** A map is read with the caller's rules; installed alone is not active. */
+    public void requireActiveMods(net.sf.freecol.common.model.Specification specification)
+        throws IOException, XMLStreamException {
+        String manifest = specification.getModManifest();
+        List<String> active = (manifest == null || manifest.isEmpty())
+            ? List.of() : java.util.Arrays.asList(manifest.split(","));
+        for (FreeColModFile mod : getRequiredMods()) {
+            if (!active.contains(mod.getId() + "@" + mod.getVersion())) {
+                throw new IOException(net.sf.freecol.common.i18n.Messages.message(
+                    net.sf.freecol.common.model.StringTemplate.template("mapGeneratorOptionsDialog.activateMod")
+                        .addName("%map%", new File(getPath()).getName())
+                        .addName("%mod%", mod.getDisplayName() + " (" + mod.getVersion() + ")")));
+            }
+        }
     }
         
     /**

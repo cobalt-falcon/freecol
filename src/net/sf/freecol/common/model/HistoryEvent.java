@@ -55,6 +55,8 @@ public class HistoryEvent extends StringTemplate {
         CEASE_FIRE,
         MAKE_PEACE,
         FORM_ALLIANCE,
+        BREAK_ALLIANCE,       // You break an alliance
+        ALLIANCE_BROKEN,      // Your ally breaks your alliance
         // FIXME: This is badly named, it should be NATION_WITHDRAWN
         // as it is used when a European nation permanently leaves the
         // New World

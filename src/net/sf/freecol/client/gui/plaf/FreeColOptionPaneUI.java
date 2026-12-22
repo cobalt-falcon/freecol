@@ -24,6 +24,8 @@ import java.awt.Dimension;
 import java.awt.Graphics;
 import java.awt.event.ActionListener;
 import java.awt.event.HierarchyEvent;
+import java.awt.LayoutManager;
+import java.awt.GridBagLayout;
 
 import javax.swing.Icon;
 import javax.swing.JButton;
@@ -43,8 +45,8 @@ import net.miginfocom.swing.MigLayout;
 import net.sf.freecol.client.gui.ImageLibrary;
 import net.sf.freecol.client.gui.ChoiceItem;
 import net.sf.freecol.client.gui.panel.MigPanel;
+import net.sf.freecol.client.gui.panel.ScrollButton;
 import net.sf.freecol.common.i18n.Messages;
-import net.sf.freecol.common.util.ImageUtils;
 
 
 /**
@@ -52,6 +54,9 @@ import net.sf.freecol.common.util.ImageUtils;
  * background image.
  */
 public class FreeColOptionPaneUI extends BasicOptionPaneUI {
+
+    /** A message component may opt into parchment action buttons. */
+    public static final String SCROLL_BUTTONS = "FreeCol.scrollButtons";
 
     private int okIndex = -1, cancelIndex = -1;
 
@@ -97,9 +102,10 @@ public class FreeColOptionPaneUI extends BasicOptionPaneUI {
                 ChoiceItem ci = (ChoiceItem)buttons[i];
                 String label = ci.toString();
                 Icon icon = ci.getIcon();
-                b = (label == null || label.isEmpty()) ? new JButton(icon)
-                    : new JButton(label, icon);
+                b = createOptionButton(label, icon);
                 b.setName("OptionPane.button." + label);
+                b.setEnabled(ci.isEnabled());
+                b.setToolTipText(ci.getToolTipText());
                 if (ci.isOK()) this.okIndex = i;
                 else if (ci.isCancel()) this.cancelIndex = i;
             } else if (buttons[i] instanceof Icon) {
@@ -107,7 +113,7 @@ public class FreeColOptionPaneUI extends BasicOptionPaneUI {
                 b.setName("OptionPane.button.withIcon");
             } else {
                 String label = buttons[i].toString();
-                b = new JButton(label);
+                b = createOptionButton(label, null);
                 b.setName("OptionPane.button." + label);
                 if (okLabel.equals(label)) this.okIndex = i;
                 else if (cancelLabel.equals(label)) this.cancelIndex = i;
@@ -130,6 +136,18 @@ public class FreeColOptionPaneUI extends BasicOptionPaneUI {
         return newButtons;
     }
 
+    private JButton createOptionButton(String label, Icon icon) {
+        if (icon == null && optionPane.getMessage() instanceof JComponent
+                && Boolean.TRUE.equals(((JComponent)optionPane.getMessage()).getClientProperty(SCROLL_BUTTONS))) {
+            JButton button = ScrollButton.create(label);
+            Dimension size = new Dimension(Math.max(160, button.getPreferredSize().width), ScrollButton.HEIGHT);
+            button.setPreferredSize(size);
+            button.setMinimumSize(size);
+            return button;
+        }
+        return (label == null || label.isEmpty()) ? new JButton(icon) : new JButton(label, icon);
+    }
+
     /**
      * Get a button by index.
      *
@@ -138,6 +156,26 @@ public class FreeColOptionPaneUI extends BasicOptionPaneUI {
      */
     private JButton getButton(int index) {
         return this.newButtons.get(index);
+    }
+
+    /**
+     * BasicOptionPaneUI may return private ButtonFactory objects for default
+     * options. Our custom button painter needs labels, not their toString().
+     * Explicit options (including ChoiceItem and Icon) retain their values.
+     */
+    @Override
+    protected Object[] getButtons() {
+        if (optionPane.getOptions() != null) return optionPane.getOptions();
+        switch (optionPane.getOptionType()) {
+        case JOptionPane.YES_NO_OPTION:
+            return new Object[] { Messages.message("yes"), Messages.message("no") };
+        case JOptionPane.YES_NO_CANCEL_OPTION:
+            return new Object[] { Messages.message("yes"), Messages.message("no"), Messages.message("cancel") };
+        case JOptionPane.OK_CANCEL_OPTION:
+            return new Object[] { Messages.message("ok"), Messages.message("cancel") };
+        default:
+            return new Object[] { Messages.message("ok") };
+        }
     }
 
     
@@ -154,20 +192,36 @@ public class FreeColOptionPaneUI extends BasicOptionPaneUI {
      * {@inheritDoc}
      */
     @Override
+    protected LayoutManager createLayoutManager() {
+        return new MigLayout(
+            "insets 0, fillx, wrap 1",
+            "[grow, fill]");
+    }
+    
+    /**
+     * {@inheritDoc}
+     */
+    @Override
     protected Container createButtonArea() {
         Object[] buttons = getButtons();
-        JPanel bottom = new MigPanel(new MigLayout((this.okIndex < 0)
-                // Multi-line choice dialog
+        this.newButtons = prepareButtons();
+        
+        JPanel bottom = new MigPanel(new MigLayout(
+            (this.okIndex < 0)
                 ? "wrap " + getColumns(buttons.length)
-                // Confirm dialog
                 : "insets dialog"));
+        
         bottom.setOpaque(false);
-        bottom.setName("OptionPane.buttonArea");
         addButtonComponents(bottom, buttons, getInitialValueIndex());
-        bottom.setSize(bottom.getPreferredSize());
-        return bottom;
+        
+        JPanel footer = new JPanel(new GridBagLayout());
+        footer.setOpaque(false);
+        footer.setName("OptionPane.buttonArea");
+        footer.add(bottom);
+        
+        return footer;
     }
-
+    
     /**
      * {@inheritDoc}
      */
@@ -210,15 +264,14 @@ public class FreeColOptionPaneUI extends BasicOptionPaneUI {
             }
             if (cancelIndex >= 0) {
                 container.add(getButton(cancelIndex),
-                              "newline 20, tag cancel");
+                    "newline 20, span, alignx center");
             }
         }
         // The righthand button gets truncated, so add some extra space.
-        Dimension prefer = container.getPreferredSize();
-        prefer = new Dimension((int)(prefer.getWidth() + 100),
-                               (int)prefer.getHeight());
-        container.setMinimumSize(prefer);
-        container.setPreferredSize(prefer);
+        //Dimension prefer = container.getPreferredSize();
+        //prefer = new Dimension((int)(prefer.getWidth() + 100), (int)prefer.getHeight());
+        //container.setMinimumSize(prefer);
+        //container.setPreferredSize(prefer);
     }
 
     /**
@@ -247,7 +300,7 @@ public class FreeColOptionPaneUI extends BasicOptionPaneUI {
     @Override
     public void paint(Graphics g, JComponent c) {
         if (c.isOpaque()) {
-            ImageUtils.drawTiledImage(ImageLibrary.getOptionPaneBackground(),
+            LAFUtilities.drawTiledImage(ImageLibrary.getOptionPaneBackground(),
                                       g, c, null);
         }
     }

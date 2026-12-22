@@ -21,7 +21,6 @@ package net.sf.freecol.client.gui.action;
 
 import java.awt.event.ActionEvent;
 import java.awt.image.BufferedImage;
-import java.util.ArrayList;
 import java.util.List;
 import java.util.logging.Logger;
 
@@ -117,7 +116,7 @@ public abstract class FreeColAction extends AbstractAction
     protected final FreeColClient freeColClient;
 
     private int orderButtonImageCount = 0;
-    private List<String> imageIconKeys = new ArrayList<>();
+    private String imageIconKey;
 
     /**
      * Creates a new {@code FreeColAction}.
@@ -255,21 +254,20 @@ public abstract class FreeColAction extends AbstractAction
      * @param key The identifier of the action.
      */
     protected void addImageIcons(String key) {
-        imageIconKeys.add(key);
+        if (key.equals(imageIconKey)) return;
+        imageIconKey = key;
         
         /*
          * Running this method later so that we are certain images
          * have been loaded before trying to get them.
          */
         SwingUtilities.invokeLater(() -> {
-            updateImageIcon(key);
+            if (key.equals(imageIconKey)) updateImageIcon(key);
         });
     }
 
     public void updateRegisteredImageIcons() {
-        for (String key : imageIconKeys) {
-            updateImageIcon(key);
-        }
+        if (imageIconKey != null) updateImageIcon(imageIconKey);
     }
 
     private void updateImageIcon(String key) {

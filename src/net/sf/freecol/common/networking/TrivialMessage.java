@@ -51,8 +51,6 @@ public abstract class TrivialMessage extends Message {
         = new DisconnectMessage();
     public static final EndTurnMessage endTurnMessage
         = new EndTurnMessage();
-    public static final EnterRevengeModeMessage enterRevengeModeMessage
-        = new EnterRevengeModeMessage();
     public static final ReconnectMessage reconnectMessage
         = new ReconnectMessage();
     public static final RequestLaunchMessage requestLaunchMessage

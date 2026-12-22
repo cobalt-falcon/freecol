@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- One rules type per file; see data/base/how-to.md, "Rules folders". -->
+<building-types>
+  <building-type id="model.building.drydock"
+                 extends="model.building.docks"
+                 upgrades-from="model.building.docks"
+                 required-population="4" upkeep="10">
+    <required-goods id="model.goods.hammers"
+                    value="80"/>
+    <required-goods id="model.goods.tools"
+                    value="50"/>
+    <ability id="model.ability.repairUnits"
+             value="true">
+      <scope ability-id="model.ability.navalUnit"/>
+    </ability>
+  </building-type>
+</building-types>

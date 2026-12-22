@@ -188,6 +188,9 @@ public final class EndTurnDialog extends FreeColConfirmDialog {
         }
 
         this.unitList = new JList<>(model);
+        // Do not reserve eight full unit rows for a single waiting unit.
+        // Longer lists remain scrollable, with the confirmation buttons visible.
+        this.unitList.setVisibleRowCount(Math.max(1, Math.min(5, units.size())));
         this.unitList.setCellRenderer(new UnitCellRenderer());
         this.unitList.getInputMap().put(KeyStroke.getKeyStroke("ENTER"),
                                         "select");
@@ -222,7 +225,7 @@ public final class EndTurnDialog extends FreeColConfirmDialog {
         panel.setSize(panel.getPreferredSize());
 
         ImageIcon icon = new ImageIcon(
-            getImageLibrary().getScaledNationImage(player.getNation()));
+            getImageLibrary().getScaledNationImage(player));
         initializeConfirmDialog(frame, false, panel, icon, "ok", "cancel");
     }
 

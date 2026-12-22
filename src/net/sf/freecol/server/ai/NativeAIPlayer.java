@@ -241,7 +241,7 @@ public final class NativeAIPlayer extends MissionAIPlayer {
         final AIMain aiMain = getAIMain();
         final Player player = getPlayer();
         final CombatModel cm = getGame().getCombatModel();
-        final int minimumDefence = is.getType().getMinimumSize() - 1;
+        final int minimumDefence = is.getMinimumPopulation() - 1;
         DefendSettlementMission dm;
 
         // Collect native units and defenders
@@ -270,7 +270,7 @@ public final class NativeAIPlayer extends MissionAIPlayer {
         Player enemy;
         Tension tension;
         for (Tile t : is.getTile().getSurroundingTiles(is.getRadius() + 1)) {
-            if (!t.isLand() || t.getUnitCount() == 0) {
+            if (!t.isLand() || t.getFirstUnit() == null) {
                 ; // Do nothing
             } else if ((enemy = t.getFirstUnit().getOwner()) == player) {
                 // Its one of ours!
@@ -389,6 +389,11 @@ public final class NativeAIPlayer extends MissionAIPlayer {
 
             if (!unit.isInitialized() || unit.isDisposed()) {
                 reasons.put(unit, "Invalid");
+
+            } else if (net.sf.freecol.server.model.NativeLife.isMigrant(unit)) {
+                // On the move to (found) a settlement: the server moves it.
+                if (m != null) aiUnit.changeMission(null);
+                reasons.put(unit, "Migrant");
 
             } else if (m != null && m.isValid() && !m.isOneTime()) {
                 reasons.put(unit, "Valid");

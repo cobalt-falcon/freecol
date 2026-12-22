@@ -94,10 +94,6 @@ public class UnitChangeType extends FreeColSpecObjectType {
     public static final String PROMOTION
         = "model.unitChange.promotion";
 
-    /** Changes due to the undead claiming the unit. */
-    public static final String UNDEAD
-        = "model.unitChange.undead";
-
 
     /** The individual unit changes valid for this change type. */
     public final Map<UnitType, List<UnitTypeChange>> changes = new HashMap<>();

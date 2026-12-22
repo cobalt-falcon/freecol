@@ -62,10 +62,4 @@ public final class ReportMilitaryPanel extends ReportUnitPanel {
                 && getSpecification().getMilitaryRolesList().contains(role));
     }
 
-    /**
-     * {@inheritDoc}
-     */
-    protected boolean isReportableREF(AbstractUnit au) {
-        return !au.getType(getSpecification()).isNaval();
-    }
 }

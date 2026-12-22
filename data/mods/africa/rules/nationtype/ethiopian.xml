@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<indian-nation-types>
+  <indian-nation-type number-of-settlements="low" id="model.nationType.ethiopian" extends="africaCity" aggression="average">
+    <skill id="model.unit.expertFarmer" probability="22" />
+    <skill id="model.unit.expertFurTrapper" probability="8" />
+    <region id="model.region.northEast" />
+  </indian-nation-type>
+</indian-nation-types>

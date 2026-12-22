@@ -143,13 +143,14 @@ public class FreeColDialog<T> extends JDialog implements PropertyChangeListener 
     }
 
     /**
-     * Collect the enabled options and return as an array so as to be able
+     * Collect enabled options and explicitly visible disabled options so as to be able
      * to pass to the JOptionPane constructor.
      *
-     * @return An array of enabled options.
+     * @return An array of visible options.
      */
     private Object[] selectOptions() {
-        return transform(this.options, ChoiceItem::isEnabled).toArray();
+        return transform(this.options,
+            ci -> ci.isEnabled() || ci.isVisibleWhenDisabled()).toArray();
     }
 
     /**
@@ -395,7 +396,7 @@ public class FreeColDialog<T> extends JDialog implements PropertyChangeListener 
         if (responded()) {
             Object value = getValue();
             for (ChoiceItem<T> ci : this.options) {
-                if (ci.equals(value)) return ci.getObject();
+                if (ci.isEnabled() && ci.equals(value)) return ci.getObject();
             }
         }
         return null;

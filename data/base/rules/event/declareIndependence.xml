@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- One rules type per file; see data/base/how-to.md, "Rules folders". -->
+<events>
+  <event id="model.event.declareIndependence" score-value="100">
+    <limit id="model.limit.independence.rebels" operator="ge">
+      <left-hand-side scope-level="player" method-name="getSoL" />
+      <right-hand-side value="50" />
+    </limit>
+    <limit id="model.limit.independence.coastalColonies" operator="ge">
+      <left-hand-side operand-type="settlements" scope-level="player"
+                      method-name="isConnectedPort" method-value="true" />
+      <right-hand-side value="1" />
+    </limit>
+    <limit id="model.limit.independence.year" operator="le">
+      <left-hand-side operand-type="year" scope-level="game"/>
+      <right-hand-side operand-type="option" scope-level="game"
+                       type="model.option.lastColonialYear"/>
+    </limit>
+    <ability id="model.ability.independenceDeclared" />
+    <ability id="model.ability.independentNation" />
+  </event>
+</events>

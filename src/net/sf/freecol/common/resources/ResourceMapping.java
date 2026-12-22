@@ -70,7 +70,8 @@ public final class ResourceMapping {
     }
     
     public boolean add(String key, Resource resource) {
-		final ResourceType<?> resourceType = resourceTypes.get(resource.getClass());
+		final ResourceType<?> resourceType = resourceTypes.get(
+                resource instanceof ImageResource ? ImageResource.class : resource.getClass());
 		return resourceType.put(key, resource);
     }
 
@@ -135,6 +136,18 @@ public final class ResourceMapping {
         audioResources.putAll(rc.audioResources);
         videoResources.putAll(rc.videoResources);
         imageResources.putAll(rc.imageResources);
+    }
+
+    /** Compare resource instances, including aliases and non-image resources. */
+    public boolean hasSameResources(ResourceMapping other) {
+        return colorResources.equals(other.colorResources)
+            && fontResources.equals(other.fontResources)
+            && stringResources.equals(other.stringResources)
+            && fafResources.equals(other.fafResources)
+            && szaResources.equals(other.szaResources)
+            && audioResources.equals(other.audioResources)
+            && videoResources.equals(other.videoResources)
+            && imageResources.equals(other.imageResources);
     }
 
     /**
@@ -263,10 +276,19 @@ public final class ResourceMapping {
             r.preload();
             ret++;
         }
-        for (Resource r : imageResources.values()) {
+        for (Map.Entry<String, ImageResource> entry : imageResources.entrySet()) {
             if (!preloadController.shouldContinue()) {
                 return ret;
             }
+            // These screens are not needed to open the menu or the map.
+            // Keep their resource mappings, but decode their artwork only
+            // when the relevant colony/event screen actually requests it.
+            String key = entry.getKey();
+            String path = entry.getValue().getResourceLocator().getPath();
+            if (key.startsWith("image.buildingicon.")
+                    || key.startsWith("image.buildingOutside.")
+                    || (path != null && path.contains("/graphics/art/"))) continue;
+            Resource r = entry.getValue();
             r.preload();
             ret++;
         }

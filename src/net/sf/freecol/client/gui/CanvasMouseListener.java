@@ -35,6 +35,9 @@ public final class CanvasMouseListener extends FreeColClientHolder
 
     private static final Logger logger = Logger.getLogger(CanvasMouseListener.class.getName());
 
+    /** A route-confirming press must not also select terrain on release/click. */
+    private boolean gotoPress;
+
 
     /**
      * Create a new mouse listener.
@@ -62,18 +65,17 @@ public final class CanvasMouseListener extends FreeColClientHolder
      * {@inheritDoc}
      */
     public void mousePressed(MouseEvent e) {
+        if (e.getButton() == MouseEvent.BUTTON1) gotoPress = false;
+        if (e.isConsumed() || ((e.getButton() == MouseEvent.BUTTON1 || e.getButton() == MouseEvent.BUTTON3) && e.isControlDown())) return;
         if (!e.getComponent().isEnabled()) return;
         final GUI gui = getGUI();
         
-        if (e.isPopupTrigger()) {
-            gui.showTilePopup(gui.tileAt(e.getX(), e.getY()));
-            return;
-        }
 
         switch (e.getButton()) {
         case MouseEvent.BUTTON1: 
             // If we have GoTo mode enabled then GoTo takes precedence
             if (gui.isGotoStarted()) {
+                gotoPress = true;
                 gui.performGoto(e.getX(), e.getY());
                 break;
             }
@@ -83,11 +85,11 @@ public final class CanvasMouseListener extends FreeColClientHolder
             // @see CanvasMouseMotionListener#mouseDragged
             gui.prepareDrag(e.getX(), e.getY());
             break;
+        case MouseEvent.BUTTON3:
+            gui.showTilePopup(gui.tileAt(e.getX(), e.getY()));
+            break;
         case MouseEvent.BUTTON2: // Immediate goto
             gui.performGoto(e.getX(), e.getY());
-            break;
-        case MouseEvent.BUTTON3: // Immediate tile popup
-            gui.showTilePopup(gui.tileAt(e.getX(), e.getY()));
             break;
         default:
             break;
@@ -98,10 +100,16 @@ public final class CanvasMouseListener extends FreeColClientHolder
      * {@inheritDoc}
      */
     public void mouseReleased(MouseEvent e) {
+        if (e.isConsumed() || ((e.getButton() == MouseEvent.BUTTON1 || e.getButton() == MouseEvent.BUTTON3) && e.isControlDown())) return;
         if (!e.getComponent().isEnabled()) return;
 
         // Only process release of Button1 for drag-and-release gotos
         if (e.getButton() != MouseEvent.BUTTON1) return;
+        if (gotoPress) return;
+
+        // A short drag can still produce mouseClicked after its release.
+        // Preserve the movement selection for that gesture as well.
+        if (getGUI().isGotoStarted()) gotoPress = true;
 
         // Handle goto on release, following updates in
         // @see CanvasMouseMotionListener#mouseDragged.
@@ -115,10 +123,15 @@ public final class CanvasMouseListener extends FreeColClientHolder
      * {@inheritDoc}
      */
     public void mouseClicked(MouseEvent e) {
+        if (e.isConsumed() || ((e.getButton() == MouseEvent.BUTTON1 || e.getButton() == MouseEvent.BUTTON3) && e.isControlDown())) return;
         if (!e.getComponent().isEnabled()) return;
 
         // Only process clicks on Button1
         if (e.getButton() != MouseEvent.BUTTON1) return;
+        if (gotoPress) {
+            gotoPress = false;
+            return;
+        }
 
         getGUI().clickAt(e.getClickCount(), e.getX(), e.getY());
     }

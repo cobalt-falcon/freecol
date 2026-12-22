@@ -70,7 +70,7 @@ public final class MarketLabel extends AbstractGoodsLabel
     /**
      * Update this label.
      */
-    private void update() {
+    public void update() {
         final GoodsType type = getType();
         final Player player = market.getOwner();
         String toolTipText = Messages.getName(type);

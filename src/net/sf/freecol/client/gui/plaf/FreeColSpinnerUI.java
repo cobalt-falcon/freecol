@@ -7,6 +7,22 @@ import javax.swing.plaf.basic.BasicSpinnerUI;
 
 public class FreeColSpinnerUI extends BasicSpinnerUI {
 
+    @Override
+    protected java.awt.Component createNextButton() {
+        FreeColArrowButton button = new FreeColArrowButton(javax.swing.SwingConstants.NORTH);
+        button.setName("Spinner.nextButton");
+        installNextButtonListeners(button);
+        return button;
+    }
+
+    @Override
+    protected java.awt.Component createPreviousButton() {
+        FreeColArrowButton button = new FreeColArrowButton(javax.swing.SwingConstants.SOUTH);
+        button.setName("Spinner.previousButton");
+        installPreviousButtonListeners(button);
+        return button;
+    }
+
     public static ComponentUI createUI(@SuppressWarnings("unused") JComponent c) {
         return new FreeColSpinnerUI();
     }

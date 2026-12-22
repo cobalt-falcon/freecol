@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<tile-types>
+  <tile-type basic-move-cost="3" basic-work-turns="3" id="model.tile.mediterraneanScrub">
+    <gen humidity-minimum="18" humidity-maximum="43" temperature-minimum="12" temperature-maximum="27" altitude-minimum="1" altitude-maximum="1" />
+    <production unattended="true">
+      <output goods-type="model.goods.grain" value="2" />
+    </production>
+    <production>
+      <output goods-type="model.goods.grain" value="3" />
+    </production>
+    <production>
+      <output goods-type="model.goods.furs" value="1" />
+    </production>
+    <production>
+      <output goods-type="model.goods.cotton" value="1" />
+    </production>
+    <production>
+      <output goods-type="model.goods.tobacco" value="1" />
+    </production>
+    <production>
+      <output goods-type="model.goods.lumber" value="1" />
+    </production>
+    <resource type="model.resource.grain" probability="55" />
+    <resource type="model.resource.game" probability="30" />
+    <resource type="model.resource.cotton" probability="15" />
+  </tile-type>
+</tile-types>

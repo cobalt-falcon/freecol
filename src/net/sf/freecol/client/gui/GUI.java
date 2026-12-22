@@ -534,6 +534,35 @@ public class GUI extends FreeColClientHolder {
     }
 
     /**
+     * Choose a country to play, from a grid of flags.
+     *
+     * @param prompt What the choice is about.
+     * @param players The countries to choose from.
+     * @return The chosen {@code Player}, or null if cancelled.
+     */
+    public Player getPlayerChoice(StringTemplate prompt, List<Player> players) {
+        return null;
+    }
+
+    /** Choose a unit type from a bounded grid of labelled unit icons. */
+    public UnitType getUnitTypeChoice(List<UnitType> unitTypes) {
+        return null;
+    }
+
+    /**
+     * Choose one thing from a bounded grid of pictures with names.
+     *
+     * @param <T> The type of the things to choose from.
+     * @param prompt The title above the grid.
+     * @param choices The things, each with a name and an icon.
+     * @return The thing chosen, or null if cancelled.
+     */
+    public <T> T getImageChoice(StringTemplate prompt,
+                                List<ChoiceItem<T>> choices) {
+        return null;
+    }
+
+    /**
      * Goods-specific modal choice dialog.
      *
      * @param <T> The choice type.
@@ -566,7 +595,7 @@ public class GUI extends FreeColClientHolder {
      *     or null if cancelled.
      */
     private final <T> T getChoice(Tile tile, StringTemplate template,
-                                  Nation nation, String cancelKey,
+                                  Player nation, String cancelKey,
                                   List<ChoiceItem<T>> choices) {
         ImageIcon icon = new ImageIcon(getFixedImageLibrary()
             .getScaledNationImage(nation));
@@ -631,16 +660,18 @@ public class GUI extends FreeColClientHolder {
                 .addStringTemplate("%player%", owner.getNationLabel());
             StringTemplate pay = StringTemplate.template("indianLand.pay")
                 .addAmount("%amount%", price);
+            boolean canPay = player.checkGold(price);
             choices.add(new ChoiceItem<>(Messages.message(pay),
-                                         ClaimAction.CLAIM_ACCEPT,
-                                         player.checkGold(price)));
+                                         ClaimAction.CLAIM_ACCEPT, canPay)
+                .showWhenDisabled()
+                .setToolTipText(canPay ? null : Messages.message("info.notEnoughGold")));
         } else {
             template = StringTemplate.template("indianLand.unknown");
         }
         choices.add(new ChoiceItem<>(Messages.message("indianLand.take"),
                                      ClaimAction.CLAIM_STEAL));
 
-        return getChoice(tile, template, owner.getNation(),
+        return getChoice(tile, template, owner,
                          "indianLand.cancel", choices);
     }
 
@@ -744,11 +775,11 @@ public class GUI extends FreeColClientHolder {
         if (name == null) {
             // Cancelled
         } else if (name.isEmpty()) {
-            showInformationPanel("enterSomeText"); // 0-length is invalid
-        } else if (player.getSettlementByName(name) != null) {
-            // Must be unique
+            showInformationPanel("info.enterSomeText"); // 0-length is invalid
+        } else if (!player.getGame().isSettlementNameAvailable(name, null)) {
+            // Must be unique across all states
             showInformationPanel(tile,
-                StringTemplate.template("nameColony.notUnique")
+                StringTemplate.template("nameColony.notUniqueWorld")
                     .addName("%name%", name));
         } else {
             return name;
@@ -779,8 +810,11 @@ public class GUI extends FreeColClientHolder {
                                      neg));
         choices.add(new ChoiceItem<>(Messages.message("scoutColony.spy"),
                                      ScoutColonyAction.SCOUT_COLONY_SPY));
+        // Allies are not attacked.
         choices.add(new ChoiceItem<>(Messages.message("scoutColony.attack"),
-                                     ScoutColonyAction.SCOUT_COLONY_ATTACK));
+                                     ScoutColonyAction.SCOUT_COLONY_ATTACK,
+                                     unit.getOwner().getStance(colony.getOwner())
+                                         != net.sf.freecol.common.model.Stance.ALLIANCE));
 
         return getChoice(unit.getTile(), template,
                          colony, "cancel", choices);
@@ -803,7 +837,8 @@ public class GUI extends FreeColClientHolder {
         StringTemplate template;
         if (is.hasContacted(player)) {
             StringTemplate skillPart = (is.getLearnableSkill() != null)
-                ? StringTemplate.template("scoutSettlement.skill")
+                ? StringTemplate.template("scoutSettlement.skill."
+                    + is.getSettlementSize())
                                 .addNamed("%skill%", is.getLearnableSkill())
                 : StringTemplate.name(" ");
             StringTemplate goodsPart;
@@ -825,7 +860,8 @@ public class GUI extends FreeColClientHolder {
                 .addStringTemplate("%nation%", owner.getNationLabel())
                 .addStringTemplate("%settlement%", l)
                 .addName("%number%", numberString)
-                .add("%settlementType%", nt.getSettlementTypeKey(true))
+                .add("%settlementType%", IndianSettlement.sizeNameKey(
+                        IndianSettlement.usualSize(owner.getNation()), true))
                 .addStringTemplate("%skillPart%", skillPart)
                 .addStringTemplate("%goodsPart%", goodsPart);
         } else {
@@ -839,6 +875,10 @@ public class GUI extends FreeColClientHolder {
                 ScoutIndianSettlementAction.SCOUT_SETTLEMENT_SPEAK));
         choices.add(new ChoiceItem<>(Messages.message("scoutSettlement.tribute"),
                 ScoutIndianSettlementAction.SCOUT_SETTLEMENT_TRIBUTE));
+        if (is.hasContacted(player)) {
+            choices.add(new ChoiceItem<>(Messages.message("scoutSettlement.hire"),
+                    ScoutIndianSettlementAction.SCOUT_SETTLEMENT_HIRE));
+        }
         choices.add(new ChoiceItem<>(Messages.message("scoutSettlement.attack"),
                 ScoutIndianSettlementAction.SCOUT_SETTLEMENT_ATTACK));
 
@@ -1640,6 +1680,9 @@ public class GUI extends FreeColClientHolder {
      */
     public void changeView(Tile tile) {}
 
+    /** Select a clicked map tile without changing the camera position. */
+    public void selectTile(Tile tile) {}
+
     /**
      * Change to move units mode, and select a unit.
      *
@@ -1722,6 +1765,9 @@ public class GUI extends FreeColClientHolder {
      * Used by: ZoomOutAction
      */
     public void zoomOutMap() {}
+
+    /** Set the main-map scale while keeping the cursor's map position fixed. */
+    public void zoomMapTo(float scale, Point anchor) {}
 
 
     // Miscellaneous gui manipulation
@@ -1961,6 +2007,10 @@ public class GUI extends FreeColClientHolder {
      */
     public void showClientOptionsDialog() {}
 
+    public void showModsDialog() {}
+
+    public void showShipMarketPanel(Colony colony) {}
+
     /**
      * Refreshes the GUI with settings from the client options.
      */
@@ -1974,6 +2024,16 @@ public class GUI extends FreeColClientHolder {
      * @return The panel shown.
      */
     public FreeColPanel showColonyPanel(Colony colony, Unit unit) { return null; }
+
+    /**
+     * Close the panel of a colony, if it is showing (the colony is gone).
+     *
+     * @param colony The {@code Colony}.
+     */
+    public void closeColonyPanel(Colony colony) {}
+
+    /** Prepare likely next colony views after the current map is already available. */
+    public void prepareColonyImages() {}
     
     /**
      * Displays a {@code FreeColPanel} at a generalized position.
@@ -1987,6 +2047,12 @@ public class GUI extends FreeColClientHolder {
      * @param resizable Should the panel be resizable?
      */
     public void showFreeColPanel(FreeColPanel panel, boolean toolBox, PopupPosition popupPosition, boolean resizable) { }
+
+    /** Show the Manage colony screen. */
+    public void showManageColonyPanel() { }
+
+    /** Refresh identity-dependent views without flushing unrelated image caches. */
+    public void nationalIdentityChanged() { refresh(); }
 
     /**
      * Show a colopedia panel.
@@ -2019,13 +2085,6 @@ public class GUI extends FreeColClientHolder {
      */
     public FreeColPanel showCompactLabourReport(UnitData unitData) { return null; }
     
-    /**
-     * Confirm declaration of independence.
-     *
-     * @return A list of new nation and country names.
-     */
-    public List<String> showConfirmDeclarationDialog() { return Collections.<String>emptyList(); }
-
     /**
      * Show the declaration panel with the declaration of independence and
      * an animated signature.
@@ -2223,6 +2282,19 @@ public class GUI extends FreeColClientHolder {
     public void showMapGeneratorOptionsDialog(boolean editable, DialogHandler<OptionGroup> dialogHandler) { }
 
     /**
+     * Show the game or map generator options of a game not yet started,
+     * for editing.
+     *
+     * @param group The {@code OptionGroup} to edit.
+     * @param mapOptions True for map generator options, else game options.
+     * @param singlePlayer True for a single player game.
+     * @param dialogHandler A {@code DialogHandler} for the result.
+     */
+    public void showOptionGroupDialog(OptionGroup group, boolean mapOptions,
+                                      boolean singlePlayer,
+                                      DialogHandler<OptionGroup> dialogHandler) { }
+
+    /**
      * Show the map size dialog.
      *
      * @return The selected map size as a {@code Dimension}.
@@ -2415,6 +2487,8 @@ public class GUI extends FreeColClientHolder {
      */
     public FreeColPanel showReportMilitaryPanel() { return null; }
 
+    public FreeColPanel showReportForcesPanel() { return null; }
+
     /**
      * Show the Naval Report.
      *
@@ -2544,6 +2618,9 @@ public class GUI extends FreeColClientHolder {
      */
     public FreeColPanel showStatisticsPanel(Map<String, String> serverStats,
                                             Map<String, String> clientStats) { return null; }
+
+    /** Show the visual resource test screens (debug menu). */
+    public FreeColPanel showTestScreensPanel() { return null; }
 
     /**
      * Shows a status message which goes away when a new component is added.

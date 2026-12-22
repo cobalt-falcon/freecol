@@ -40,6 +40,8 @@ import net.sf.freecol.common.model.BuildableType;
 import net.sf.freecol.common.model.Building;
 import net.sf.freecol.common.model.BuildingType;
 import net.sf.freecol.common.model.Colony;
+import net.sf.freecol.common.model.FreeColGameObject;
+import net.sf.freecol.common.model.Location;
 import net.sf.freecol.common.model.ColonyTile;
 import net.sf.freecol.common.model.ExportData;
 import net.sf.freecol.common.model.Game;
@@ -109,7 +111,7 @@ public class ServerColony extends Colony implements TurnTaker {
         Building building;
         List<BuildingType> buildingTypes = spec.getBuildingTypeList();
         for (BuildingType buildingType : transform(buildingTypes, bt ->
-                bt.isAutomaticBuild() || isAutomaticBuild(bt))) {
+                (bt.isAutomaticBuild() && bt.isAvailableTo(owner)) || isAutomaticBuild(bt))) {
             addBuilding(new ServerBuilding(getGame(), this, buildingType));
         }
         // Set up default production queues.  Do this after calling
@@ -155,10 +157,17 @@ public class ServerColony extends Colony implements TurnTaker {
     private Unit csBuildUnit(BuildQueue<? extends BuildableType> buildQueue,
                              Random random, ChangeSet cs) {
         UnitType type = (UnitType)buildQueue.getCurrentlyBuilding();
+        final boolean born = type.hasAbility(Ability.BORN_IN_COLONY);
+        if (born) { // Not everywhere it is a free colonist
+            final List<UnitType> types = owner.getNation().getBirthUnits();
+            if (!types.isEmpty()) {
+                type = getRandomMember(logger, "Birth", types, random);
+            }
+        }
         Unit unit = new ServerUnit(getGame(), getTile(), owner,
                                    type);//-vis: safe, within colony
         unit.setName(owner.getNameForUnit(type, random));
-        if (unit.hasAbility(Ability.BORN_IN_COLONY)) {
+        if (born) {
             cs.addMessage(owner,
                           new ModelMessage(MessageType.UNIT_ADDED,
                                            "model.colony.newColonist",
@@ -345,13 +354,29 @@ public class ServerColony extends Colony implements TurnTaker {
     public void csChangeOwner(Player newOwner, boolean reassign, String change,
                               ChangeSet cs) {
         final Player oldOwner = getOwner();
+        final boolean wasCapital = isColonialCapital();
+        final Colony previousCapital = newOwner.getCapitalColony();
         final Tile tile = getTile();
         final Set<Tile> owned = getOwnedTiles();
         final Set<Tile> unseen
             = ((ServerPlayer)newOwner).collectNewTiles(getVisibleTileSet());
 
         for (Tile t : owned) t.cacheUnseen(newOwner);//+til
+        // Ships of allies under repair here leave to finish their
+        // repairs elsewhere rather than change hands with the colony.
+        for (Unit u : tile.getUnitList()) {
+            final Player shipOwner = u.getOwner();
+            if (shipOwner == oldOwner || shipOwner == newOwner) continue;
+            final Location repair = u.getRepairLocation();
+            final Location loc = (repair instanceof Colony)
+                ? repair.getTile() : repair;
+            u.setLocation(loc);//-vis(shipOwner)
+            cs.add(See.only(shipOwner), (FreeColGameObject)loc);
+            cs.addRemove(See.only(oldOwner), tile, u);
+            shipOwner.invalidateCanSeeTiles();//+vis(shipOwner)
+        }
         changeOwner(newOwner);//-vis(both),-til
+        refreshOwnerBuildings();//-til
 
         List<Unit> units = getAllUnitsList();
         for (Unit u : units) {//-vis(both)
@@ -397,6 +422,14 @@ public class ServerColony extends Colony implements TurnTaker {
 
         // Always update the old owner, and perhaps others.
         cs.add(See.perhaps().always(oldOwner).except(newOwner), owned);
+
+        if (wasCapital) {
+            final Colony successor = oldOwner.getCapitalColony();
+            if (successor != null) cs.add(See.perhaps().always(oldOwner), successor.getTile());
+        }
+        if (previousCapital != null && isColonialCapital()) {
+            cs.add(See.perhaps().always(newOwner), previousCapital.getTile());
+        }
     }
 
     /**
@@ -425,6 +458,39 @@ public class ServerColony extends Colony implements TurnTaker {
         }
 
         for (Unit u : present) u.setLocation(build);
+    }
+
+    /**
+     * Debug: build a building at once, without its goods, population
+     * or founding father.  Only its next level, and only where it could
+     * stand at all; see DebugUtils.getDebugBuildingChoices.
+     *
+     * @param type The {@code BuildingType} to build.
+     * @param cs A {@code ChangeSet} to update.
+     * @return True if it was built.
+     */
+    public boolean csDebugBuild(BuildingType type, ChangeSet cs) {
+        final Tile tile = getTile();
+        final BuildingType from = type.getUpgradesFrom();
+        final Building present = getBuilding(type);
+        if (from == null) {
+            if (present != null) return false;
+            if (!buildBuilding(new ServerBuilding(getGame(), this, type))) {//-til
+                return false;
+            }
+        } else {
+            if (present == null || present.getType() != from) return false;
+            final Tile copied = tile.getTileToCache();
+            final List<Unit> eject = present.forceUpgrade();//-til
+            if (eject == null) return false;
+            ejectUnits(present, eject);//-til
+            tile.cacheUnseen(copied);//+til
+        }
+        invalidateCache();
+        cs.add(See.only(getOwner()), this);
+        if (type.isDefenceType()) cs.add(See.perhaps(), tile);
+        logger.info("Debug building in " + getName() + ": " + type.getSuffix());
+        return true;
     }
 
     /**
@@ -503,6 +569,7 @@ public class ServerColony extends Colony implements TurnTaker {
      * @return True if the building was destroyed.
      */
     public boolean destroyBuilding(Building building) {
+        if (building.hasAbility(Ability.TRADE_SHIPS) && building.getType().isAvailableTo(getOwner())) return false;
         Tile copied = (building.getType().isDefenceType())
             ? getTile().getTileToCache() : null;
         if (!removeBuilding(building)) return false;
@@ -510,6 +577,49 @@ public class ServerColony extends Colony implements TurnTaker {
         invalidateCache();
         checkBuildQueueIntegrity(true, null);
         return true;
+    }
+
+    /** Old name of {@link #refreshOwnerBuildings}, kept for the tools. */
+    public void refreshShipMarkets() {
+        refreshOwnerBuildings();
+    }
+
+    /**
+     * Fit the buildings to a new owner.  A building the new owner may
+     * never have (a pirate harbour for one that is no pirate, a custom
+     * house for a pirate) goes, or drops to the highest level it may
+     * have; what the owner gets in every colony (a pirate harbour for
+     * a pirate) appears.  Founding fathers do not count: a colony keeps
+     * its factories when it changes hands.  Units in a building that
+     * goes look for work elsewhere.
+     *
+     * -til: Could change the tile appearance if a defence building goes.
+     */
+    public void refreshOwnerBuildings() {
+        for (Building building : getBuildings()) {
+            final BuildingType type = building.getType();
+            if (type.meetsFixedRequirements(this)) continue;
+            BuildingType lower = type.getUpgradesFrom();
+            while (lower != null && !lower.meetsFixedRequirements(this)) {
+                lower = lower.getUpgradesFrom();
+            }
+            ejectUnits(building, building.getUnitList());//-til
+            removeBuilding(building);//-til
+            building.dispose();
+            if (lower != null) addBuilding(new ServerBuilding(getGame(), this, lower));
+            logger.info(getName() + " loses " + type.getSuffix() + " to "
+                + getOwner().getName()
+                + ((lower == null) ? "" : ", keeps " + lower.getSuffix()));
+        }
+        for (BuildingType type : getSpecification().getBuildingTypeList()) {
+            if (type.getUpgradesFrom() != null || getBuilding(type) != null
+                || !type.isAutomaticBuild() || !type.isAvailableTo(getOwner())) continue;
+            addBuilding(new ServerBuilding(getGame(), this, type));
+            logger.info(getName() + " gets " + type.getSuffix() + " with "
+                + getOwner().getName());
+        }
+        invalidateCache();
+        checkBuildQueueIntegrity(true, null);
     }
 
     /**
@@ -734,10 +844,10 @@ public class ServerColony extends Colony implements TurnTaker {
                 if (buildable == null) {
                     ; // It was invalid, ignore.
                 } else if (buildable instanceof UnitType) {
-                    Unit newUnit = csBuildUnit(queue, random, cs);
-                    if (newUnit.hasAbility(Ability.BORN_IN_COLONY)) {
+                    if (buildable.hasAbility(Ability.BORN_IN_COLONY)) {
                         newUnitBorn = true;
                     }
+                    csBuildUnit(queue, random, cs);
                     built.add(queue);
                 } else if (buildable instanceof BuildingType) {
                     int unitCount = getUnitCount();

@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<indian-nation-types>
+  <indian-nation-type number-of-settlements="average" id="model.nationType.mutapa" extends="village" aggression="average">
+    <skill id="model.unit.expertGoldMiner" probability="20" />
+    <skill id="model.unit.expertFarmer" probability="18" />
+    <region id="model.region.southEast" />
+  </indian-nation-type>
+</indian-nation-types>
