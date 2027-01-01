@@ -20,6 +20,7 @@
 package net.sf.freecol.server.ai.mission;
 
 import static net.sf.freecol.common.model.Constants.INFINITY;
+import static net.sf.freecol.common.util.CollectionUtils.any;
 import static net.sf.freecol.common.util.CollectionUtils.find;
 import static net.sf.freecol.common.util.CollectionUtils.getPermutations;
 import static net.sf.freecol.common.util.CollectionUtils.removeInPlace;
@@ -160,6 +161,27 @@ public final class TransportMission extends Mission {
      */
     public boolean isTransporting(TransportableAIObject t) {
         return tFind(t) != null;
+    }
+
+    /**
+     * How much of some goods does this carrier bring to a location?
+     *
+     * @param type The {@code GoodsType} to look for.
+     * @param to The destination {@code Location}.
+     * @return The amount of goods.
+     */
+    public int getGoodsFor(GoodsType type, Location to) {
+        int ret = 0;
+        for (Cargo cargo : tCopy()) {
+            final TransportableAIObject t = cargo.getTransportable();
+            if (!(t instanceof AIGoods)
+                || t.getTransportDestination() != to) continue;
+            final Goods goods = ((AIGoods)t).getGoods();
+            if (goods != null && goods.getType() == type) {
+                ret += goods.getAmount();
+            }
+        }
+        return ret;
     }
 
     /**
@@ -1019,6 +1041,7 @@ public final class TransportMission extends Mission {
             // Rebuild the cargo list with the original members,
             // less the transportables that were dropped.
             tSet(cont, true);
+            getEuropeanAIPlayer().loadArms(getAIUnit(), lb);
 
             // Now try again, this time collecting as well as
             // delivering.
@@ -1066,6 +1089,8 @@ public final class TransportMission extends Mission {
             // cargoes again to handle this.  Then optimize.
             checkCargoes(lb);
             optimizeCargoes(lb);
+        } else {
+            getEuropeanAIPlayer().loadArms(getAIUnit(), lb);
         }
 
         // A ship that is needed for the war takes nothing new.
@@ -1168,6 +1193,16 @@ public final class TransportMission extends Mission {
     }
 
     /**
+     * Will this carrier bring goods to Europe anyway?
+     *
+     * @return True if there are any on the list.
+     */
+    private boolean isSelling() {
+        return any(tCopy(), c -> c.getTransportable() instanceof AIGoods
+            && c.getTransportable().getTransportDestination() instanceof Europe);
+    }
+
+    /**
      * What is the best transportable for a carrier to collect?
      *
      * @param carrier The carrier {@code Unit} to consider.
@@ -1180,6 +1215,9 @@ public final class TransportMission extends Mission {
         float bestDirectValue = 0.0f, bestFallbackValue = 0.0f;
         for (TransportableAIObject t : euaip.getTransportables()) {
             if (t.isDisposed() || !t.carriableBy(carrier)) continue;
+            // Do not cross the ocean for a handful of goods.
+            final AIGoods aig = (t instanceof AIGoods) ? (AIGoods)t : null;
+            if (aig != null && aig.isSmallLoad() && !isSelling()) continue;
             Cargo cargo;
             try {
                 cargo = Cargo.newCargo(t, carrier);
@@ -1188,6 +1226,7 @@ public final class TransportMission extends Mission {
             }
             if (cargo == null) continue;
             float value = t.getTransportPriority() / (cargo.getTurns() + 1.0f);
+            if (aig != null) value *= (float)aig.getLoadFactor();
             
             if (cargo.isFallback()) {
                 if (bestFallbackValue < value) {
@@ -1211,24 +1250,13 @@ public final class TransportMission extends Mission {
      * that shares a destination with cargo already on the transport list.
      * 
      * These transportables can be added to the transport list without
-     * adding extra stops.
+     * adding extra stops.  Anything else would be delivered first, and
+     * leave those that are waiting to be collected behind for ever.
      * 
      * @param carrier The carrier.
      */
     private void queueEasilyTransportedCargo(Unit carrier) {
         final EuropeanAIPlayer euaip = getEuropeanAIPlayer();
-        final List<Cargo> ts = tCopy();
-
-        final Location nextDestination = ts.stream()
-                .filter(c -> c.getCarrierTarget() != null && c.getCarrierTarget().getTile() != null)
-                .map(c -> c.getCarrierTarget())
-                .findFirst()
-                .orElse(null);
-
-        if (nextDestination == null) {
-            return;
-        }
-        
         for (TransportableAIObject t : euaip.getTransportables()) {
             if (t.isDisposed() || !t.carriableBy(carrier)) {
                 continue;
@@ -1236,10 +1264,11 @@ public final class TransportMission extends Mission {
             if (!Map.isSameLocation(t.getTransportSource(), carrier.getLocation())) {
                 continue;
             }
-            if (Map.isSameLocation(nextDestination, t.getTransportDestination())) {
+            final int stop = findStop(t);
+            if (stop < 0) {
                 continue;
             }
-            
+
             Cargo cargo;
             try {
                 cargo = Cargo.newCargo(t, carrier);
@@ -1259,11 +1288,30 @@ public final class TransportMission extends Mission {
                 logger.warning("Failed to add cargo there should be room for.");
             }
             cargo.update();
-            if (!addCargo(cargo, 0, new LogBuilder(0))) {
+            if (!addCargo(cargo, stop, new LogBuilder(0))) {
                 logger.warning("Failed to add cargo already on the transport.");
             }
             euaip.claimTransportable(t);
         }
+    }
+
+    /**
+     * Finds the stop on the transport list where a transportable that is
+     * loaded now can be delivered.
+     *
+     * @param t The {@code TransportableAIObject} to deliver.
+     * @return The index of the stop, or negative if the carrier does not go
+     *     there, or needs the space before it gets there.
+     */
+    private int findStop(TransportableAIObject t) {
+        final Location destination = t.getTransportDestination();
+        final List<Cargo> ts = tCopy();
+        for (int i = 0; i < ts.size(); i++) {
+            Cargo cargo = ts.get(i);
+            if (Map.isSameLocation(cargo.getCarrierTarget(), destination)) return i;
+            if (cargo.getSpaceLeft() < t.getSpaceTaken()) break;
+        }
+        return -1;
     }
 
     /**

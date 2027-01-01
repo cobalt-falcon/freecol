@@ -52,6 +52,7 @@ import net.sf.freecol.server.ai.AIMessage;
 import net.sf.freecol.server.ai.AIUnit;
 import net.sf.freecol.server.ai.EuropeanAIPlayer;
 import net.sf.freecol.server.ai.TileImprovementPlan;
+import net.sf.freecol.server.model.NativeQuestion;
 
 
 /**
@@ -436,10 +437,25 @@ public final class PioneeringMission extends Mission {
             : (getPlan(aiUnit, tile) == null
                 && getBestMissionPlan(aiUnit, tile) == null)
             ? "tile-has-no-plan"
-            : (tile.getOwningSettlement() != null)
+            : (tile.getOwningSettlement() != null
+                && !isWelcomeRoad(aiUnit, tile))
             ? invalidTargetReason(tile.getOwningSettlement(),
                                   aiUnit.getUnit().getOwner())
             : null;
+    }
+
+    /** Roads need no land, only peace with those who live there. */
+    private static boolean isWelcomeRoad(AIUnit aiUnit, Tile tile) {
+        TileImprovementPlan plan = getPlan(aiUnit, tile);
+        if (plan == null) plan = getBestMissionPlan(aiUnit, tile);
+        final Player player = aiUnit.getUnit().getOwner(), owner = tile.getOwner();
+        return isRoad(plan) && (owner == null || player.owns(tile)
+            || !player.atWarWith(owner));
+    }
+
+    private static boolean isRoad(TileImprovementPlan plan) {
+        return plan != null && plan.getType() != null
+            && "model.improvement.road".equals(plan.getType().getId());
     }
 
     /**
@@ -715,21 +731,30 @@ public final class PioneeringMission extends Mission {
         // other work needs native land bought or taken first, and
         // free land is worked as it is (as for human players).
         lbAt(lb);
-        final boolean road = tileImprovementPlan.getType() != null
-            && "model.improvement.road".equals(tileImprovementPlan.getType().getId());
-        if (!player.owns(tile) && !road && player.getLandPrice(tile) != 0) {
+        if (!player.owns(tile) && !isRoad(tileImprovementPlan) && player.getLandPrice(tile) != 0) {
             // FIXME: Better choice whether to pay or steal.
             // Currently always pay if we can, steal if we can not.
             boolean fail;
             int price = player.getLandPrice(tile);
-            if (price < 0) {
+            if (price < 0 || aiPlayer.keepsOff(tile, false)) {
                 fail = true;
             } else {
-                if (price > 0 && !player.checkGold(price)) {
+                final Player owner = tile.getOwner();
+                if (price > 0 && (!player.checkGold(price)
+                        || NativeQuestion.isRefused(player,
+                            NativeQuestion.Kind.LAND, tile))) {
                     price = Constants.STEAL_LAND;
+                }
+                if (NativeQuestion.mustWait(player, owner,
+                        NativeQuestion.Kind.LAND, tile)) {
+                    return lbWait(lb, ", waiting for an answer about ", tile);
                 }
                 fail = !AIMessage.askClaimLand(tile, aiUnit, price)
                     || !player.owns(tile); // Failed to claim ownership
+                if (fail && NativeQuestion.mustWait(player, owner,
+                        NativeQuestion.Kind.LAND, tile)) {
+                    return lbWait(lb, ", asked for ", tile);
+                }
             }
             if (fail) {
                 aiPlayer.removeTileImprovementPlan(tileImprovementPlan);

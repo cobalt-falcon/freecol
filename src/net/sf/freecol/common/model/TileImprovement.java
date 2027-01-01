@@ -180,6 +180,9 @@ public class TileImprovement extends TileItem {
      */
     public void setTurnsToComplete(int turns) {
         turnsToComplete = turns;
+        if (turns <= 0 && getTile() != null && type != null && isRoad()) {
+            getTile().roadsChanged();
+        }
     }
 
     /**

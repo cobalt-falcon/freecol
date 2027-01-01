@@ -40,6 +40,7 @@ import net.sf.freecol.common.model.BuildableType;
 import net.sf.freecol.common.model.Building;
 import net.sf.freecol.common.model.BuildingType;
 import net.sf.freecol.common.model.Colony;
+import net.sf.freecol.common.model.ColonyTile;
 import net.sf.freecol.common.model.FreeColObject;
 import net.sf.freecol.common.model.GoodsContainer;
 import net.sf.freecol.common.model.GoodsType;
@@ -48,6 +49,7 @@ import net.sf.freecol.common.model.Market;
 import net.sf.freecol.common.model.Modifier;
 import net.sf.freecol.common.model.NationType;
 import net.sf.freecol.common.model.Player;
+import net.sf.freecol.common.model.ProductionType;
 import net.sf.freecol.common.model.Role;
 import net.sf.freecol.common.model.Specification;
 import net.sf.freecol.common.model.Tile;
@@ -380,6 +382,27 @@ public class ColonyPlan {
                 offset -= n;
             }
         }
+
+        // Tools are not on the list of things to make.  Nothing gets
+        // built without them, so here they come first.
+        for (GoodsType g : required) {
+            if (!g.isStorable() || !g.isBuildingMaterial()
+                || g.getInputType() == null || produce.contains(g)
+                || findPlan(g, workPlans) == null) continue;
+            final GoodsType raw = g.getInputType();
+            final boolean stock = colony.getGoodsCount(raw)
+                >= GoodsContainer.CARGO_SIZE/2;
+            if (!stock && findPlan(raw, workPlans) == null) continue;
+            // No muskets from the tools that the building waits for.
+            produce.removeIf(p -> p.getInputType() == g
+                && !required.contains(p));
+            // A small town can not miss two people for it.
+            final int at = (stock || colony.getUnitCount() >= TEACHING_SIZE)
+                ? 0 : produce.size();
+            produce.add(at, g);
+            if (!stock && !produce.contains(raw)) produce.add(at, raw);
+            lb.add(", need ", g);
+        }
     }
 
     /**
@@ -490,8 +513,7 @@ public class ColonyPlan {
                 }
             } else if (g.isNewWorldGoodsType()) {
                 rawLuxuryGoodsTypes.add(g);
-            } else if (g.isRefined()
-                && g.getInputType().isNewWorldGoodsType()) {
+            } else if (g.isRefined()) {
                 ;//luxuryGoodsTypes.add(g);
             } else if (g.isFarmed()) {
                 otherRawGoodsTypes.add(g);
@@ -580,6 +602,60 @@ public class ColonyPlan {
                 }
             }
         }
+        if (market != null) addFurtherWares(production, market);
+    }
+
+    /**
+     * Add what can be made of the wares themselves, if that pays, and at
+     * the end what can be made of food that is left over.
+     *
+     * @param production The production map.
+     * @param market The {@code Market} to sell to.
+     */
+    private void addFurtherWares(Map<GoodsType, Map<WorkLocation, Integer>> production,
+                                 Market market) {
+        for (GoodsType g : spec().getGoodsTypeList()) {
+            final GoodsType raw = g.getInputType();
+            if (raw == null || !production.containsKey(g)
+                || produce.contains(g) || g.getMilitary()
+                || g.isBuildingMaterial()) continue;
+            if (raw.isFoodType()) {
+                produce.add(g);
+            } else if (raw.isRefined() && produce.contains(raw)
+                && market.getSalePrice(g.getStoredAs(), 1)
+                    > market.getSalePrice(raw, 1)) {
+                produce.add(produce.indexOf(raw) + 1, g);
+            }
+        }
+    }
+
+    /**
+     * What does work in a building use up, if that is not simply what
+     * the goods are made from?  Such as the drink in a tavern, that makes
+     * liberty.
+     *
+     * @param type The {@code BuildingType} to work in.
+     * @param goodsType The {@code GoodsType} to make.
+     * @return The {@code GoodsType} used, or null if nothing special.
+     */
+    private static GoodsType getSupply(BuildingType type, GoodsType goodsType) {
+        if (goodsType.isRefined()) return null;
+        final ProductionType pt = find(type.getAvailableProductionTypes(false),
+            p -> p.getOutput(goodsType) != null);
+        final AbstractGoods input = (pt == null) ? null : first(pt.getInputs());
+        return (input == null) ? null : input.getType();
+    }
+
+    /**
+     * Is there a supply of some goods in the colony?
+     *
+     * @param goodsType The {@code GoodsType} needed.
+     * @return True if it is made here, or there is enough in store.
+     */
+    private boolean hasSupply(GoodsType goodsType) {
+        return colony.getGoodsCount(goodsType) >= GoodsContainer.CARGO_SIZE/2
+            || any(spec().getGoodsTypeList(), g -> g.getStoredAs() == goodsType
+                && colony.getTotalProductionOf(g) > 0);
     }
 
 
@@ -735,8 +811,13 @@ public class ColonyPlan {
             }
             if (type.hasAbility(Ability.EXPORT)) {
                 double factor = euaip.getAIWeight("export", 1.0);
+                // Most useful where the wares wait for a ship in vain.
+                final int full = count(spec().getStorableGoodsTypeList(),
+                    g -> !g.isFoodType() && !g.isBuildingMaterial()
+                        && !g.isRawBuildingMaterial() && !g.getMilitary()
+                        && colony.getGoodsCount(g) >= colony.getWarehouseCapacity());
                 prioritize(type, EXPORT_WEIGHT * factor,
-                    1.0/*FIXME: weigh production v transport*/);
+                    1.0 + Math.min(2, full) / 2.0);
             }
 
             // Skip later stage buildings for smaller settlements.
@@ -792,10 +873,19 @@ public class ColonyPlan {
 
             GoodsType output = type.getProducedGoodsType();
             if (output != null) {
-                if (!prioritizeProduction(type, output)) {
-                    // Allow failure if this building can not build.
-                    expectFail = true;
+                final GoodsType supply = getSupply(type, output);
+                boolean useful = false;
+                if (supply == null || hasSupply(supply)) {
+                    // All ways of working there count
+                    for (GoodsType g : transform(flatten(List.of(true, false),
+                                b -> flatten(type.getAvailableProductionTypes(b),
+                                    ProductionType::getOutputs)), alwaysTrue(),
+                            AbstractGoods::getType)) {
+                        useful |= prioritizeProduction(type, g);
+                    }
                 }
+                // Allow failure if this building can not build.
+                if (!useful) expectFail = true;
             } else {
                 for (GoodsType g : spec().getGoodsTypeList()) {
                     if (type.hasModifier(g.getId())) {
@@ -886,7 +976,7 @@ public class ColonyPlan {
         workPlans.clear();
         // Do not make plans to produce into a full warehouse.
         final Predicate<Entry<GoodsType, Map<WorkLocation, Integer>>> fullPred = (e) -> {
-            GoodsType g = e.getKey();
+            GoodsType g = e.getKey().getStoredAs();
             return !g.isStorable() || g.limitIgnored()
                 || colony.getGoodsCount(g) < colony.getWarehouseCapacity();
         };            
@@ -946,11 +1036,14 @@ public class ColonyPlan {
         // or for a trader in a colony that can still grow, after the
         // best goods for the market.
         if (colony.getSonsOfLiberty() < 100) {
-            final int at = (getAIMain().getAIPlayer(colony.getOwner())
-                    .getAIWeight("production", 1.0) < TRADER
-                || !canGrow() || trade.isEmpty()) ? 0
-                : (trade.size() > 1
-                    && trade.get(1) == trade.get(0).getOutputType()) ? 2 : 1;
+            int at = 0;
+            if (getAIMain().getAIPlayer(colony.getOwner())
+                    .getAIWeight("production", 1.0) >= TRADER
+                && canGrow() && !trade.isEmpty()) {
+                at = 1; // And all that is made of them
+                while (at < trade.size() && trade.get(at).getInputType()
+                    == trade.get(at - 1)) at++;
+            }
             produce.addAll(at, transform(libertyGoodsTypes,
                     gt -> production.containsKey(gt),
                     Function.<GoodsType>identity(), productionComparator));
@@ -1309,6 +1402,153 @@ public class ColonyPlan {
     }
 
     /**
+     * Where all are rebels already, liberty is not on the list of things
+     * to make.  It still counts for the founding fathers, so let those
+     * who are left without work make it, as long as there is food for
+     * them.  With more people there may be a few loyalists for a while,
+     * but the bells are worth more than the work that is lost by it.
+     *
+     * @param col The scratch {@code Colony}, with the workers in place.
+     * @param idle The {@code Unit}s without work, updated with those
+     *     that find it here.
+     * @param lb A {@code LogBuilder} to log to.
+     */
+    private void employIdle(Colony col, List<Unit> idle, LogBuilder lb) {
+        if (colony.getSonsOfLiberty() < 100 || col.getUnitCount() == 0) return;
+        final GoodsType food = spec().getPrimaryFoodType();
+        final List<Unit> hands = getHands(idle);
+        for (GoodsType type : libertyGoodsTypes) {
+            for (WorkLocation wl : col.getAvailableWorkLocationsList()) {
+                while (wl instanceof Building && wl.canBeWorked() && !wl.isFull()
+                    && (wl.isEmpty() || wl.produces(type))) {
+                    final Unit best = getBestWorker(wl, type, hands);
+                    if (best == null) break;
+                    final Location old = best.getLocation();
+                    final GoodsType work = best.getWorkType();
+                    best.setLocation(wl);
+                    best.changeWorkType(type);
+                    if (col.getAdjustedNetProductionOf(food) < 0) {
+                        best.setLocation(old);
+                        best.changeWorkType(work);
+                        return;
+                    }
+                    hands.remove(best);
+                    idle.remove(best);
+                    lb.add("    ", best.getId(), "(", best.getType().getSuffix(),
+                           ") -> ", type.getSuffix(), ", nothing else to do\n");
+                }
+            }
+        }
+    }
+
+    /**
+     * Who can take any work?  Pioneers, scouts and missionaries have
+     * work elsewhere.
+     *
+     * @param idle The {@code Unit}s without work.
+     * @return A new list with those that can.
+     */
+    private List<Unit> getHands(List<Unit> idle) {
+        return transform(idle, u ->
+            u.hasDefaultRole() && none(spec().getRoles(),
+                r -> r.getExpertUnit() == u.getType()));
+    }
+
+    /**
+     * Let those who are left without work make tools and dig the ore for
+     * them, until the warehouse is full.  Our other towns want them too.
+     * If all land is in use, farmers that grow more than is needed dig
+     * instead.
+     *
+     * @param col The scratch {@code Colony}, with the workers in place.
+     * @param idle The {@code Unit}s without work, updated with those
+     *     that find it here.
+     * @param lb A {@code LogBuilder} to log to.
+     */
+    private void employSmiths(Colony col, List<Unit> idle, LogBuilder lb) {
+        // In a small town that still grows, those left over go and settle.
+        if (col.getUnitCount() == 0 || (colony.getSonsOfLiberty() < 100
+                && col.getUnitCount() < TEACHING_SIZE)) return;
+        final GoodsType food = spec().getPrimaryFoodType();
+        // One step less is accepted, but no bad government.
+        final int bonus = Math.min(1, colony.getProductionBonus());
+        final List<Unit> hands = getHands(idle);
+        for (GoodsType make : transform(spec().getStorableGoodsTypeList(),
+                g -> g.isBuildingMaterial() && g.getInputType() != null
+                    && g.getInputType().isRawBuildingMaterial()
+                    && colony.getGoodsCount(g) < colony.getWarehouseCapacity())) {
+            final GoodsType raw = make.getInputType();
+            while (!hands.isEmpty()) {
+                final WorkLocation smithy = find(col.getAvailableWorkLocationsList(),
+                    w -> w instanceof Building && w.canBeWorked() && !w.isFull()
+                        && w.getGenericPotential(make) > 0
+                        && (w.isEmpty() || w.produces(make)));
+                if (smithy == null) break;
+                WorkLocation wl = smithy;
+                GoodsType work = make;
+                if (col.getAdjustedNetProductionOf(raw) <= 0
+                    && col.getGoodsCount(raw) < GoodsContainer.CARGO_SIZE/2) {
+                    work = raw;
+                    wl = maximize(col.getAvailableWorkLocationsList(),
+                        w -> w instanceof ColonyTile && w.canBeWorked()
+                            && w.isEmpty() && w.getGenericPotential(raw) > 0,
+                        Comparator.comparingInt((WorkLocation w) ->
+                            w.getGenericPotential(raw)));
+                    if (wl == null) {
+                        if (!switchFarmer(col, raw, lb)) break;
+                        continue;
+                    }
+                }
+                final Unit best = getBestWorker(wl, work, hands);
+                if (best == null) break;
+                final Location old = best.getLocation();
+                final GoodsType oldWork = best.getWorkType();
+                best.setLocation(wl);
+                best.changeWorkType(work);
+                if (col.getAdjustedNetProductionOf(food) < 0
+                    || col.getProductionBonus() < bonus) {
+                    best.setLocation(old);
+                    best.changeWorkType(oldWork);
+                    return;
+                }
+                hands.remove(best);
+                idle.remove(best);
+                lb.add("    ", best.getId(), "(", best.getType().getSuffix(),
+                       ") -> ", work.getSuffix(), ", nothing else to do\n");
+            }
+        }
+    }
+
+    /**
+     * Let a farmer dig, if there is food enough without his.
+     *
+     * @param col The scratch {@code Colony}, with the workers in place.
+     * @param raw The {@code GoodsType} to dig for.
+     * @param lb A {@code LogBuilder} to log to.
+     * @return True if one of them does.
+     */
+    private boolean switchFarmer(Colony col, GoodsType raw, LogBuilder lb) {
+        final GoodsType food = spec().getPrimaryFoodType();
+        // Leave enough for those who come to work, and to grow.
+        final int need = getFoodGoal()
+            + 2 * colony.getOwner().getMaximumFoodConsumption();
+        for (Unit u : col.getUnitList()) {
+            final GoodsType work = u.getWorkType();
+            if (!(u.getLocation() instanceof ColonyTile)
+                || work == null || !work.isFoodType()
+                || ((ColonyTile)u.getLocation()).getGenericPotential(raw) <= 0)
+                continue;
+            u.changeWorkType(raw);
+            if (col.getAdjustedNetProductionOf(food) >= need) {
+                lb.add("    ", u.getId(), " digs, food enough\n");
+                return true;
+            }
+            u.changeWorkType(work);
+        }
+        return false;
+    }
+
+    /**
      * Tries to apply a colony plan given a list of workers.
      *
      * @param workers A list of {@code Unit}s to assign.
@@ -1325,6 +1565,8 @@ public class ColonyPlan {
         final List<GoodsType> produce = getPreferredProduction();
         List<WorkLocationPlan> foodPlans = getFoodPlans();
         List<WorkLocationPlan> workPlans = getWorkPlans();
+        // Plans that wait for something to be made first.
+        final List<WorkLocationPlan> waiting = new ArrayList<>();
 
         // Make a scratch colony to work on.
         Colony col = colony.copyColony();
@@ -1481,7 +1723,7 @@ public class ColonyPlan {
             // See if a plan can be satisfied.
             Unit best;
             WorkLocation wl;
-            GoodsType goodsType;
+            GoodsType goodsType, supply;
             for (;;) {
                 if (wlp == null) { // Time to use a food plan.
                     if (foodPlans.isEmpty()) {
@@ -1497,6 +1739,8 @@ public class ColonyPlan {
                 goodsType = wlp.getGoodsType();
                 wl = col.getCorresponding(wlp.getWorkLocation());
                 best = null;
+                supply = (wl instanceof Building)
+                    ? getSupply(((Building)wl).getType(), goodsType) : null;
                 lb.add("    ", LogBuilder.wide(2, col.getUnitCount()),
                        ": ", LogBuilder.wide(-15, goodsType.getSuffix()),
                        "@", LogBuilder.wide(25, locationDescription(wl)),
@@ -1506,12 +1750,16 @@ public class ColonyPlan {
                     err = "can not be worked";
                 } else if (wl.isFull()) {
                     err = "full";
+                } else if (wl instanceof Building && !wl.isEmpty()
+                    && !wl.produces(goodsType)) {
+                    err = "used for other work";
                 } else if ((best = ColonyPlan.getBestWorker(wl, goodsType,
                                                             workers)) == null) {
                     err = "no worker found";
                 }
                 if (err != null) {
                     wlps.remove(wlp); // The plan can not be worked, dump it.
+                    if (supply != null && !wl.isFull()) waiting.add(wlp);
                     lb.add(err, "\n");
                     break;
                 }
@@ -1554,7 +1802,16 @@ public class ColonyPlan {
                 // raw material.  Do not reduce raw materials below
                 // what is needed for a building--- e.g. prevent
                 // musket production from hogging the tools.
-                GoodsType raw = goodsType.getInputType();
+                final GoodsType raw = (supply != null) ? supply
+                    : goodsType.getInputType();
+                // What is made of food may not hold back growth.
+                if (raw != null && raw.isFoodType() && !goodsType.isFoodType()
+                    && col.getAdjustedNetProductionOf(foodType) < foodGoal) {
+                    best.setLocation(tile);
+                    wlps.remove(wlp);
+                    lb.add("    food is for growth\n");
+                    break;
+                }
                 int rawNeeded = sum(buildGoods, ag -> ag.getType() == raw,
                                     AbstractGoods::getAmount);
                 if (raw == null
@@ -1580,12 +1837,29 @@ public class ColonyPlan {
                         && produce.remove(goodsType)) {
                         produce.add(goodsType);
                     }
+                    // Is somebody waiting for this?
+                    final GoodsType made = goodsType.getStoredAs();
+                    for (WorkLocationPlan w : new ArrayList<>(waiting)) {
+                        final GoodsType g = w.getGoodsType();
+                        if (getSupply(((Building)w.getWorkLocation()).getType(),
+                                      g) != made) continue;
+                        waiting.remove(w);
+                        workPlans.add(0, w);
+                        if (!produce.contains(g)) produce.add(g);
+                    }
                     break;
                 }
 
                 // Yes, we need more of the raw material.  Pull the
                 // unit out again and see if we can make more.
                 best.setLocation(tile);
+
+                if (supply != null) { // Other places may do without
+                    wlps.remove(wlp);
+                    waiting.add(wlp);
+                    lb.add("    waits for ", raw.getSuffix(), "\n");
+                    break;
+                }
 
                 WorkLocationPlan rawWlp = findPlan(raw, workPlans);
                 if (rawWlp != null) {
@@ -1668,7 +1942,7 @@ plans:          for (WorkLocationPlan w : getFoodPlans()) {
             if (isTeaching(u)) {
                 ; // Stays in school
             } else if (u.getType().getExpertProduction() != null) {
-                if (u.getType().getExpertProduction() != u.getWorkType()) {
+                if (!u.isExpertAtWork()) {
                     experts.add(u);
                 }
             } else {
@@ -1717,6 +1991,10 @@ plans:          for (WorkLocationPlan w : getFoodPlans()) {
                 }
             }
         }
+
+        employIdle(col, workers, lb);
+        employSmiths(col, workers, lb);
+
         for (Unit u : transform(col.getUnits(), u -> !u.hasDefaultRole())) {
             logger.warning("assignWorkers bogus role for " + u);
             u.changeRole(spec().getDefaultRole(), 0);

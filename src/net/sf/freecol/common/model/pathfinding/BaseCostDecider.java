@@ -33,7 +33,7 @@ import net.sf.freecol.common.model.Unit;
  * {@link net.sf.freecol.common.model.Map#search} 
  * if no other {@code CostDecider} has been specified.
  */
-class BaseCostDecider implements CostDecider {
+class BaseCostDecider implements CostDecider, Cloneable {
 
     /** The number of moves left following a proposed move. */
     protected int movesLeft;
@@ -41,6 +41,54 @@ class BaseCostDecider implements CostDecider {
     /** The number of turns consumed by the proposed move. */
     protected int newTurns;
 
+    /** Is this a private copy for one search? */
+    private boolean searching = false;
+
+    /** The unit that initialMoves applies to, only used while searching. */
+    private Unit movesUnit = null;
+
+    /** The moves the unit has at the start of a turn. */
+    private int initialMoves;
+
+
+    /**
+     * {@inheritDoc}
+     */
+    @Override
+    public CostDecider forSearch() {
+        try {
+            BaseCostDecider ret = (BaseCostDecider)clone();
+            ret.searching = true;
+            ret.movesUnit = null;
+            return ret;
+        } catch (CloneNotSupportedException e) {
+            throw new IllegalStateException(e); // Can not happen
+        }
+    }
+
+    /**
+     * {@inheritDoc}
+     */
+    @Override
+    public boolean countsMoves() {
+        return true;
+    }
+
+    /**
+     * Gets the moves a unit has at the start of a turn.  This does not
+     * change during a search, but is slow to work out for every tile.
+     *
+     * @param unit The {@code Unit} to check.
+     * @return The initial moves.
+     */
+    protected int getInitialMoves(Unit unit) {
+        if (!this.searching) return unit.getInitialMovesLeft();
+        if (unit != this.movesUnit) {
+            this.movesUnit = unit;
+            this.initialMoves = unit.getInitialMovesLeft();
+        }
+        return this.initialMoves;
+    }
 
     /**
      * Determines the cost of a single move.
@@ -129,14 +177,16 @@ class BaseCostDecider implements CostDecider {
      */
     protected int adjust(Unit unit, Tile oldTile, Tile newTile,
                          int movesLeftBefore) {
-        int cost = unit.getMoveCost(oldTile, newTile, movesLeftBefore);
+        final int initialMoves = getInitialMoves(unit);
+        int cost = unit.getMoveCost(oldTile, newTile, movesLeftBefore,
+                                    initialMoves);
         if (cost <= movesLeftBefore) {
             this.movesLeft = movesLeftBefore - cost;
             this.newTurns = 0;
         } else { // This move takes an extra turn to complete:
             final int thisTurnMovesLeft = movesLeftBefore;
-            int initialMoves = unit.getInitialMovesLeft();
             final int moveCostNextTurn = unit.getMoveCost(oldTile, newTile,
+                                                          initialMoves,
                                                           initialMoves);
             cost = thisTurnMovesLeft + moveCostNextTurn;
             this.movesLeft = initialMoves - moveCostNextTurn;

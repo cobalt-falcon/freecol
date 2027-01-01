@@ -33,6 +33,9 @@ import static net.sf.freecol.common.util.Utils.deleteFile;
 import java.awt.Color;
 import java.io.File;
 import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.StandardCopyOption;
+import java.util.Locale;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.Comparator;
@@ -40,14 +43,18 @@ import java.util.HashMap;
 import java.util.Iterator;
 import java.util.List;
 import java.util.Map.Entry;
+import java.util.function.BiConsumer;
 import java.util.function.Function;
 import java.util.function.Predicate;
 import java.util.logging.Level;
 import java.util.logging.Logger;
 
+import javax.swing.SwingUtilities;
+
 import net.sf.freecol.FreeCol;
 import net.sf.freecol.client.ClientOptions;
 import net.sf.freecol.client.FreeColClient;
+import net.sf.freecol.client.gui.ImageLibrary;
 import net.sf.freecol.client.gui.ChoiceItem;
 import net.sf.freecol.client.gui.DialogHandler;
 import net.sf.freecol.client.gui.GUI;
@@ -59,6 +66,7 @@ import net.sf.freecol.common.debug.FreeColDebugger;
 import net.sf.freecol.common.i18n.Messages;
 import net.sf.freecol.common.i18n.NameCache;
 import net.sf.freecol.common.io.FreeColDirectories;
+import net.sf.freecol.common.model.heraldry.NationalIdentity;
 import net.sf.freecol.common.model.Ability;
 import net.sf.freecol.common.model.AbstractGoods;
 import net.sf.freecol.common.model.BuildableType;
@@ -71,9 +79,6 @@ import net.sf.freecol.common.model.Constants.IndianDemandAction;
 import net.sf.freecol.common.model.Constants.MissionaryAction;
 import net.sf.freecol.common.model.Constants.ScoutColonyAction;
 import net.sf.freecol.common.model.Constants.ScoutIndianSettlementAction;
-import net.sf.freecol.common.model.Constants.TradeAction;
-import net.sf.freecol.common.model.Constants.TradeBuyAction;
-import net.sf.freecol.common.model.Constants.TradeSellAction;
 import net.sf.freecol.common.model.DiplomaticTrade;
 import net.sf.freecol.common.model.DiplomaticTrade.TradeContext;
 import net.sf.freecol.common.model.DiplomaticTrade.TradeStatus;
@@ -90,11 +95,13 @@ import net.sf.freecol.common.model.Game;
 import net.sf.freecol.common.model.Game.LogoutReason;
 import net.sf.freecol.common.model.GoldTradeItem;
 import net.sf.freecol.common.model.Goods;
+import net.sf.freecol.common.model.GoodsContainer;
 import net.sf.freecol.common.model.GoodsType;
 import net.sf.freecol.common.model.HighScore;
 import net.sf.freecol.common.model.HistoryEvent;
 import net.sf.freecol.common.model.IndianSettlement;
 import net.sf.freecol.common.model.LastSale;
+import net.sf.freecol.common.model.Ledger;
 import net.sf.freecol.common.model.Location;
 import net.sf.freecol.common.model.LostCityRumour;
 import net.sf.freecol.common.model.Map;
@@ -105,9 +112,6 @@ import net.sf.freecol.common.model.Modifier;
 import net.sf.freecol.common.model.Monarch.MonarchAction;
 import net.sf.freecol.common.model.Nameable;
 import net.sf.freecol.common.model.NationSummary;
-import net.sf.freecol.common.model.NativeTrade;
-import net.sf.freecol.common.model.NativeTrade.NativeTradeAction;
-import net.sf.freecol.common.model.NativeTradeItem;
 import net.sf.freecol.common.model.ObjectWas;
 import net.sf.freecol.common.model.Ownable;
 import net.sf.freecol.common.model.PathNode;
@@ -118,11 +122,13 @@ import net.sf.freecol.common.model.Role;
 import net.sf.freecol.common.model.Settlement;
 import net.sf.freecol.common.model.Stance;
 import net.sf.freecol.common.model.StringTemplate;
+import net.sf.freecol.common.model.Tension;
 import net.sf.freecol.common.model.Tile;
 import net.sf.freecol.common.model.TileImprovementType;
 import net.sf.freecol.common.model.TradeLocation;
 import net.sf.freecol.common.model.TradeRoute;
 import net.sf.freecol.common.model.TradeRouteStop;
+import net.sf.freecol.common.model.TradeTalk;
 import net.sf.freecol.common.model.Turn;
 import net.sf.freecol.common.model.Unit;
 import net.sf.freecol.common.model.Unit.UnitState;
@@ -131,6 +137,8 @@ import net.sf.freecol.common.model.UnitType;
 import net.sf.freecol.common.model.UnitTypeChange;
 import net.sf.freecol.common.model.UnitWas;
 import net.sf.freecol.common.model.WorkLocation;
+import net.sf.freecol.common.networking.NativeOrderMessage.Treaty;
+import net.sf.freecol.common.networking.NativeOrderMessage;
 import net.sf.freecol.common.option.GameOptions;
 import net.sf.freecol.common.util.Introspector;
 import net.sf.freecol.common.util.LogBuilder;
@@ -163,6 +171,18 @@ public final class InGameController extends FreeColClientHolder {
     }
 
     private static final short UNIT_LAST_MOVE_DELAY = 300;
+
+    /** The event screens that are open, for the event thread only. */
+    private final List<FreeColPanel> eventPanels = new ArrayList<>();
+
+    /** How many times the server closed something. */
+    private volatile int panelsClosed = 0;
+
+    /** Whose proposal are we refusing just now, or null. */
+    private volatile Player refusing = null;
+
+    /** The ledger that the server sent last. */
+    private volatile Ledger ledger = null;
 
     /** A template to use as a magic cookie for aborted trades. */
     private static final StringTemplate abortTrade
@@ -395,7 +415,33 @@ public final class InGameController extends FreeColClientHolder {
      */
     private void showEventPanel(String header, String imageKey,
                                 String footer) {
-        invokeLater(() -> getGUI().showEventPanel(header, imageKey, footer));
+        invokeLater(() -> openEventPanel(header, imageKey, footer));
+    }
+
+    /** As {@link #showEventPanel}, at once and on the event thread. */
+    private FreeColPanel openEventPanel(String header, String imageKey,
+                                        String footer) {
+        final FreeColPanel ret
+            = getGUI().showEventPanel(header, imageKey, footer);
+        if (ret != null) this.eventPanels.add(ret);
+        return ret;
+    }
+
+    /**
+     * Do something when no event screen is open any more, so a dialog does
+     * not cover the picture that goes before it.  Call on the event thread.
+     *
+     * @param action What to do.
+     */
+    private void afterEvents(Runnable action) {
+        this.eventPanels.removeIf(p -> !p.isDisplayable());
+        if (this.eventPanels.isEmpty()) {
+            action.run();
+        } else {
+            this.eventPanels.get(0).addClosingCallback(() ->
+                // Later, not now: first let the screen really close
+                SwingUtilities.invokeLater(() -> afterEvents(action)));
+        }
     }
 
     /**
@@ -656,7 +702,8 @@ public final class InGameController extends FreeColClientHolder {
     private boolean askClaimTile(Player player, Tile tile,
                                  FreeColGameObject claimant, int price) {
         final Player owner = tile.getOwner();
-        if (price < 0) { // not for sale
+        if (price < 0 // not for sale
+            || !confirmBorderClaim(tile)) {
             return false;
         } else if (price > 0) { // for sale
             ClaimAction act
@@ -857,23 +904,26 @@ public final class InGameController extends FreeColClientHolder {
         final String gid = Integer.toHexString(game.getUUID().hashCode());
         final Turn turn = game.getTurn();
         return (/* player.getName() + "_" */ gid
-            + "_" + Messages.message(player.getNationLabel())
+            + "_" + Messages.getName(player.getNation())
             + "_" + turn.getSaveGameSuffix()
             + "." + FreeCol.FREECOL_SAVE_EXTENSION)
             .replaceAll(" ", "_");
     }
 
     /**
-     * Creates at least one autosave game file of the currently played
-     * game in the autosave directory.  Does nothing if there is no
-     * game running.
+     * Saves the current game in the autosave directory when it is time to:
+     * once every so many turns as the player chose, or never.  The save is
+     * written as "last-turn", the previous one becomes "before-last-turn",
+     * and a copy stays under the name of the turn.
      */
     private void autoSaveGame () {
         final Game game = getGame();
         if (game == null) return;
 
-        // unconditional save per round (fixed file "last-turn")
         final ClientOptions options = getClientOptions();
+        final int period = options.getRange(ClientOptions.AUTOSAVE_PERIOD);
+        if (period < 1 || game.getTurn().getNumber() % period != 0) return;
+
         final String prefix = options.getText(ClientOptions.AUTO_SAVE_PREFIX);
         final String lastTurnName = prefix + "-"
             + options.getText(ClientOptions.LAST_TURN_NAME)
@@ -899,15 +949,21 @@ public final class InGameController extends FreeColClientHolder {
                         + lastTurnFile.getPath(), ex);
                 }
             }
-            saveGame(lastTurnFile);
         }
 
-        // conditional save after user-set period
-        int saveGamePeriod = options.getInteger(ClientOptions.AUTOSAVE_PERIOD);
-        int turnNumber = game.getTurn().getNumber();
-        if (saveGamePeriod >= 1 && turnNumber % saveGamePeriod == 0) {
-            String fileName = prefix + "-" + getSaveGameString(game);
-            saveGame(FreeColDirectories.getAutosaveFile(fileName));
+        final File turnFile = FreeColDirectories
+            .getAutosaveFile(prefix + "-" + getSaveGameString(game));
+        if (lastTurnFile == null || turnFile == null) {
+            saveGame((turnFile == null) ? lastTurnFile : turnFile);
+        } else if (saveGame(lastTurnFile)) {
+            // Copying is much faster than saving twice.
+            try {
+                Files.copy(lastTurnFile.toPath(), turnFile.toPath(),
+                           StandardCopyOption.REPLACE_EXISTING);
+            } catch (IOException ioe) {
+                logger.log(Level.WARNING, "Could not copy autosave to: "
+                    + turnFile.getPath(), ioe);
+            }
         }
     }
 
@@ -1627,7 +1683,7 @@ public final class InGameController extends FreeColClientHolder {
             || unit.getOwner().owns(settlement)) return false;
 
         ArmedUnitSettlementAction act
-            = getGUI().getArmedUnitSettlementChoice(settlement);
+            = getGUI().getArmedUnitSettlementChoice(unit, settlement);
         if (act == null) return false; // Cancelled
         switch (act) {
         case SETTLEMENT_ATTACK:
@@ -1644,7 +1700,22 @@ public final class InGameController extends FreeColClientHolder {
             }
             break;
 
+        case SETTLEMENT_TRADE:
+            return moveTrade(unit, direction);
+
         case SETTLEMENT_TRIBUTE:
+            if (unit.getOwner().isIndian()) {
+                final NativeOrderMessage.Demand demand
+                    = getGUI().getDemandChoice(unit, settlement);
+                if (demand != null) {
+                    askServer().nativeOrder(NativeOrderMessage.Order.DEMAND,
+                        null, unit, target,
+                        demand.toString());
+                    updateGUI(null, false);
+                    nextModelMessage();
+                }
+                return false;
+            }
             int amount = (settlement instanceof Colony)
                 ? getGUI().confirmEuropeanTribute(unit, (Colony)settlement,
                     nationSummary(settlement.getOwner()))
@@ -1671,7 +1742,7 @@ public final class InGameController extends FreeColClientHolder {
     private boolean moveAutoload(Unit carrier, List<Unit> embark) {
         boolean update = false;
         for (Unit u : embark) {
-            if (!carrier.couldCarry(u)) continue;
+            if (!carrier.couldCarry(u) && !carrier.canAddPart(u)) continue;
             update |= askEmbark(u, carrier);
             if (u.getLocation() != carrier) {
                 changeState(u, UnitState.SKIPPED);
@@ -1780,7 +1851,7 @@ public final class InGameController extends FreeColClientHolder {
         Unit carrier = null;
         List<ChoiceItem<Unit>> choices
             = transform(destinationTile.getUnits(),
-                        u -> u.canAdd(unit),
+                        u -> u.canAddPart(unit),
                         u -> new ChoiceItem<>(u.getDescription(Unit.UnitLabelType.NATIONAL), u));
         if (choices.isEmpty()) {
             throw new RuntimeException("Unit " + unit.getId()
@@ -1851,11 +1922,12 @@ public final class InGameController extends FreeColClientHolder {
         // Confirm moving to Europe if told to move to a null tile
         // (FIXME: can this still happen?), or if crossing the boundary
         // between coastal and high sea.  Otherwise just move.
+        // Once independent there is no Europe to go to.
         final Tile oldTile = unit.getTile();
         final Tile newTile = oldTile.getNeighbourOrNull(direction);
-        if (newTile == null
+        if (unit.getOwner().getEurope() != null && (newTile == null
             || (!oldTile.isDirectlyHighSeasConnected()
-                && newTile.isDirectlyHighSeasConnected())) {
+                && newTile.isDirectlyHighSeasConnected()))) {
             TradeRouteStop stop;
             if (unit.getTradeRoute() != null
                 && (stop = unit.getStop()) != null
@@ -1908,7 +1980,10 @@ public final class InGameController extends FreeColClientHolder {
                     if (unit.isDisposed()) {
                         showInformationPanel(is, "learnSkill.die");
                     } else if (unit.getType() != skill) {
-                        showInformationPanel(is, "learnSkill.leave");
+                        final Tension alarm = is.getAlarm(unit.getOwner());
+                        showInformationPanel(is, (alarm == null || alarm.getLevel()
+                                .compareTo(Tension.Level.DISPLEASED) <= 0)
+                            ? "learnSkill.notNow" : "learnSkill.leave");
                     }
                 }
             }
@@ -2075,11 +2150,13 @@ public final class InGameController extends FreeColClientHolder {
     /**
      * Hire a native at a settlement next to the unit (2026-12-13): the
      * choice of scout, warrior or mounted warrior at the settlement's
-     * prices, which depend on how friendly the natives are.
+     * prices, which depend on how friendly the natives are.  They take
+     * gold or goods: the server is asked which goods, and the choice
+     * goes on in {@link #hireNativesHandler}.
      *
      * @param unit The {@code Unit} next to the settlement.
      * @param is The {@code IndianSettlement}.
-     * @return True if a native was hired.
+     * @return True if the natives were asked.
      */
     private boolean hireNatives(Unit unit, IndianSettlement is) {
         final Player player = unit.getOwner();
@@ -2090,10 +2167,6 @@ public final class InGameController extends FreeColClientHolder {
             ChoiceItem<NativeHire.Kind> item = new ChoiceItem<>(
                 Messages.message(StringTemplate.template(kind.getKey())
                     .addAmount("%amount%", price)), kind);
-            if (!player.checkGold(price)) {
-                item.setEnabled(false);
-                item.showWhenDisabled();
-            }
             choices.add(item);
         }
         if (choices.isEmpty()) {
@@ -2104,14 +2177,60 @@ public final class InGameController extends FreeColClientHolder {
             StringTemplate.template("nativeHire.choose")
                 .addName("%settlement%", is.getName()),
             unit, "cancel", choices);
-        if (kind == null) return false;
-        UnitWas unitWas = new UnitWas(unit);
-        boolean ret = askServer().hireNatives(unit, is, kind);
-        if (ret) {
-            fireChanges(unitWas);
-            updateGUI(null, false);
+        return kind != null && askServer().hireNatives(unit, is, kind, null);
+    }
+
+    /**
+     * The natives tell what goods they would take for their service.  If
+     * there is a choice, ask what to pay with.
+     *
+     * @param unit The {@code Unit} next to the settlement.
+     * @param is The {@code IndianSettlement}.
+     * @param kind What to hire.
+     * @param goods What they would take, with gold for the rest; empty
+     *     if we do not have enough.
+     */
+    public void hireNativesHandler(Unit unit, IndianSettlement is,
+                                   NativeHire.Kind kind, TradeTalk.Side goods) {
+        final Player player = getMyPlayer();
+        final int price = NativeHire.getPrice(is, player, kind);
+        if (price < 0) return;
+        final TradeTalk.Side gold = new TradeTalk.Side();
+        gold.setGold(price);
+        final boolean rich = player.checkGold(price);
+        final Colony supplier = NativeHire.getSupplier(is, player);
+        final boolean choice = !goods.getGoods().isEmpty() && supplier != null;
+        if (!rich && !choice) {
+            showInformationPanel(is, "nativeHire.poor");
+            return;
         }
-        return ret;
+        invokeLater(() -> {
+                TradeTalk.Side pay = gold;
+                if (choice) {
+                    final List<ChoiceItem<TradeTalk.Side>> choices = new ArrayList<>();
+                    choices.add(new ChoiceItem<>(Messages.message(StringTemplate
+                        .template("nativeHire.payGoods")
+                        .addStringTemplate("%pay%", goods.getLabel())
+                        .addName("%settlement%", supplier.getName())), goods));
+                    final ChoiceItem<TradeTalk.Side> item = new ChoiceItem<>(
+                        Messages.message(gold.getLabel()), gold);
+                    if (!rich) {
+                        item.setEnabled(false);
+                        item.showWhenDisabled();
+                    }
+                    choices.add(item);
+                    pay = getGUI().getChoice(unit.getTile(), StringTemplate
+                        .template("nativeHire.pay")
+                        .addName("%settlement%", is.getName()),
+                        unit, "cancel", choices);
+                }
+                if (pay == null) return;
+                final UnitWas unitWas = new UnitWas(unit);
+                if (askServer().hireNatives(unit, is, kind, pay)) {
+                    fireChanges(unitWas);
+                    updateGUI(null, false);
+                }
+            });
     }
 
     /**
@@ -2143,7 +2262,7 @@ public final class InGameController extends FreeColClientHolder {
         if (!askClearGotoOrders(unit)) return false;
 
         Settlement settlement = getSettlementAt(unit.getTile(), direction);
-        if (settlement instanceof Colony) {
+        if (settlement instanceof Colony && unit.getOwner().isEuropean()) {
             final Game game = getGame();
             final Player player = unit.getOwner();
             DiplomaticTrade agreement
@@ -2151,8 +2270,10 @@ public final class InGameController extends FreeColClientHolder {
                     player, settlement.getOwner(), null, 0);
             showNegotiationDialog(unit, settlement, agreement,
                 agreement.getSendMessage(player, settlement), direction);
-        } else if (settlement instanceof IndianSettlement) {
-            askServer().newNativeTradeSession(unit, (IndianSettlement)settlement);
+        } else if (settlement instanceof IndianSettlement
+            || settlement instanceof Colony) {
+            askServer().tradeTalk(TradeTalk.Action.OPEN, new TradeTalk(unit,
+                    settlement, new TradeTalk.Side(), new TradeTalk.Side()));
             changeView(unit, false); // Will be deselected on losing moves
 
         } else {
@@ -2909,6 +3030,8 @@ public final class InGameController extends FreeColClientHolder {
             return false;
         }
 
+        if (getMyPlayer().isIndian()) return foundVillage(unit);
+
         // Join existing colony if present
         if (joinColony(unit) || tile.getColony() != null) return false;
 
@@ -2944,6 +3067,8 @@ public final class InGameController extends FreeColClientHolder {
             showInformationPanel(null, reason.getDescriptionKey());
             return false;
         }
+
+        if (!confirmBorder(tile, player.getBorderTrouble(tile))) return false;
 
         // Show the warnings if applicable.
         if (getClientOptions().getBoolean(ClientOptions.SHOW_COLONY_WARNINGS)) {
@@ -3004,6 +3129,11 @@ public final class InGameController extends FreeColClientHolder {
         if (type == null || amount <= 0
             || carrier == null || !carrier.isInEurope()
             || !player.owns(carrier) || !requireOurTurn()) return false;
+        if (player.canTrade(type) && !player.checkGold(player.getMarket()
+                .getBidPrice(type, Math.min(amount, GoodsContainer.CARGO_SIZE)))) {
+            showInformationPanel(null, "info.notEnoughGold");
+            return false;
+        }
 
         final Europe europe = player.getEurope();
         EuropeWas europeWas = new EuropeWas(europe);
@@ -3071,8 +3201,10 @@ public final class InGameController extends FreeColClientHolder {
             && !unit.isOwnerHidden()) {
             Tile tile = unit.getTile();
             if (tile != null && tile.getOwningSettlement() != null) {
-                Player enemy = tile.getOwningSettlement().getOwner();
-                if (player != enemy
+                // We may know a colony by its land only
+                Player enemy = (tile.getOwningSettlement().isInitialized())
+                    ? tile.getOwningSettlement().getOwner() : tile.getOwner();
+                if (enemy != null && player != enemy
                     && player.getStance(enemy) != Stance.ALLIANCE
                     && !getGUI().confirmHostileAction(unit, tile))
                     return false; // Aborted
@@ -3112,6 +3244,8 @@ public final class InGameController extends FreeColClientHolder {
         // another European settlement can not be worked.
         final Player player = getMyPlayer();
         final Tile tile = unit.getTile();
+        if (Fort.BUILD_IMPROVEMENT.equals(improvementType.getId())
+            && !confirmBorder(tile, player.getBorderTrouble(tile))) return false;
         UnitWas unitWas = new UnitWas(unit);
         final int price = player.getLandPrice(tile);
         boolean ret = player.owns(tile)
@@ -3156,6 +3290,59 @@ public final class InGameController extends FreeColClientHolder {
     }
 
     /**
+     * Split a treasure in two, the player chooses the amount.
+     *
+     * Called from SplitTreasureAction, QuickActionMenu.
+     *
+     * @param unit The treasure {@code Unit} to split.
+     * @return True if the treasure was split.
+     */
+    public boolean splitTreasure(Unit unit) {
+        if (!requireOurTurn() || unit == null
+            || !unit.canSplitTreasure()) return false;
+
+        final int amount = getGUI().showSplitTreasureDialog(unit);
+        if (amount <= 0 || !unit.canSplitTreasure(amount)) return false;
+        final int old = unit.getTreasureAmount();
+        return changeTreasure(unit, () ->
+            askServer().splitTreasure(unit, amount)
+                && unit.getTreasureAmount() < old);
+    }
+
+    /**
+     * Merge all the treasures at the place of one into it.
+     *
+     * Called from MergeTreasureAction, QuickActionMenu.
+     *
+     * @param unit The treasure {@code Unit} to merge the others into.
+     * @return True if there were treasures to merge.
+     */
+    public boolean mergeTreasure(Unit unit) {
+        if (!requireOurTurn() || unit == null
+            || unit.getTreasuresHere().size() < 2) return false;
+
+        final int old = unit.getTreasureAmount();
+        return changeTreasure(unit, () ->
+            askServer().mergeTreasure(unit)
+                && unit.getTreasureAmount() > old);
+    }
+
+    /** Ask to split or merge a treasure and update what shows it. */
+    private boolean changeTreasure(Unit unit,
+                                   java.util.function.BooleanSupplier ask) {
+        final FreeColGameObject loc = (FreeColGameObject)unit.getLocation();
+        final boolean ret = ask.getAsBoolean();
+        if (ret) {
+            invokeLater(() -> loc.firePropertyChange(
+                    (loc instanceof Europe) ? Europe.UNIT_CHANGE
+                        : (loc instanceof Unit) ? Unit.CARGO_CHANGE
+                        : Tile.UNIT_CHANGE, null, unit));
+            updateGUI(null, false);
+        }
+        return ret;
+    }
+
+    /**
      * Check if a unit is a treasure train, and if it should be cashed in.
      * Transfers the gold carried by this unit to the {@link Player owner}.
      *
@@ -3171,7 +3358,8 @@ public final class InGameController extends FreeColClientHolder {
 
         final Tile tile = unit.getTile();
         final Europe europe = unit.getOwner().getEurope();
-        if (europe == null || unit.isInEurope()) {
+        if (europe == null || unit.isInEurope()
+            || !unit.getOwner().isColonial()) {
             ;// No need to check for transport.
         } else {
             int fee = unit.getTransportFee();
@@ -3341,6 +3529,31 @@ public final class InGameController extends FreeColClientHolder {
     }
 
     /**
+     * Ask whether to go on with something that breaks a border agreement.
+     *
+     * @param tile The {@code Tile} it is about.
+     * @param others Who we have the agreements with, usually nobody.
+     * @return True if there is no agreement in the way, or the player
+     *     does it anyway.
+     */
+    private boolean confirmBorder(Tile tile, List<Player> others) {
+        for (Player other : others) {
+            if (!getGUI().confirm(tile, StringTemplate
+                    .template("model.diplomacy.border.warning")
+                    .addStringTemplate("%nation%", other.getNationLabel()),
+                    (javax.swing.ImageIcon)null, "model.diplomacy.border.go", "cancel")) return false;
+        }
+        return true;
+    }
+
+    /** The same for land of another, bought or not. */
+    private boolean confirmBorderClaim(Tile tile) {
+        final Player owner = tile.getOwner();
+        return owner == null || !getMyPlayer().hasBorderAgreement(owner)
+            || confirmBorder(tile, Collections.singletonList(owner));
+    }
+
+    /**
      * Ask whether to take loose land of a player we are at peace with,
      * which is an act of war.
      *
@@ -3470,6 +3683,7 @@ public final class InGameController extends FreeColClientHolder {
      * @param panel The identifier for the panel to close.
      */
     public void closeHandler(String panel) {
+        this.panelsClosed++;
         getGUI().closePanel(panel);
     }
 
@@ -3578,12 +3792,18 @@ public final class InGameController extends FreeColClientHolder {
             updateGUI(null, false);
             break;
         case REJECT_TRADE:
-            t = StringTemplate.template("diplomacy.offerRejected")
+            if (this.refusing == otherPlayer) break; // It was us
+            // Natives say what they think of it
+            t = StringTemplate.template((agreement.getReply() == null)
+                    ? "diplomacy.offerRejected" : agreement.getReply())
                 .addStringTemplate("%nation%", nation);
             showInformationPanel(null, t);
             break;
         case PROPOSE_TRADE:
-            invokeLater(() -> {
+            final int closed = this.panelsClosed;
+            invokeLater(() -> afterEvents(() -> {
+                    // Out of time while an event screen was still open
+                    if (closed != this.panelsClosed) return;
                     StringTemplate template = agreement.getReceiveMessage(otherPlayer);
                     DiplomaticTrade ourAgreement = getGUI()
                         .showNegotiationDialog(our, other, agreement, template);
@@ -3591,8 +3811,11 @@ public final class InGameController extends FreeColClientHolder {
                         ourAgreement = agreement;
                         ourAgreement.setStatus(TradeStatus.REJECT_TRADE);
                     }
+                    this.refusing = (ourAgreement.getStatus()
+                        == TradeStatus.REJECT_TRADE) ? otherPlayer : null;
                     askServer().diplomacy(our, other, ourAgreement);
-                });
+                    this.refusing = null;
+                }));
             break;
         default:
             logger.warning("Bogus trade status: " + agreement.getStatus());
@@ -3613,18 +3836,98 @@ public final class InGameController extends FreeColClientHolder {
      */
     public boolean negotiate(Player other) {
         final Player player = getMyPlayer();
+        if (player.isIndian() && other.isIndian()) return sendMessenger(other);
         if (!requireOurTurn()
             || DiplomaticTrade.checkRemote(player, other) != null) return false;
         final DiplomaticTrade agreement = new DiplomaticTrade(getGame(),
             TradeContext.REMOTE, player, other, null, 0);
         final StringTemplate comment
-            = StringTemplate.template("model.diplomaticTrade.send.remote")
-                .addStringTemplate("%nation%", other.getCountryLabel());
+            = StringTemplate.template((other.isIndian())
+                ? "model.diplomaticTrade.send.native"
+                : (player.isIndian()) ? "model.diplomaticTrade.send.fromNatives"
+                : "model.diplomaticTrade.send.remote")
+                .addStringTemplate("%nation%", (other.isIndian())
+                    ? other.getNationLabel() : other.getCountryLabel());
         final DiplomaticTrade dt = getGUI()
             .showNegotiationDialog(player, other, agreement, comment);
         if (dt == null || dt.getStatus() != TradeStatus.PROPOSE_TRADE
             || dt.isEmpty()) return false;
         return askServer().diplomacy(player, other, dt);
+    }
+
+    /**
+     * What can a messenger of our native nation say to others?
+     *
+     * @param other The other {@code Player}.
+     * @return What to choose from, with the words for the server.
+     */
+    public List<ChoiceItem<String>> getMessages(Player other) {
+        final Player player = getMyPlayer();
+        final List<ChoiceItem<String>> ret = new ArrayList<>();
+        final Stance stance = player.getStance(other);
+        final BiConsumer<Treaty, Player> add = (treaty, enemy) ->
+            ret.add(new ChoiceItem<>(Messages.message(StringTemplate
+                        .template("nativeMessage." + treaty.toString()
+                            .toLowerCase(Locale.US))
+                        .addStringTemplate("%enemy%", (enemy == null)
+                            ? StringTemplate.name("") : enemy.getNationLabel())),
+                    treaty + " " + other.getId()
+                    + ((enemy == null) ? "" : " " + enemy.getId())));
+        if (other.isIndian() && stance != Stance.UNCONTACTED) {
+            if (stance == Stance.WAR || stance == Stance.CEASE_FIRE) {
+                add.accept(Treaty.PEACE, null);
+            } else {
+                if (!player.hasBorderAgreement(other)) add.accept(Treaty.BORDER, null);
+                if (stance == Stance.PEACE) add.accept(Treaty.FRIENDSHIP, null);
+                if (stance == Stance.ALLIANCE) {
+                    for (Player p : getGame().getLivePlayerList(player, other)) {
+                        if (player.atWarWith(p)) add.accept(Treaty.HELP, p);
+                    }
+                }
+            }
+        }
+        if (stance != Stance.UNCONTACTED && stance != Stance.WAR) {
+            add.accept(Treaty.WAR, null);
+        }
+        return ret;
+    }
+
+    /**
+     * Send a messenger of our native nation to others, who answer at once
+     * or later.
+     *
+     * @param other The other {@code Player}.
+     * @return True if he went.
+     */
+    public boolean sendMessenger(Player other) {
+        if (!requireOurTurn()) return false;
+        final String message = getGUI().getChoice(StringTemplate
+            .template("nativeMessage.what")
+            .addStringTemplate("%nation%", other.getNationLabel()),
+            "cancel", getMessages(other));
+        return message != null && sendMessage(other, message);
+    }
+
+    /**
+     * Go to war with others, if we really want to.
+     *
+     * @param other The other {@code Player}.
+     * @return True if there is war.
+     */
+    public boolean goToWar(Player other) {
+        return requireOurTurn() && sendMessage(other,
+            Treaty.WAR + " " + other.getId());
+    }
+
+    private boolean sendMessage(Player other, String message) {
+        if (message.startsWith(Treaty.WAR.toString())
+            && !getGUI().confirm(StringTemplate.template("nativeMessage.war.confirm")
+                .addStringTemplate("%nation%", other.getNationLabel()),
+                "nativeMessage.war", "cancel")) return false;
+        final boolean ret = askServer().nativeOrder(
+            NativeOrderMessage.Order.TREATY, null, null, null, message);
+        if (ret) updateGUI(null, false);
+        return ret;
     }
 
     /**
@@ -3686,7 +3989,8 @@ public final class InGameController extends FreeColClientHolder {
      * @param foY True if this migration is due to a fountain of youth event.
      */
     private void emigrate(Player player, int slot, int n, boolean foY) {
-        if (player == null || !player.isColonial()
+        if (player == null
+            || !(player.isColonial() || player.hasWorldMarket())
             || !MigrationType.validMigrantSlot(slot)) return;
 
         if (askEmigrate(player.getEurope(), slot) != null) {
@@ -4032,25 +4336,47 @@ public final class InGameController extends FreeColClientHolder {
     }
 
     /**
-     * A native nation under attack asks us for help, for gold
-     * (2026-12-13).  Accepting pays the gold and means war with the
+     * A native nation under attack asks us for help, for goods or gold
+     * (2026-12-13).  Accepting brings the pay and means war with the
      * attacker; refusing disappoints them.
      *
      * @param natives The native {@code Player} asking.
      * @param enemy Their attacker.
-     * @param amount The gold offered.
+     * @param offer What they offer.
      */
-    public void nativeHelpHandler(Player natives, Player enemy, int amount) {
+    public void nativeHelpHandler(Player natives, Player enemy,
+                                  TradeTalk.Side offer) {
         final Player player = getMyPlayer();
         StringTemplate t = StringTemplate.template((player.atWarWith(enemy))
                 ? "nativeHelp.ask.atWar" : "nativeHelp.ask")
             .addStringTemplate("%nation%", natives.getNationLabel())
             .addStringTemplate("%enemy%", enemy.getNationLabel())
-            .addAmount("%amount%", amount);
+            .addStringTemplate("%offer%", offer.getLabel());
         invokeLater(() -> {
             boolean accept = getGUI().confirm(t, "nativeHelp.yes",
                                               "nativeHelp.no");
-            askServer().nativeHelp(natives, enemy, amount, accept);
+            askServer().nativeHelp(natives, enemy, offer, accept);
+            updateGUI(null, false);
+        });
+    }
+
+    /**
+     * Others ask something of the native nation we play.
+     *
+     * @param question What identifies the question.
+     * @param kind What it is about.
+     * @param tile The {@code Tile} to show, or null.
+     * @param text The question.
+     */
+    public void nativeQuestionHandler(String question,
+                                      net.sf.freecol.server.model.NativeQuestion.Kind kind,
+                                      Tile tile, StringTemplate text) {
+        final String key = "nativeQuestion."
+            + kind.toString().toLowerCase(java.util.Locale.US);
+        invokeLater(() -> {
+            final boolean yes = getGUI().confirm(tile, text, (javax.swing.ImageIcon)null,
+                                                 key + ".yes", key + ".no");
+            askServer().nativeQuestion(question, yes);
             updateGUI(null, false);
         });
     }
@@ -4283,6 +4609,42 @@ public final class InGameController extends FreeColClientHolder {
     }
 
     /**
+     * Ask whether to submit to the crown now that the rebellion collapses.
+     */
+    public void rebellionCollapseHandler() {
+        invokeLater(() -> {
+                if (!askServer().answerRebellionCollapse(getGUI()
+                        .confirmSubmission())) return;
+                nextModelMessage();
+                getGUI().refresh();
+                updateGUI(null, false);
+            });
+    }
+
+    /**
+     * Ask whether to take over or to plunder a colony that has no
+     * defenders left.
+     *
+     * @param unit The {@code Unit} that won.
+     * @param colony The {@code Colony} that fell.
+     * @param destination Our {@code Colony} that the goods go to, if any.
+     * @param amount The amount of goods to carry off.
+     */
+    public void fallenColonyHandler(Unit unit, Colony colony,
+                                    Colony destination, int amount) {
+        invokeLater(() -> {
+                final boolean plunder = getGUI().confirmPlunder(colony,
+                    destination, amount);
+                if (!askServer().answerFallenColony(unit, colony, plunder)) return;
+                if (unit.getOwner().owns(colony)) {
+                    showColonyPanel(colony, unit);
+                }
+                nextModelMessage();
+                updateGUI(null, false);
+            });
+    }
+
+    /**
      * Accept or reject a monarch action.
      *
      * Called from GUI.showMonarchDialog
@@ -4418,6 +4780,27 @@ public final class InGameController extends FreeColClientHolder {
     }
 
     /**
+     * Get the ledger of this game.
+     *
+     * @return The {@code Ledger}, or null on error.
+     */
+    public Ledger getLedger() {
+        this.ledger = null;
+        final Ledger ret = (askServer().getLedger()) ? this.ledger : null;
+        this.ledger = null;
+        return ret;
+    }
+
+    /**
+     * The server sent the ledger.
+     *
+     * @param ledger The {@code Ledger}.
+     */
+    public void ledgerHandler(Ledger ledger) {
+        this.ledger = ledger;
+    }
+
+    /**
      * Get the nation summary for a player.
      *
      * Called from DiplomaticTradePanel, ReportForeignAffairsPanel,
@@ -4453,223 +4836,83 @@ public final class InGameController extends FreeColClientHolder {
     }
 
     /**
-     * Cache a native trade update.
+     * Natives say something in a talk about trade: show it in the dialog
+     * that is open, or open one.
      *
-     * @param action The {@code NativeTradeAction} to handle.
-     * @param nt The {@code NativeTrade} underway.
+     * @param talk The {@code TradeTalk} with their answer.
      */
-    public void nativeTradeHandler(NativeTradeAction action, NativeTrade nt) {
-        if (nt == null) return;
-        
-        final GUI gui = getGUI();
-        final IndianSettlement is = nt.getIndianSettlement();
-        final Unit unit = nt.getUnit();
+    public void tradeTalkHandler(TradeTalk talk) {
         final Player player = getMyPlayer();
-        if (!player.owns(unit)) {
-            logger.warning("We do not own the trading unit: " + unit);
+        if (talk.getTalker() != player) {
+            logger.warning("Not our trade talk: " + talk);
             return;
         }
-
-        final NativeTradeItem nti;
-        final TradeAction act;
-        final StringTemplate prompt;
-        switch (action) { // Only consider actions returned by server
-        case ACK_OPEN:
-            nti = null;
-            act = null;
-            prompt = null;
-            break;
-        case ACK_BUY:
-            nti = null;
-            act = null;
-            prompt = StringTemplate
-                .template("trade.bought")
-                .addNamed("%goodsType%", nt.getItem().getGoods().getType())
-                .addStringTemplate("%nation%", is.getOwner().getNationLabel())
-                .addStringTemplate("%settlement%", is.getLocationLabelFor(player));
-            break;
-        case ACK_SELL:
-            nti = null;
-            act = null;
-            prompt = StringTemplate
-                .template("trade.sold")
-                .addNamed("%goodsType%", nt.getItem().getGoods().getType())
-                .addStringTemplate("%nation%", is.getOwner().getNationLabel())
-                .addStringTemplate("%settlement%", is.getLocationLabelFor(player));
-            break;
-        case ACK_GIFT:
-            nti = null;
-            act = null;
-            prompt = StringTemplate
-                .template("trade.gave")
-                .addNamed("%goodsType%", nt.getItem().getGoods().getType())
-                .addStringTemplate("%nation%", is.getOwner().getNationLabel())
-                .addStringTemplate("%settlement%", is.getLocationLabelFor(player));
-            break;
-        case ACK_BUY_HAGGLE:
-            act = TradeAction.BUY;
-            nti = nt.getItem();
-            prompt = null;
-            break;
-        case ACK_SELL_HAGGLE:
-            act = TradeAction.SELL;
-            nti = nt.getItem();
-            prompt = null;
-            break;
-        case NAK_GOODS: // Polite refusal, does not end the session
-            nti = null;
-            act = null;
-            prompt = StringTemplate
-                .template("trade.noTradeGoods")
-                .addNamed("%goodsType%", nt.getItem().getGoods().getType());
-            break;
-        case NAK_HAGGLE:
-            showInformationPanel(null, StringTemplate
-                .template("trade.noTradeHaggle"));
-            return;
-        case NAK_HOSTILE:
-            showInformationPanel(null, StringTemplate
-                    .template("trade.noTradeHostile"));
-            return;
-        case NAK_NOSALE:
-            showInformationPanel(null, StringTemplate
-                .template("trade.nothingToSell"));
-            return;
-        case NAK_INVALID: // Should not happen, log and fail quietly.
-        default:
-            logger.warning("Bogus native trade: " + nt);
-            return;
-        }
-
         invokeLater(() -> {
-                Unit current = gui.getActiveUnit();
-                gui.changeView(unit, false);
-                UnitWas uw = new UnitWas(unit);
-                nativeTrade(nt, act, nti, prompt);
-                uw.fireChanges();
-                gui.changeView(current, false);
-            });                
+                final GUI gui = getGUI();
+                if (gui.updateTradeTalkDialog(talk)) return;
+                if (talk.getAnswer() == TradeTalk.Answer.VISIT
+                    && player.isIndian() && talk.isVisit()
+                    && talk.getPatience() > 0
+                    && getClientOptions().getBoolean(ClientOptions.VILLAGES_TRADE)) {
+                    askServer().tradeTalk(TradeTalk.Action.VILLAGE, talk);
+                    return;
+                }
+                if (talk.getAnswer() == TradeTalk.Answer.HOSTILE
+                    || talk.getAnswer() == TradeTalk.Answer.NOT_NOW) {
+                    showInformationPanel(null, StringTemplate.template(
+                            (talk.getAnswer() == TradeTalk.Answer.HOSTILE)
+                                ? "trade.noTradeHostile" : "trade.notNow"));
+                    return;
+                }
+                if (talk.getAnswer().isEnd()) return;
+                final Unit unit = talk.getUnit(), current = gui.getActiveUnit();
+                final UnitWas uw = (talk.isVisit()) ? null : new UnitWas(unit);
+                if (uw != null) gui.changeView(unit, false);
+                final boolean over = gui.showTradeTalkDialog(talk);
+                if (!over) askServer().tradeTalk(TradeTalk.Action.LEAVE, talk);
+                if (uw != null) {
+                    uw.fireChanges();
+                    gui.changeView(current, false);
+                }
+                updateGUI(null, false);
+            });
     }
 
     /**
-     * Execute the native trade.
+     * Say something in a talk about trade with natives.
      *
-     * @param nt The {@code NativeTrade} underway.
-     * @param act The {@code TradeAction} to perform.
-     * @param nti The {@code NativeTradeItem} being haggled over, if any.
-     * @param prompt An action-specific base prompt, if any.
+     * Called from TradeTalkDialog
+     *
+     * @param action What we do.
+     * @param talk The {@code TradeTalk} with what is on the table.
+     * @return True if the server understood.
      */
-    private void nativeTrade(NativeTrade nt, TradeAction act,
-                             NativeTradeItem nti, StringTemplate prompt) {
-        final IndianSettlement is = nt.getIndianSettlement();
-        final Unit unit = nt.getUnit();
-        final StringTemplate base = StringTemplate
-            .template("trade.welcome")
-            .addStringTemplate("%nation%", is.getOwner().getNationLabel())
-            .addStringTemplate("%settlement%", is.getLocationLabelFor(unit.getOwner()));
-        
-        // Col1 only displays at most 3 types of goods for sale.
-        // Maintain this for now but consider lifting in a future
-        // "enhanced trade" mode.
-        nt.limitSettlementToUnit(3);
-        
-        final Function<NativeTradeItem, ChoiceItem<NativeTradeItem>>
-            goodsMapper = i -> {
-            String label = Messages.message(i.getGoods().getLabel(true));
-            return new ChoiceItem<>(label, i);
-        };
-        while (!nt.getDone()) {
-            if (act == null) {
-                if (prompt == null) prompt = base;
-                act = getGUI().getIndianSettlementTradeChoice(is, prompt,
-                    nt.canBuy(), nt.canSell(), nt.canGift());
-                if (act == null) break;
-                prompt = base; // Revert to base after first time through
-            }
-            switch (act) {
-            case BUY:
-                act = null;
-                if (nti == null) {
-                    nti = getGUI().getChoice(unit.getTile(),
-                        StringTemplate.key("buyProposition.text"),
-                        is, "nothing",
-                        transform(nt.getSettlementToUnit(),
-                                  NativeTradeItem::priceIsValid, goodsMapper));
-                    if (nti == null) break;
-                    nt.setItem(nti);
-                }
-                TradeBuyAction tba = getGUI().getBuyChoice(unit, is,
-                    nti.getGoods(), nti.getPrice(),
-                    unit.getOwner().checkGold(nti.getPrice()));
-                if (tba == TradeBuyAction.BUY) {
-                    askServer().nativeTrade(NativeTradeAction.BUY, nt);
-                    return;
-                } else if (tba == TradeBuyAction.HAGGLE) {
-                    nti.setPrice(NativeTradeItem.PRICE_UNSET);
-                    askServer().nativeTrade(NativeTradeAction.BUY, nt);
-                    return;
-                }                    
-                break;
-            case SELL:
-                act = null;
-                if (nti == null) {
-                    nti = getGUI().getChoice(unit.getTile(),
-                        StringTemplate.key("sellProposition.text"),
-                        is, "nothing",
-                        transform(nt.getUnitToSettlement(),
-                                  NativeTradeItem::priceIsValid, goodsMapper));
-                    if (nti == null) break;
-                    nt.setItem(nti);
-                }
-                TradeSellAction tsa = getGUI().getSellChoice(unit, is,
-                    nti.getGoods(), nti.getPrice());
-                if (tsa == TradeSellAction.SELL) {
-                    askServer().nativeTrade(NativeTradeAction.SELL, nt);
-                    return;
-                } else if (tsa == TradeSellAction.HAGGLE) {
-                    nti.setPrice(NativeTradeItem.PRICE_UNSET);
-                    askServer().nativeTrade(NativeTradeAction.SELL, nt);
-                    return;
-                }
-                break;
-            case GIFT:
-                act = null;
-                nti = getGUI().getChoice(unit.getTile(),
-                    StringTemplate.key("gift.text"),
-                    is, "cancel",
-                    transform(nt.getUnitToSettlement(), alwaysTrue(),
-                              goodsMapper));
-                if (nti != null) {
-                    nt.setItem(nti);
-                    askServer().nativeTrade(NativeTradeAction.GIFT, nt);
-                    return;
-                }
-                break;
-            default:
-                logger.warning("showIndianSettlementTradeDialog fail: "
-                    + act);
-                nt.setDone();
-                break;
-            }
-            nti = null;
-        }
-        askServer().nativeTrade(NativeTradeAction.CLOSE, nt);
+    public boolean tradeTalk(TradeTalk.Action action, TradeTalk talk) {
+        return askServer().tradeTalk(action, talk);
     }
 
     /**
      * A player names the New World.
      *
-     * Called from GUI.showNameNewLandDialog
+     * Called from newLandNameHandler
      *
      * @param unit The {@code Unit} that landed.
      * @param name The name to use.
+     * @param adjective Its adjective.
      * @return True if the new land was named.
      */
-    private boolean newLandName(Unit unit, String name) {
+    private boolean newLandName(Unit unit, String name, String adjective) {
         if (unit == null || name == null) return false;
 
-        // Respond to the server.
-        if (!askServer().newLandName(unit, name)) return false;
+        // Respond to the server.  The usual adjective is not sent, so that
+        // everybody sees the one of their own language.
+        final String usual = Messages.getLandAdjective(
+            unit.getOwner().getNationId(), name);
+        if (!askServer().newLandName(unit, name,
+                (NationalIdentity.validName(adjective)
+                    && !adjective.equals(usual)) ? adjective : null)) {
+            return false;
+        }
 
         // The name is set, bring up the first landing panel.
         final Player player = unit.getOwner();
@@ -4677,7 +4920,8 @@ public final class InGameController extends FreeColClientHolder {
             .addName("%name%", name);
 
         invokeLater(() -> {
-            final FreeColPanel firstLandinPanel = getGUI().showEventPanel(Messages.message(t), "image.flavor.event.firstLanding", null);
+            final FreeColPanel firstLandinPanel = openEventPanel(Messages.message(t),
+                getEventImageKey("firstLanding", null), null);
             firstLandinPanel.addClosingCallback(() -> {
                 // Add tutorial message.
                 final String key = FreeColActionUI
@@ -4702,9 +4946,24 @@ public final class InGameController extends FreeColClientHolder {
      * @param defaultName The default name to use.
      */
     public void newLandNameHandler(Unit unit, String defaultName) {
-        showNamingDialog(StringTemplate.key("newLand.text"), defaultName, unit,
-            (String name) -> newLandName(unit,
-                (name == null || name.isEmpty()) ? defaultName : name));
+        final Player player = unit.getOwner();
+        final NationalIdentity own = player.getNationalIdentity();
+        // A name the player made up in the lobby is the first choice
+        final boolean madeUp = player.hasOwnIdentity()
+            && !own.countryName.equals(Messages.message(StringTemplate
+                    .template("countryName").add("%nation%",
+                        Messages.nameKey(player.getNationId()))));
+        final String name = (madeUp) ? own.countryName : defaultName,
+            adjective = (madeUp) ? own.nationName
+                : Messages.getLandAdjective(player.getNationId(), name);
+        invokeLater(() -> getGUI().showNewLandDialog(unit, name, adjective,
+            (List<String> chosen) -> {
+                if (chosen == null || chosen.get(0).isEmpty()) {
+                    newLandName(unit, name, adjective);
+                } else {
+                    newLandName(unit, chosen.get(0), chosen.get(1));
+                }
+            }));
     }
 
     /**
@@ -4729,11 +4988,33 @@ public final class InGameController extends FreeColClientHolder {
      *
      * @param event The event name.
      * @param name An optional name for the header (%name%), or null.
+     * @param nation The short id of the other nation concerned, or null.
      */
-    public void showEventHandler(String event, String name) {
+    public void showEventHandler(String event, String name, String nation) {
         StringTemplate t = StringTemplate.template("event." + event);
         if (name != null) t.addName("%name%", name);
-        showEventPanel(Messages.message(t), "image.flavor.event." + event, null);
+        showEventPanel(Messages.message(t), getEventImageKey(event, nation), null);
+    }
+
+    /**
+     * Get the picture for an event: that of the other nation concerned
+     * (raid_natives_inca), else that of our own nation, else the general one.
+     *
+     * @param event The event name.
+     * @param nation The short id of the other nation, or null.
+     * @return The resource key.
+     */
+    private String getEventImageKey(String event, String nation) {
+        final String own = ".native";
+        if (event.endsWith(own)) { // The same, seen by the natives
+            event = event.substring(0, event.length() - own.length());
+            if ("firstEuropeanContact".equals(event)) {
+                return ImageLibrary.getColonistsKey(nation,
+                    getMyPlayer().getCultureResourceKey());
+            }
+        }
+        return ImageLibrary.getNationKey("image.flavor.event." + event, nation,
+            getMyPlayer().getCultureResourceKey());
     }
 
     /**
@@ -4750,7 +5031,7 @@ public final class InGameController extends FreeColClientHolder {
                 if (region.hasName()) {
                     if (region.isPacific()) {
                         showEventPanel(Messages.message("event.discoverPacific"),
-                            "image.flavor.event.discoverPacific", null);
+                            getEventImageKey("discoverPacific", null), null);
                     }
                     newRegionName(region, tile, unit, name);
                 } else {
@@ -4814,7 +5095,18 @@ public final class InGameController extends FreeColClientHolder {
             return false;
         }
         Turn newTurn = new Turn(turn);
+        final net.sf.freecol.common.model.Season.Half oldHalf
+            = (game.getTurn() == null) ? null : game.getTurn().getHalf();
         game.setTurn(newTurn);
+        if (oldHalf != newTurn.getHalf()) getGUI().refresh(); // Snow
+        // What we see of the natives now is what we will remember
+        for (Player p : game.getLiveNativePlayerList()) {
+            for (IndianSettlement is : p.getIndianSettlementList()) {
+                if (is.hasContacted(player) && is.isAlarmCurrent(player)) {
+                    is.setAlarmTurn(player, turn);
+                }
+            }
+        }
         logger.info("New turn: " + newTurn + "/" + turn);
 
         if (getClientOptions().getBoolean(ClientOptions.AUDIO_ALERTS)) {
@@ -4826,7 +5118,8 @@ public final class InGameController extends FreeColClientHolder {
             player.addModelMessage(new ModelMessage(MessageType.WARNING,
                                                     "twoTurnsPerYear", player)
                 .addStringTemplate("%year%", currTurn.getLabel())
-                .addAmount("%amount%", Turn.getSeasonNumber()));
+                .addAmount("%amount%", Turn.getSeasonNumber())
+                .addAmount("%old%", Turn.getEarlySeasonNumber()));
         }
         player.clearNationCache();
         
@@ -5090,7 +5383,7 @@ public final class InGameController extends FreeColClientHolder {
      *
      * Apparently this can be done while it is not your turn.
      *
-     * Called from RenameAction, TilePopup.
+     * Called from GUI.clickAt, RenameAction, TilePopup.
      *
      * @param object The object to rename.
      * @return True if the object was renamed.
@@ -5101,21 +5394,21 @@ public final class InGameController extends FreeColClientHolder {
             || !player.owns((Ownable)object)) return false;
 
         String name = null;
-        if (object instanceof Colony) {
-            Colony colony = (Colony) object;
-            name = getGUI().getInput(colony.getTile(),
+        if (object instanceof Settlement) {
+            Settlement settlement = (Settlement)object;
+            name = getGUI().getInput(settlement.getTile(),
                 StringTemplate.key("renameColony.text"),
-                colony.getName(), "rename", "cancel");
-            if (name == null) { // User cancelled
-                return false;
-            } else if (name.isEmpty()) { // Zero length invalid
+                settlement.getName(), "rename", "cancel");
+            if (name == null) return false; // User cancelled
+            name = name.strip();
+            if (name.isEmpty()) { // Zero length invalid
                 showInformationPanel(null, "info.enterSomeText");
                 return false;
-            } else if (colony.getName().equals(name)) { // No change
+            } else if (settlement.getName().equals(name)) { // No change
                 return false;
-            } else if (!getGame().isSettlementNameAvailable(name, colony)) {
+            } else if (!getGame().isSettlementNameAvailable(name, settlement)) {
                 // Names must be unique across states, including sister colonies.
-                showInformationPanel((Colony)object, StringTemplate
+                showInformationPanel(settlement, StringTemplate
                     .template("nameColony.notUniqueWorld")
                     .addName("%name%", name));
                 return false;
@@ -5132,7 +5425,54 @@ public final class InGameController extends FreeColClientHolder {
             return false;
         }
 
-        if (askServer().rename((FreeColGameObject) object, name)) {
+        return askRename((FreeColGameObject)object, name);
+    }
+
+    /**
+     * May the player give a region another name now?
+     *
+     * @param region The {@code Region} to check.
+     * @return True if the region can be renamed.
+     */
+    public boolean canRenameRegion(Region region) {
+        return region != null && getFreeColClient().currentPlayerIsMyPlayer()
+            && region.canBeRenamedBy(getMyPlayer());
+    }
+
+    /**
+     * Ask for another name for a region near our settlements.
+     *
+     * Called from GUI.clickAt.
+     *
+     * @param region The {@code Region} to rename.
+     * @param tile The {@code Tile} the player clicked at.
+     * @return True if the region was renamed.
+     */
+    public boolean renameRegion(Region region, Tile tile) {
+        if (!canRenameRegion(region)) return false;
+
+        String name = getGUI().getInput(tile,
+            StringTemplate.template("renameRegion.text")
+                .addName("%region%", region.getName()),
+            region.getName(), "rename", "cancel");
+        if (name == null) return false; // User cancelled
+        name = name.trim();
+        if (name.isEmpty()) { // Zero length invalid
+            showInformationPanel(null, "info.enterSomeText");
+            return false;
+        }
+        return !name.equals(region.getName()) && askRename(region, name);
+    }
+
+    /**
+     * Have the server rename an object, and show the new name.
+     *
+     * @param object The {@code FreeColGameObject} to rename.
+     * @param name The new name.
+     * @return True if the object was renamed.
+     */
+    private boolean askRename(FreeColGameObject object, String name) {
+        if (askServer().rename(object, name)) {
             invokeLater(() -> {
                 final GUI gui = getGUI();
                 gui.updateMapControls();
@@ -5413,14 +5753,10 @@ public final class InGameController extends FreeColClientHolder {
         FreeColDebugger.finishDebugRun(fcc, true);
         if (fcc.getSinglePlayer()) {
             if (player.getPlayerType() != Player.PlayerType.RETIRED) {
-                final FreeColPanel panel = getGUI()
-                    .showInformationPanel("defeatedSinglePlayer.text");
-                if (panel != null) {
-                    panel.addClosingCallback(() -> fcc.getConnectController()
+                getGUI().showEndPanel((player.isIndian())
+                    ? "defeatedSinglePlayer.native" : "defeatedSinglePlayer.text",
+                    () -> fcc.getConnectController()
                         .requestLogout(LogoutReason.DEFEATED));
-                } else {
-                    fcc.getConnectController().requestLogout(LogoutReason.DEFEATED);
-                }
             }
         } else if (!getGUI().confirm("defeated.text", "defeated.yes", "quit")) {
             fcc.getConnectController().requestLogout(LogoutReason.DEFEATED);
@@ -5515,13 +5851,100 @@ public final class InGameController extends FreeColClientHolder {
     }
 
     /**
+     * Found a settlement of our native nation where a unit is.
+     *
+     * @param unit The {@code Unit}.
+     * @return True if it is founded.
+     */
+    private boolean foundVillage(Unit unit) {
+        final Player player = getMyPlayer();
+        final Tile tile = unit.getTile();
+        final IndianSettlement here = tile.getIndianSettlement();
+        if (here != null) {
+            return nativeOrder(NativeOrderMessage.Order.GO_IN, here, unit, null,
+                               null);
+        }
+        if (!IndianSettlement.canFoundAt(player, tile, null)) {
+            showInformationPanel(tile, "nativePlay.noPlace");
+            return false;
+        }
+        final String name = getGUI().getNewColonyName(player, tile);
+        if (name == null) return false;
+        final UnitWas unitWas = new UnitWas(unit);
+        final boolean ret = askServer().buildColony(name, unit)
+            && tile.hasSettlement();
+        if (ret) {
+            sound("sound.event.buildingComplete");
+            player.invalidateCanSeeTiles();
+            fireChanges(unitWas);
+            updateGUI(null, false);
+            showNativeTown(tile.getIndianSettlement());
+        }
+        return ret;
+    }
+
+    /**
+     * Give an order to a settlement of our native nation.
+     *
+     * Called from NativeTownPanel.
+     *
+     * @param order The {@code Order}.
+     * @param is The {@code IndianSettlement}.
+     * @param unit The {@code Unit} it is for, or null.
+     * @param tile The {@code Tile} it is about, or null.
+     * @param value More about it, or null.
+     * @return True if it is carried out.
+     */
+    public boolean nativeOrder(NativeOrderMessage.Order order,
+                               IndianSettlement is, Unit unit, Tile tile,
+                               String value) {
+        if (is == null || !getMyPlayer().owns(is) || !requireOurTurn()) return false;
+        final UnitWas unitWas = (unit == null) ? null : new UnitWas(unit);
+        final boolean ret = askServer().nativeOrder(order, is, unit, tile, value);
+        if (ret) {
+            getMyPlayer().invalidateCanSeeTiles();
+            if (unitWas != null) fireChanges(unitWas);
+            updateGUI(null, false);
+        }
+        return ret;
+    }
+
+    /**
+     * Show the town screen of a settlement of our own native nation.
+     *
+     * @param is The {@code IndianSettlement}.
+     * @return True if it is shown.
+     */
+    public boolean showNativeTown(IndianSettlement is) {
+        if (is == null || !getMyPlayer().owns(is)) return false;
+        invokeLater(() -> getGUI().showNativeTownPanel(is, is.getAwayUnits()));
+        return true;
+    }
+
+    /**
      * Spy on a settlement.
      *
      * @param tile A special copy of the {@code Tile} with the settlement.
      */
-    public void spySettlementHandler(Tile tile) {
+    public void spySettlementHandler(Tile tile, List<Unit> away) {
         final Colony colony = tile.getColony();
         if (colony != null) showColonyPanel(colony, null);
+        final IndianSettlement is = tile.getIndianSettlement();
+        if (is != null) invokeLater(() -> getGUI().showNativeTownPanel(is, away));
+    }
+
+    /**
+     * Ask our missionary for the town screen of a native settlement.
+     *
+     * Called from IndianSettlementPanel.
+     *
+     * @param is The {@code IndianSettlement} the missionary lives in.
+     * @return True if the server was asked.
+     */
+    public boolean viewNativeTown(IndianSettlement is) {
+        final Unit missionary = (is == null) ? null : is.getMissionary();
+        return missionary != null && getMyPlayer().owns(missionary)
+            && requireOurTurn() && askServer().spy(missionary, is);
     }
     
     /**

@@ -64,7 +64,6 @@ import net.sf.freecol.common.model.Game;
 import net.sf.freecol.common.model.Force;
 import net.sf.freecol.common.model.Monarch;
 import net.sf.freecol.common.model.Game.LogoutReason;
-import net.sf.freecol.common.model.IndianSettlement;
 import net.sf.freecol.common.model.Map;
 import net.sf.freecol.common.model.Nation;
 import net.sf.freecol.common.model.NationOptions.NationState;
@@ -96,6 +95,7 @@ import net.sf.freecol.server.control.ServerInputHandler;
 import net.sf.freecol.server.control.UserConnectionHandler;
 import net.sf.freecol.server.generator.MapGenerator;
 import net.sf.freecol.server.generator.SimpleMapGenerator;
+import net.sf.freecol.server.model.NativeKnowledge;
 import net.sf.freecol.server.model.ServerGame;
 import net.sf.freecol.server.model.ServerEurope;
 import net.sf.freecol.server.model.ServerPlayer;
@@ -252,6 +252,7 @@ public final class FreeColServer {
      * @exception IOException on failure to open the port.
      */
     private FreeColServer(String name, InetAddress address, int port) throws IOException {
+        Session.clearAll(); // Nothing is left of an earlier game
         this.name = name;
         this.server = createServer(address, port); // Throws IOException
         this.server.start();
@@ -265,7 +266,8 @@ public final class FreeColServer {
      * Create a Server at port.
      *
      * If the port is specified, just try once.
-     * If the port is unspecified (negative), try multiple times.
+     * If the port is unspecified (negative), try multiple times, and if
+     * all of these are taken let the system choose a free one.
      *
      * @param address The address to use for the public socket.
      * @param firstPort The port to start trying to connect at.
@@ -285,8 +287,9 @@ public final class FreeColServer {
             addresses.add(address);
         }
         
+        final boolean anyPort = firstPort < 0;
         int tryMax = 1;
-        if (firstPort < 0) {
+        if (anyPort) {
             firstPort = FreeCol.getServerPort();
             tryMax = 10;
         }
@@ -304,6 +307,20 @@ public final class FreeColServer {
                     ex = ioe;
                 }
                 port++;
+            }
+        }
+        if (anyPort) {
+            // Windows may reserve whole ranges, such as for virtual machines.
+            for (InetAddress ia : addresses) {
+                try {
+                    Server ret = new Server(this, ia.getHostAddress(), 0);
+                    logger.warning("Ports from " + firstPort
+                        + " are not available, server started: "
+                        + ret.getHost() + ", " + ret.getPort());
+                    return ret;
+                } catch (IOException ioe) {
+                    ex = ioe;
+                }
             }
         }
         throw ex;
@@ -416,7 +433,6 @@ public final class FreeColServer {
 
         this.serverGame = loadGame(savegame, specification);
         // NationOptions will be read from the saved game.
-        Session.clearAll();
 
         if (FreeColSeed.hasFreeColSeed()) {
             // A seed has been specified on the command line, so override
@@ -804,7 +820,8 @@ public final class FreeColServer {
                 || Player.areSiblingStates(previous, next))
             || game.getCurrentPlayer() != previous || previous.isAI()
             || !previous.isConnected() || !next.isAI()
-            || next.isDead() || !next.isEuropean() || next.isREF()) {
+            || next.isDead() || next.isREF()
+            || !(next.isEuropean() || next.isIndian())) {
             throw new IllegalStateException("Invalid local debug player handover");
         }
         // Build an independent, player-filtered client model before changing anything.
@@ -902,6 +919,8 @@ public final class FreeColServer {
                 + this.serverState);
             return;
         }
+
+        getGame().getLedgers().record(getGame()); // The first page
 
         changeServerState(ServerState.IN_GAME);
         sendToAll(TrivialMessage.startGameMessage, (Player)null);
@@ -1287,6 +1306,7 @@ public final class FreeColServer {
 
         serverGame.getMap().resetContiguity();
         serverGame.establishUnknownEnemy();
+        NativeKnowledge.migrate(serverGame);
 
         // Ensure that critical option groups can not be edited.
         specification = getSpecification();
@@ -1380,19 +1400,8 @@ public final class FreeColServer {
             Random random = getServerRandom();
             for (Player player : serverGame.getLivePlayerList()) {
                 ((ServerPlayer)player).randomizeGame(random);
-                if (player.isIndian()) {
-                    // Indian players know about each other, but
-                    // European colonial players do not.
-                    final int alarm = (Tension.Level.HAPPY.getLimit()
-                        + Tension.Level.CONTENT.getLimit()) / 2;
-                    for (Player other : serverGame.getLiveNativePlayerList(player)) {
-                        player.setStance(other, Stance.PEACE);
-                        for (IndianSettlement is : player.getIndianSettlementList()) {
-                            is.setAlarm(other, new Tension(alarm));
-                        }
-                    }
-                }
             }
+            NativeKnowledge.begin(serverGame);
         }
 
         ensureEuropeanStates();

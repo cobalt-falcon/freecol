@@ -15,7 +15,6 @@ import java.awt.image.BufferedImage;
 import java.io.InputStream;
 import java.util.ArrayList;
 import java.util.HashMap;
-import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -25,28 +24,37 @@ import javax.swing.ImageIcon;
 import javax.swing.JButton;
 import javax.swing.JCheckBox;
 import javax.swing.JLabel;
+import javax.swing.JList;
 import javax.swing.JScrollPane;
 import javax.swing.JTextArea;
+import javax.swing.ListSelectionModel;
 import javax.swing.SwingConstants;
 import javax.swing.border.Border;
 import net.miginfocom.swing.MigLayout;
+import net.sf.freecol.client.ClientOptions;
 import net.sf.freecol.client.FreeColClient;
 import net.sf.freecol.common.i18n.Messages;
+import net.sf.freecol.common.io.FreeColDirectories;
 import net.sf.freecol.common.io.FreeColModFile;
+import net.sf.freecol.common.io.ModPreset;
 import net.sf.freecol.common.model.StringTemplate;
 
 /**
- * Choose the mods: tick boxes on the left, the preview images and a
- * short description of the chosen mod on the right.
+ * Choose the mods: at the top a list of ready combinations, which shows
+ * "custom" for any other choice; below it, in a frame, the tick boxes on the left
+ * and the preview images and a short description of the chosen mod on the right.
+ * The player can save, rename and delete own combinations; the supplied ones are fixed.
  * A draft selection: only OK applies it; Cancel, Escape and closing discard it.
  */
 public final class ModsPanel extends FreeColPanel {
 
     /** Size of the preview area. */
     private static final int PREVIEW_W = 520, PREVIEW_H = 290;
+    /** The list of combinations scrolls when there are more. */
+    private static final int PRESET_ROWS = 5;
 
     private static final class ModRows extends MigPanel implements javax.swing.Scrollable {
-        ModRows() { super(new MigLayout("wrap 1, fillx, insets 4, gap 0 4", "[grow,fill]")); }
+        ModRows() { super(new MigLayout("wrap 1, fillx, insets 4, gap 0 2", "[grow,fill]")); }
         public Dimension getPreferredScrollableViewportSize() { return getPreferredSize(); }
         public int getScrollableUnitIncrement(java.awt.Rectangle r, int orientation, int direction) { return 24; }
         public int getScrollableBlockIncrement(java.awt.Rectangle r, int orientation, int direction) { return Math.max(24, r.height - 24); }
@@ -69,11 +77,49 @@ public final class ModsPanel extends FreeColPanel {
         }
     }
 
-    private final Map<FreeColModFile, JCheckBox> choices = new LinkedHashMap<>();
-    private final Map<FreeColModFile, MigPanel> rowOf = new HashMap<>();
+    /** What there is to see of one mod in the list. */
+    private static final class ModRow {
+        final MigPanel panel;
+        final JLabel number;
+        final JCheckBox check;
+        final JButton up, down;
+
+        ModRow(MigPanel panel, JLabel number, JCheckBox check, JButton up, JButton down) {
+            this.panel = panel;
+            this.number = number;
+            this.check = check;
+            this.up = up;
+            this.down = down;
+        }
+    }
+
+    /** All mods, in the order in which they are listed when they are off. */
+    private final List<FreeColModFile> installed = new ArrayList<>();
+    /** The mods that are on, in load order: a later one overrules an earlier one. */
+    private final List<FreeColModFile> order = new ArrayList<>();
+    private final Map<FreeColModFile, ModRow> choices = new HashMap<>();
+    private final MigPanel rows = new ModRows();
     private final Map<FreeColModFile, ModTexts> texts = new HashMap<>();
     private final Map<String, ImageIcon> previewCache = new HashMap<>();
     private final Runnable applied;
+
+    /** A preset in the list; "custom" is the entry without one. */
+    private static final class PresetItem {
+        final ModPreset preset;
+        PresetItem(ModPreset preset) { this.preset = preset; }
+        @Override public String toString() {
+            return (preset == null) ? Messages.message("mods.preset.custom") : preset.getDisplayName();
+        }
+    }
+
+    private final JList<PresetItem> presets = new JList<>();
+    private final PresetItem custom = new PresetItem(null);
+    /** The last choice of the player that is not a preset. */
+    private List<String> customMods;
+    /** Is the list following the tick boxes? */
+    private boolean following = false;
+    private final JButton saveAs = Utility.localizedButton("mods.saveAs"),
+        rename = Utility.localizedButton("rename"), delete = Utility.localizedButton("mods.delete");
 
     private final JLabel preview = new JLabel("", SwingConstants.CENTER);
     private final JButton previous = new JButton("◀"), next = new JButton("▶");
@@ -87,87 +133,373 @@ public final class ModsPanel extends FreeColPanel {
     private int previewIndex;
 
     public ModsPanel(FreeColClient client, Runnable applied) {
-        super(client, null, new MigLayout("wrap 2, fill, insets 18", "[260!][grow,fill]", "[][][grow][]"));
+        super(client, null, new MigLayout("wrap 1, fill, insets 10", "[grow,fill]", "[][][grow,fill][]"));
         this.applied = applied;
         setEscapeAction(new javax.swing.AbstractAction() {
             @Override public void actionPerformed(ActionEvent event) { getGUI().removeComponent(ModsPanel.this); }
         });
-        add(Utility.localizedHeader("mods.title", "header-plain-large"), "span 2");
-        JLabel hint = new JLabel(Messages.message("mods.hint"));
-        add(hint, "span 2, gapbottom 6");
+        JLabel header = Utility.localizedHeader("mods.title", "header-plain-large");
+        header.setBorder(BorderFactory.createEmptyBorder(4, 0, 4, 0));
+        add(header);
+        presets.setName("modPresets");
+        presets.setSelectionMode(ListSelectionModel.SINGLE_SELECTION);
+        presets.setCellRenderer(new net.sf.freecol.client.gui.plaf.FreeColComboBoxRenderer<PresetItem>() {
+            @Override protected void setLabelValues(JLabel label, PresetItem item) {
+                label.setText(item == null ? null : item.toString());
+            }
+            @Override public java.awt.Component getListCellRendererComponent(JList<? extends PresetItem> list,
+                    PresetItem item, int index, boolean selected, boolean focus) {
+                JLabel label = (JLabel)super.getListCellRendererComponent(list, item, index, selected, focus);
+                label.setFont(list.getFont().deriveFont(selected ? Font.BOLD : Font.PLAIN,
+                    list.getFont().getSize2D() * 1.1f));
+                label.setBorder(BorderFactory.createCompoundBorder(
+                    BorderFactory.createMatteBorder(0, 6, 0, 0, selected ? label.getForeground() : new Color(0, true)),
+                    BorderFactory.createEmptyBorder(4, 10, 4, 10)));
+                return label;
+            }
+        });
 
         Locale locale = net.sf.freecol.FreeCol.getLocale();
-        MigPanel rows = new ModRows();
-        List<FreeColModFile> selected = client.getClientOptions().getMenuMods();
-        // Existing load order first, then inactive mods in installation order.
-        List<FreeColModFile> installed = new ArrayList<>(selected);
+        // Where a mod stands when it is off: installation order
         for (FreeColModFile mod : FreeColModFile.getModsList()) {
             FreeColModFile canonical = FreeColModFile.getFreeColModFile(mod.getId());
             if (canonical != null && installed.stream().noneMatch(m -> m.getId().equals(canonical.getId())))
                 installed.add(canonical);
         }
+        for (FreeColModFile mod : client.getClientOptions().getMenuMods()) {
+            FreeColModFile known = installed.stream()
+                .filter(m -> m.getId().equals(mod.getId())).findFirst().orElse(null);
+            if (known == null) installed.add(known = mod);
+            order.add(known);
+        }
         for (FreeColModFile mod : installed) {
             ModTexts modTexts = new ModTexts(mod, locale);
             texts.put(mod, modTexts);
-            MigPanel row = new MigPanel(new MigLayout("insets 4 6 4 6, fillx", "[grow,fill][]"));
+            MigPanel row = new MigPanel(new MigLayout("insets 0 4 0 4, gap 4 0, fillx, hidemode 3",
+                "[18!,right][grow,fill][]0[]"));
             row.setOpaque(false);
+            JLabel number = new JLabel();
+            number.setName("modOrder." + mod.getId());
+            number.setFont(number.getFont().deriveFont(Font.BOLD));
             JCheckBox enabled = new JCheckBox(modTexts.name);
             enabled.setName("mod." + mod.getId());
             enabled.setOpaque(false);
-            enabled.setSelected(selected.stream().anyMatch(m -> m.getId().equals(mod.getId())));
-            enabled.addActionListener(e -> show(mod));
-            JLabel version = new JLabel(mod.getVersion());
-            version.setForeground(Color.GRAY);
+            enabled.addActionListener(e -> {
+                FreeColModFile off = null;
+                if (enabled.isSelected()) off = switchOn(mod); else order.remove(mod);
+                layoutRows();
+                show(mod);
+                followTicks();
+                if (off != null) explainStandalone(mod, off);
+            });
+            JButton up = moveButton(mod, "▲", "modUp.", "mods.order.up", -1),
+                down = moveButton(mod, "▼", "modDown.", "mods.order.down", 1);
+            row.add(number);
             row.add(enabled, "wmin 0");
-            row.add(version);
+            row.add(up, "w 24!, h 22!");
+            row.add(down, "w 24!, h 22!");
             MouseAdapter click = new MouseAdapter() {
                 @Override public void mousePressed(MouseEvent e) { show(mod); }
             };
             row.addMouseListener(click);
-            version.addMouseListener(click);
+            number.addMouseListener(click);
             row.setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
-            choices.put(mod, enabled);
-            rowOf.put(mod, row);
-            rows.add(row);
+            choices.put(mod, new ModRow(row, number, enabled, up, down));
         }
+        layoutRows();
+        presets.setVisibleRowCount(PRESET_ROWS);
+        loadPresets();
+        presets.addListSelectionListener(e -> {
+            if (following || e.getValueIsAdjusting()) return;
+            PresetItem item = presets.getSelectedValue();
+            if (item == null) followTicks(); // Ctrl-click: there is always one choice
+            else usePreset(item);
+        });
         if (installed.isEmpty()) rows.add(new JLabel(Messages.message("mods.empty")));
         JScrollPane scroll = new JScrollPane(rows);
         scroll.setHorizontalScrollBarPolicy(JScrollPane.HORIZONTAL_SCROLLBAR_NEVER);
-        scroll.setPreferredSize(new Dimension(260, PREVIEW_H + 160));
+        scroll.setPreferredSize(new Dimension(300, 270));
         scroll.setMinimumSize(new Dimension(200, 120));
-        add(scroll, "grow, spany 2");
-        add(detailPanel(), "grow, spany 2, wmin " + (PREVIEW_W + 20));
+        JScrollPane presetScroll = new JScrollPane(presets);
+        Color ink = presets.getForeground();
+        Border frame = BorderFactory.createLineBorder(new Color(ink.getRed(), ink.getGreen(), ink.getBlue(), 110));
+        presetScroll.setBorder(frame);
+        MigPanel presetRow = new MigPanel(new MigLayout("insets 0, fill", "[grow,fill][fill]", "[grow,fill]"));
+        presetRow.setOpaque(false);
+        presetRow.add(presetScroll, "hmin 40px");
+        MigPanel edit = new MigPanel(new MigLayout("wrap 1, insets 0, gap 0 2px", "[grow,fill]"));
+        edit.setOpaque(false);
+        saveAs.setName("presetSaveAs");
+        saveAs.addActionListener(e -> savePreset());
+        rename.setName("presetRename");
+        rename.addActionListener(e -> renamePreset(presets.getSelectedValue().preset));
+        delete.setName("presetDelete");
+        delete.addActionListener(e -> deletePreset(presets.getSelectedValue().preset));
+        for (JButton button : List.of(saveAs, rename, delete)) edit.add(button, "hmin 28px");
+        presetRow.add(edit);
+        add(presetRow);
+        MigPanel mods = new MigPanel(new MigLayout("fill, insets 6", "[330px!][grow,fill]", "[grow,fill]"));
+        mods.setOpaque(false);
+        mods.setBorder(frame);
+        scroll.setBorder(BorderFactory.createEmptyBorder());
+        scroll.setOpaque(false);
+        scroll.getViewport().setOpaque(false);
+        MigPanel list = new MigPanel(new MigLayout("wrap 1, fill, insets 0", "[grow,fill]", "[grow,fill][]"));
+        list.setOpaque(false);
+        list.add(scroll);
+        JTextArea hint = new JTextArea(Messages.message("mods.order.hint"));
+        hint.setName("modOrderHint");
+        hint.setEditable(false);
+        hint.setFocusable(false);
+        hint.setOpaque(false);
+        hint.setLineWrap(true);
+        hint.setWrapStyleWord(true);
+        hint.setFont(new JLabel().getFont());
+        hint.setBorder(BorderFactory.createEmptyBorder(4, 6, 0, 6));
+        list.add(hint, "wmin 0");
+        mods.add(list);
+        mods.add(detailPanel());
+        add(mods);
+        // The list may open too low to show its choice
+        presetScroll.getViewport().addComponentListener(new java.awt.event.ComponentAdapter() {
+            @Override public void componentResized(java.awt.event.ComponentEvent e) {
+                presets.ensureIndexIsVisible(presets.getSelectedIndex());
+            }
+        });
 
         MigPanel buttons = new MigPanel(new MigLayout("insets 0", "[grow][]12[]"));
         JButton cancel = Utility.localizedButton("cancel");
         cancel.addActionListener(e -> getGUI().removeComponent(this));
         buttons.add(cancel, "skip");
         buttons.add(okButton);
-        add(buttons, "span 2, growx");
+        add(buttons);
 
-        show(installed.stream().filter(m -> choices.get(m).isSelected()).findFirst()
-            .orElse(installed.isEmpty() ? null : installed.get(0)));
+        show(!order.isEmpty() ? order.get(0) : installed.isEmpty() ? null : installed.get(0));
         setSize(getPreferredSize());
     }
 
+    /**
+     * Switch a mod on: it comes after the others that are on.  An
+     * overhaul comes first, so that the others can build on it, and
+     * takes the place of another overhaul.
+     *
+     * @param mod The mod just ticked.
+     * @return The overhaul that lost its tick, if any.
+     */
+    private FreeColModFile switchOn(FreeColModFile mod) {
+        if (order.contains(mod)) return null;
+        if (!mod.isStandaloneOverhaul()) {
+            order.add(mod);
+            return null;
+        }
+        FreeColModFile off = order.stream()
+            .filter(FreeColModFile::isStandaloneOverhaul).findFirst().orElse(null);
+        order.remove(off);
+        order.add(0, mod);
+        return off;
+    }
+
+    private JButton moveButton(FreeColModFile mod, String text, String name, String tip, int step) {
+        JButton button = new JButton(text);
+        button.setName(name + mod.getId());
+        button.setToolTipText(Messages.message(tip));
+        button.setMargin(new java.awt.Insets(0, 0, 0, 0));
+        button.addActionListener(e -> {
+            int from = order.indexOf(mod), to = from + step;
+            if (from < 0 || to < 0 || to >= order.size()) return;
+            java.util.Collections.swap(order, from, to);
+            layoutRows();
+            show(mod);
+            followTicks();
+        });
+        return button;
+    }
+
+    /** The mods that are on at the top in load order, the others below in their own order. */
+    private void layoutRows() {
+        rows.removeAll();
+        for (int i = 0; i < order.size(); i++) {
+            ModRow row = choices.get(order.get(i));
+            row.number.setText(String.valueOf(i + 1));
+            row.check.setSelected(true);
+            row.up.setVisible(order.size() > 1);
+            row.down.setVisible(order.size() > 1);
+            row.up.setEnabled(i > 0);
+            row.down.setEnabled(i < order.size() - 1);
+            rows.add(row.panel);
+        }
+        boolean first = !order.isEmpty();
+        for (FreeColModFile mod : installed) {
+            if (order.contains(mod)) continue;
+            ModRow row = choices.get(mod);
+            row.number.setText("");
+            row.check.setSelected(false);
+            row.up.setVisible(false);
+            row.down.setVisible(false);
+            rows.add(row.panel, first ? "gaptop 8" : "");
+            first = false;
+        }
+        rows.revalidate();
+        rows.repaint();
+    }
+
+    /** Tell once why the tick of another overhaul disappeared. */
+    private void explainStandalone(FreeColModFile on, FreeColModFile off) {
+        ClientOptions options = getFreeColClient().getClientOptions();
+        if (options.getBoolean(ClientOptions.STANDALONE_MODS_EXPLAINED)) return;
+        options.setBoolean(ClientOptions.STANDALONE_MODS_EXPLAINED, true);
+        options.save(FreeColDirectories.getClientOptionsFile(), null, true);
+        getGUI().showInformationPanel(StringTemplate.template("mods.standalone.explain")
+            .addName("%mod%", texts.get(on).name)
+            .addName("%other%", texts.get(off).name));
+    }
+
+    /** The identifiers of the ticked mods, in load order. */
+    private List<String> ticked() {
+        List<String> ids = new ArrayList<>();
+        for (FreeColModFile mod : order) ids.add(mod.getId());
+        return ids;
+    }
+
+    /** Fill the list and show what is ticked. */
+    private void loadPresets() {
+        List<PresetItem> items = new ArrayList<>();
+        for (ModPreset preset : ModPreset.getPresets()) items.add(new PresetItem(preset));
+        items.add(custom);
+        following = true;
+        presets.setListData(items.toArray(new PresetItem[0]));
+        following = false;
+        followTicks();
+    }
+
+    /** The entry that equals the ticked mods, or "custom". */
+    private PresetItem findTicked() {
+        List<String> ids = ticked();
+        for (int i = 0; i < presets.getModel().getSize(); i++) {
+            PresetItem p = presets.getModel().getElementAt(i);
+            if (p.preset != null && p.preset.matches(ids)) return p;
+        }
+        return custom;
+    }
+
+    /** Show the preset that equals the ticked mods, or "custom". */
+    private void followTicks() {
+        PresetItem item = findTicked();
+        if (item == custom) customMods = ticked();
+        following = true;
+        presets.setSelectedValue(item, true);
+        following = false;
+        updateButtons();
+    }
+
+    /** Only a new combination can be saved, only an own one renamed or deleted. */
+    private void updateButtons() {
+        ModPreset preset = presets.getSelectedValue().preset;
+        saveAs.setEnabled(findTicked() == custom);
+        rename.setEnabled(preset != null && preset.isOwn());
+        delete.setEnabled(preset != null && preset.isOwn());
+    }
+
+    private interface PresetChange { void run() throws java.io.IOException; }
+
+    private void changePresets(PresetChange change) {
+        try {
+            change.run();
+        } catch (java.io.IOException ex) {
+            getGUI().showErrorPanel(StringTemplate.template("mods.presetFailed")
+                .addName("%reason%", ex.getMessage() == null ? ex.toString() : ex.getMessage()));
+        }
+        loadPresets();
+    }
+
+    private static ModPreset ownPreset(String name) {
+        return ModPreset.getOwnPresets().stream()
+            .filter(p -> p.getDisplayName().equalsIgnoreCase(name)).findFirst().orElse(null);
+    }
+
+    /** Is a name in the list that does not belong to the player? */
+    private boolean isFixedName(String name) {
+        for (int i = 0; i < presets.getModel().getSize(); i++) {
+            PresetItem p = presets.getModel().getElementAt(i);
+            if ((p.preset == null || !p.preset.isOwn()) && p.toString().equalsIgnoreCase(name)) return true;
+        }
+        return false;
+    }
+
+    /**
+     * Ask for a name until it can be used.
+     *
+     * @param old The present name, or null for a new combination.
+     * @return The name, or null if the player gives none.
+     */
+    private String askName(String old) {
+        StringTemplate question = StringTemplate.key("mods.askName");
+        String name = (old == null) ? "" : old;
+        for (;;) {
+            name = getGUI().getInput(null, question, name, "ok", "cancel");
+            if (name == null || name.isBlank()) return null;
+            name = name.strip();
+            boolean taken = isFixedName(name)
+                || (old != null && !name.equalsIgnoreCase(old) && ownPreset(name) != null);
+            if (!taken) return name;
+            question = StringTemplate.template("mods.nameTaken").addName("%name%", name);
+        }
+    }
+
+    private void savePreset() {
+        String name = askName(null);
+        if (name == null) return;
+        if (ownPreset(name) != null && !getGUI().confirm(StringTemplate.template("mods.overwrite")
+                .addName("%name%", name), "mods.overwrite.yes", "cancel")) return;
+        changePresets(() -> ModPreset.saveOwn(name, ticked()));
+    }
+
+    private void renamePreset(ModPreset preset) {
+        String name = askName(preset.getDisplayName());
+        if (name == null || name.equals(preset.getDisplayName())) return;
+        changePresets(() -> ModPreset.renameOwn(preset.getDisplayName(), name));
+    }
+
+    /** The ticks stay, as "custom". */
+    private void deletePreset(ModPreset preset) {
+        if (getGUI().confirm(StringTemplate.template("mods.confirmDelete")
+                .addName("%name%", preset.getDisplayName()), "mods.delete", "cancel"))
+            changePresets(() -> ModPreset.deleteOwn(preset.getDisplayName()));
+    }
+
+    /** Tick exactly the mods of a preset; "custom" returns to the player's own choice. */
+    private void usePreset(PresetItem item) {
+        List<String> ids = (item.preset != null) ? item.preset.getMods() : customMods;
+        if (ids != null) { // Else no own choice yet: go on from these ticks
+            order.clear();
+            for (String id : ids) {
+                installed.stream().filter(m -> m.getId().equals(id)).findFirst().ifPresent(order::add);
+            }
+            layoutRows();
+        }
+        updateButtons();
+        if (ids != null && !order.isEmpty()) show(order.get(0));
+    }
+
     private MigPanel detailPanel() {
-        MigPanel detail = new MigPanel(new MigLayout("wrap 1, fill, insets 0 8 0 0", "[grow,fill]", "[][][][][grow]"));
+        MigPanel detail = new MigPanel(new MigLayout("wrap 1, fill, insets 0 6 0 0", "[grow,fill]", "[][][][grow]"));
         detail.setOpaque(false);
         preview.setName("modPreview");
         preview.setPreferredSize(new Dimension(PREVIEW_W, PREVIEW_H));
         preview.setMinimumSize(new Dimension(PREVIEW_W, PREVIEW_H));
-        detail.add(preview, "align center");
-        MigPanel browse = new MigPanel(new MigLayout("insets 0", "[grow][]8[60!]8[][grow]"));
+        // The arrows keep their place when hidden, so nothing moves between mods
+        MigPanel browse = new MigPanel(new MigLayout("insets 0, fillx", "[]4[grow,center]4[]"));
         browse.setOpaque(false);
         previous.addActionListener(e -> showPreview(previewIndex - 1));
         next.addActionListener(e -> showPreview(previewIndex + 1));
-        browse.add(previous, "skip");
-        browse.add(previewCount);
+        browse.add(previous);
+        browse.add(preview);
         browse.add(next);
-        detail.add(browse, "growx, hidemode 3");
+        detail.add(browse, "growx");
         title.setName("modTitle");
         title.setFont(title.getFont().deriveFont(Font.BOLD, title.getFont().getSize2D() * 1.4f));
-        detail.add(title, "gaptop 6");
+        detail.add(title, "split 2, growx, pushx");
+        detail.add(previewCount, "growx 0");
         facts.setName("modFacts");
         detail.add(facts);
         description.setName("modDescription");
@@ -181,7 +513,7 @@ public final class ModsPanel extends FreeColPanel {
         text.setOpaque(false);
         text.getViewport().setOpaque(false);
         text.setBorder(BorderFactory.createEmptyBorder());
-        text.setPreferredSize(new Dimension(PREVIEW_W, 90));
+        text.setPreferredSize(new Dimension(PREVIEW_W, 50));
         detail.add(text, "grow, wmin 0");
         return detail;
     }
@@ -189,7 +521,7 @@ public final class ModsPanel extends FreeColPanel {
     /** Show the details of a mod on the right and mark its row. */
     private void show(FreeColModFile mod) {
         shown = mod;
-        rowOf.forEach((m, row) -> row.setBorder(rowBorder(m, m == mod)));
+        choices.forEach((m, row) -> row.panel.setBorder(rowBorder(m, m == mod)));
         repaint();
         if (mod == null) {
             title.setText("");
@@ -206,6 +538,7 @@ public final class ModsPanel extends FreeColPanel {
         lines.add(Messages.message(StringTemplate.template("mods.info.version")
             .addName("%version%", mod.getVersion())));
         lines.add(Messages.message(mod.changesGame() ? "mods.info.rules" : "mods.info.looks"));
+        if (mod.isStandaloneOverhaul()) lines.add(Messages.message("mods.info.standalone"));
         long maps = mod.listFiles("maps").stream()
             .filter(f -> f.toLowerCase(Locale.ROOT).endsWith(".fsm")).count();
         if (maps > 0) lines.add(Messages.message(StringTemplate.template("mods.info.maps")
@@ -299,10 +632,8 @@ public final class ModsPanel extends FreeColPanel {
     @Override
     public void actionPerformed(ActionEvent event) {
         if (!OK.equals(event.getActionCommand())) { super.actionPerformed(event); return; }
-        List<FreeColModFile> selected = new ArrayList<>();
-        choices.forEach((mod, check) -> { if (check.isSelected()) selected.add(mod); });
         try {
-            getFreeColClient().applyMenuMods(selected);
+            getFreeColClient().applyMenuMods(new ArrayList<>(order));
             getGUI().removeComponent(this);
             applied.run();
         } catch (Exception ex) {

@@ -296,6 +296,9 @@ public class Map extends FreeColGameObject implements Location, Iterable<Tile> {
     /** The regions on the map. */
     private final List<Region> regions = new ArrayList<>();
 
+    /** The places linked by road.  Derived, do not serialize. */
+    private final RoadNetwork roadNetwork = new RoadNetwork(this);
+
     // Do not serialize below
 
     /** The search tracing status. */
@@ -579,6 +582,25 @@ public class Map extends FreeColGameObject implements Location, Iterable<Tile> {
     }
 
     /**
+     * Get the places linked by road.
+     *
+     * @return The {@code RoadNetwork}.
+     */
+    public final RoadNetwork getRoadNetwork() {
+        return this.roadNetwork;
+    }
+
+    /**
+     * Gets the latitude of a point between map rows.
+     *
+     * @param row The row, with a fraction.
+     * @return The latitude, negative is north.
+     */
+    public float getExactLatitude(float row) {
+        return this.minimumLatitude + row * this.latitudePerRow;
+    }
+
+    /**
      * Gets the latitude of the given map row.
      *
      * @param row The row to check.
@@ -596,6 +618,22 @@ public class Map extends FreeColGameObject implements Location, Iterable<Tile> {
      */
     public int getRow(int latitude) {
         return (int) ((latitude - this.minimumLatitude) / this.latitudePerRow);
+    }
+
+    /**
+     * Gets the map row where a nation belongs: that of its preferred
+     * latitude.  When that is not on this map, as on a map of one region,
+     * the row it would have if the map were the whole world, so that
+     * nations do not crowd together at the edge.
+     *
+     * @param nation The {@code Nation}.
+     * @return The row.
+     */
+    public int getPreferredRow(Nation nation) {
+        final int latitude = nation.getPreferredLatitude();
+        return (latitude >= this.minimumLatitude
+                && latitude <= this.maximumLatitude) ? getRow(latitude)
+            : (latitude + 90) * (getHeight() - 1) / 180;
     }
 
     /**
@@ -1164,6 +1202,9 @@ public class Map extends FreeColGameObject implements Location, Iterable<Tile> {
         int getValue(Tile tile);
     }
 
+    /** Foreign units within about this many turns are taken to stay put. */
+    private static final int NEAR_TURNS = 2;
+
     /** A trivial search heuristic that always returns zero. */
     private SearchHeuristic trivialSearchHeuristic = (Tile t) -> 0;
 
@@ -1175,6 +1216,72 @@ public class Map extends FreeColGameObject implements Location, Iterable<Tile> {
      */
     private SearchHeuristic getManhattenHeuristic(final Tile endTile) {
         return (Tile tile) -> tile.getDistanceTo(endTile);
+    }
+
+    /**
+     * Gets the lowest cost of a move onto any tile.
+     *
+     * @param unit The {@code Unit} to move.
+     * @param roads If true, include roads, rivers and the like.
+     * @return The lowest move cost, at least one.
+     */
+    private int getLowestMoveCost(Unit unit, boolean roads) {
+        final Specification spec = getSpecification();
+        int ret = INFINITY;
+        for (TileType t : spec.getTileTypeList()) {
+            ret = Math.min(ret, t.getBasicMoveCost());
+        }
+        if (roads && !unit.isNaval()) {
+            for (TileImprovementType t : spec.getTileImprovementTypeList()) {
+                ret = Math.min(ret, t.getMoveCost(ret));
+            }
+        }
+        return Math.max(1, ret);
+    }
+
+    /**
+     * Gets a search heuristic using the turns that are needed at the very
+     * least to cover the distance to an end tile.
+     *
+     * This must never exceed the real cost, or the search could miss the
+     * best path.  In each turn all moves but the last cost at least the
+     * lowest move cost, and the last one is possible with any moves left.
+     *
+     * @param unit The {@code Unit} to move.
+     * @param carrier An optional carrier {@code Unit} to use.
+     * @param endTile The {@code Tile} to aim for.
+     * @param costDecider The {@code CostDecider} to use, if any.
+     * @return A new {@code SearchHeuristic} aiming for the end tile.
+     */
+    private SearchHeuristic getTurnsHeuristic(final Unit unit,
+                                              final Unit carrier,
+                                              final Tile endTile,
+                                              CostDecider costDecider) {
+        final SearchHeuristic distance = getManhattenHeuristic(endTile);
+        if (unit == null
+            || (costDecider != null && !costDecider.countsMoves())) {
+            return distance;
+        }
+        int moves = Math.max(unit.getInitialMovesLeft(), unit.getMovesLeft());
+        int lowest = getLowestMoveCost(unit, true);
+        int tiles = (moves + lowest - 1) / lowest;
+        if (carrier != null) {
+            int m = Math.max(carrier.getInitialMovesLeft(),
+                             carrier.getMovesLeft());
+            lowest = getLowestMoveCost(carrier, true);
+            tiles = Math.max(tiles, (m + lowest - 1) / lowest);
+            moves = Math.max(moves, m);
+        }
+        final int most = moves, perTurn = Math.max(1, tiles);
+        // A passenger can still step ashore after the ship has moved.
+        final int ashore = (carrier != null || unit.isOnCarrier()) ? 1 : 0;
+        final int base = PathNode.getNodeCost(0, 0);
+        return (Tile tile) -> {
+            final int d = distance.getValue(tile);
+            final int turns = (d - ashore + perTurn - 1) / perTurn - 1;
+            return (turns <= 0) ? d
+                : Math.max(d, PathNode.getNodeCost(turns, most) - base);
+        };
     }
 
     /**
@@ -1234,8 +1341,9 @@ public class Map extends FreeColGameObject implements Location, Iterable<Tile> {
         if (!hasHighSeasGoal(unit, carrier)) return null;
         if (costDecider == null)
             costDecider = CostDeciders.avoidSettlementsAndBlockingUnits();
-        return searchMap(unit, tile, GoalDeciders.getHighSeasGoalDecider(),
-                         costDecider, INFINITY, carrier, null, null);
+        // All ships on the map can be gone when the unit arrives.
+        return searchRoute(unit, tile, GoalDeciders.getHighSeasGoalDecider(),
+                           costDecider, carrier, null, 0, null);
     }
 
     /**
@@ -1266,17 +1374,20 @@ public class Map extends FreeColGameObject implements Location, Iterable<Tile> {
      * @param costDecider An optional {@code CostDecider} for
      *     determining the movement costs (uses default cost deciders
      *     for the unit/s if not provided).
+     * @param nearTurns See {@link #searchRoute}.
      * @param lb An optional {@code LogBuilder} to log to.
      * @return A path starting at the start tile and ending at the end
      *     tile, or null if none found.
      */
     private PathNode findMapPath(Unit unit, Tile start, Tile end, Unit carrier,
-                                 CostDecider costDecider, LogBuilder lb) {
+                                 CostDecider costDecider, int nearTurns,
+                                 LogBuilder lb) {
         final Unit offMapUnit = (carrier != null) ? carrier
             : (unit != null && unit.isNaval()) ? unit
             : null;
         final GoalDecider gd = GoalDeciders.getLocationGoalDecider(end);
-        final SearchHeuristic sh = getManhattenHeuristic(end);
+        final SearchHeuristic sh = getTurnsHeuristic(unit, carrier, end,
+                                                     costDecider);
         Unit embarkTo, endUnit;
 
         PathNode path;
@@ -1286,8 +1397,11 @@ public class Map extends FreeColGameObject implements Location, Iterable<Tile> {
             // without-carrier paths.  The latter will usually be
             // faster, but not always, e.g. mounted units on a good
             // road system.
-            path = searchMap(unit, start, gd, costDecider,
-                             INFINITY, null, sh, lb);
+            path = (carrier == null)
+                ? searchRoute(unit, start, gd, costDecider, null, sh,
+                              nearTurns, lb)
+                : searchMap(unit, start, gd, costDecider,
+                            INFINITY, null, sh, lb);
             PathNode carrierPath = (carrier == null) ? null
                 : searchMap(unit, start, gd, costDecider,
                             INFINITY, carrier, sh, lb);
@@ -1297,14 +1411,18 @@ public class Map extends FreeColGameObject implements Location, Iterable<Tile> {
                         > carrierPath.getLastNode().getCost()))) {
                 path = carrierPath;
             }
+            if (path == null && carrier != null) {
+                path = searchRoute(unit, start, gd, costDecider, null, sh,
+                                   nearTurns, lb);
+            }
 
         } else if (offMapUnit != null) {
             // If there is an off-map unit then complex paths which
             // use settlements and inland lakes are possible, but hard
             // to capture with the contiguity test, so just allow the
             // search to proceed.
-            path = searchMap(unit, start, gd, costDecider,
-                             INFINITY, carrier, sh, lb);
+            path = searchRoute(unit, start, gd, costDecider, carrier, sh,
+                               nearTurns, lb);
 
         } else if (unit != null && unit.isOnCarrier()
             && !start.isLand() && end.isLand()
@@ -1435,7 +1553,7 @@ public class Map extends FreeColGameObject implements Location, Iterable<Tile> {
                 // would like to log.  Try to filter out the first case.
             } else if ((path = findMapPath(unit,
                         (tile = p.getLastNode().getTile()), (Tile)realEnd,
-                        carrier, costDecider, lb)) == null) {
+                        carrier, costDecider, 0, lb)) == null) {
                 if (!((Tile)realEnd).isOnRiver()) {
                     LogBuilder l2 = new LogBuilder(512);
                     l2.add("Fail in findPath(", unit, ", ", tile,
@@ -1443,7 +1561,7 @@ public class Map extends FreeColGameObject implements Location, Iterable<Tile> {
                     l2.addStackTrace();
                     l2.add(p.fullPathToString());
                     findMapPath(unit, tile, (Tile)realEnd,
-                        carrier, costDecider, l2);
+                        carrier, costDecider, 0, l2);
                     l2.log(logger, Level.WARNING);
                 }
                 path = null;
@@ -1472,9 +1590,9 @@ public class Map extends FreeColGameObject implements Location, Iterable<Tile> {
                 path = null;
                 
                 // Search forwards to the high seas.
-            } else if ((p = searchMap(unit, (Tile)start,
+            } else if ((p = searchRoute(unit, (Tile)start,
                         GoalDeciders.getHighSeasGoalDecider(),
-                        costDecider, INFINITY, carrier, null, lb)) == null) {
+                        costDecider, carrier, null, NEAR_TURNS, lb)) == null) {
                 path = null;
 
             } else {
@@ -1502,7 +1620,7 @@ public class Map extends FreeColGameObject implements Location, Iterable<Tile> {
                                          0, false, path, null);
             } else {
                 path = findMapPath(unit, (Tile)start, (Tile)realEnd,
-                                   carrier, costDecider, lb);
+                                   carrier, costDecider, NEAR_TURNS, lb);
             }
         } else {
             throw new IllegalStateException("Can not happen: " + start
@@ -1814,7 +1932,38 @@ public class Map extends FreeColGameObject implements Location, Iterable<Tile> {
                                final int maxTurns, final Unit carrier,
                                final SearchHeuristic searchHeuristic,
                                final LogBuilder lb) {
-        PathSearch search = new PathSearch(unit, start, goalDecider, costDecider, maxTurns, carrier, searchHeuristic, lb);
+        PathSearch search = new PathSearch(unit, start, goalDecider, costDecider, maxTurns, carrier, searchHeuristic, -1, lb);
+        search.advance(Long.MAX_VALUE);
+        return search.getPath();
+    }
+
+    /**
+     * Searches for a route to a destination.  As searchMap, but if there is
+     * no route at all because foreign units are in the way, units that are
+     * still far away are ignored, as they may well be gone by then.
+     *
+     * A way around these units is always preferred, however long.  Otherwise
+     * a unit would walk up to a guard that never leaves, take the way around,
+     * and turn back as soon as the guard is far away again.
+     *
+     * @param unit The {@code Unit} to find a path for.
+     * @param start The {@code Tile} to start the search from.
+     * @param goalDecider The {@code GoalDecider} to use.
+     * @param costDecider An optional {@code CostDecider}.
+     * @param carrier An optional naval carrier {@code Unit} to use.
+     * @param searchHeuristic An optional {@code SearchHeuristic}.
+     * @param nearTurns Foreign units within about this many turns are never
+     *     ignored.
+     * @param lb An optional {@code LogBuilder} to log to.
+     * @return A path to the goal, or null if none found.
+     */
+    private PathNode searchRoute(final Unit unit, final Tile start,
+                                 final GoalDecider goalDecider,
+                                 final CostDecider costDecider,
+                                 final Unit carrier,
+                                 final SearchHeuristic searchHeuristic,
+                                 final int nearTurns, final LogBuilder lb) {
+        PathSearch search = new PathSearch(unit, start, goalDecider, costDecider, INFINITY, carrier, searchHeuristic, nearTurns, lb);
         search.advance(Long.MAX_VALUE);
         return search.getPath();
     }
@@ -1825,14 +1974,25 @@ public class Map extends FreeColGameObject implements Location, Iterable<Tile> {
         if (start == null || destination == null || !destination.isExplored() || unit.isOnCarrier()
             || (start.getContiguity() != destination.getContiguity() && !unit.isNaval())) return null;
         return new PathSearch(unit, start, GoalDeciders.getLocationGoalDecider(destination), null,
-            INFINITY, null, getManhattenHeuristic(destination), null);
+            INFINITY, null, getTurnsHeuristic(unit, null, destination, null), NEAR_TURNS, null);
     }
 
     /** Search state can yield between nodes, without reading a live model from a second thread. */
     public final class PathSearch {
         private final Unit unit, carrier, offMapUnit;
+        private final Tile start;
         private final GoalDecider goalDecider;
-        private final CostDecider costDecider;
+        /** The deciders of this search alone, see CostDecider.forSearch. */
+        private final CostDecider costDecider, carrierDecider;
+        /**
+         * If there is no other way, foreign units over about this many turns
+         * away are ignored.  Never if negative.
+         */
+        private final int nearTurns;
+        /** Was a tile refused because of a distant foreign unit? */
+        private boolean metDistant = false;
+        /** Are distant foreign units ignored now? */
+        private boolean ignoreDistant = false;
         private final int maxTurns;
         private final LogBuilder lb;
         private final SearchHeuristic sh;
@@ -1847,31 +2007,79 @@ public class Map extends FreeColGameObject implements Location, Iterable<Tile> {
         private boolean finished;
 
         private PathSearch(Unit unit, Tile start, GoalDecider goalDecider, CostDecider costDecider,
-                           int maxTurns, Unit carrier, SearchHeuristic searchHeuristic, LogBuilder lb) {
+                           int maxTurns, Unit carrier, SearchHeuristic searchHeuristic,
+                           int nearTurns, LogBuilder lb) {
             this.unit = unit; this.carrier = carrier; this.goalDecider = goalDecider;
-            this.costDecider = costDecider; this.maxTurns = maxTurns; this.lb = lb;
+            this.start = start; this.maxTurns = maxTurns; this.lb = lb;
+            this.nearTurns = nearTurns;
+            this.costDecider = ((costDecider != null) ? costDecider
+                : CostDeciders.defaultCostDeciderFor(unit)).forSearch();
+            this.carrierDecider = (costDecider != null || carrier == null) ? this.costDecider
+                : CostDeciders.defaultCostDeciderFor(carrier).forSearch();
             this.sh = searchHeuristic == null ? trivialSearchHeuristic : searchHeuristic;
             offMapUnit = (carrier != null) ? carrier : unit;
-            currentUnit = (start.isLand())
-                ? ((unit != null && unit.getLocation() == carrier
-                        && start.hasSettlement()
-                        && start.getSettlement().isConnectedPort())
-                    ? carrier : unit)
-                : offMapUnit;
             if (lb != null) lb.add("Search trace(unit=", unit,
                 ", from=", start,
                 ", max=", ((maxTurns == INFINITY)?"-":Integer.toString(maxTurns)),
                 ", carrier=", carrier, ")",
                 "\n", net.sf.freecol.common.debug.FreeColDebugger.stackTraceToString());
 
-            // Create the start node and put it on the open list.
+            begin();
+        }
+
+        /** Create the start node and put it on the open list. */
+        private void begin() {
+            currentUnit = (start.isLand())
+                ? ((unit != null && unit.getLocation() == carrier
+                        && start.hasSettlement()
+                        && start.getSettlement().isConnectedPort())
+                    ? carrier : unit)
+                : offMapUnit;
             final PathNode firstNode = new PathNode(start,
                 ((currentUnit != null) ? currentUnit.getMovesLeft() : -1),
                 0, carrier != null && currentUnit == carrier, null, null);
             f.put(start.getId(), sh.getValue(start));
             openMap.put(start.getId(), firstNode);
             openMapQueue.offer(firstNode);
+        }
 
+        /**
+         * Everything has been searched.  If distant foreign units were in
+         * the way and there is no goal, start again without them.
+         *
+         * @return True if the search has been started again.
+         */
+        private boolean retryWithoutDistant() {
+            if (!metDistant || ignoreDistant || goalDecider.getGoal() != null) return false;
+            if (lb != null) lb.add("\n  Again, ignoring distant units");
+            ignoreDistant = true;
+            openMapQueue.clear();
+            closedMap.clear();
+            f.clear();
+            best = null;
+            bestScore = INFINITY;
+            begin();
+            return true;
+        }
+
+        /**
+         * Is a tile only closed because of a foreign unit that is too far
+         * away to matter yet?
+         *
+         * @param from The {@code Tile} to move from.
+         * @param tile The {@code Tile} to move to.
+         * @param mover The {@code Unit} that moves.
+         * @return True if there is a distant foreign unit.
+         */
+        private boolean isDistantUnit(Tile from, Tile tile, Unit mover) {
+            if (nearTurns < 0 || mover == null || tile.hasSettlement()
+                || tile.isLand() == mover.isNaval()
+                || (tile.isLand() && !from.isLand())) return false;
+            final Unit other = tile.getFirstUnit();
+            if (other == null || mover.getOwner().owns(other)) return false;
+            final int perTurn = mover.getInitialMovesLeft()
+                / getLowestMoveCost(mover, false);
+            return start.getDistanceTo(tile) > nearTurns * Math.max(2, perTurn);
         }
 
         /** Process a bounded amount of work; true means the final path is available. */
@@ -1879,7 +2087,7 @@ public class Map extends FreeColGameObject implements Location, Iterable<Tile> {
             if (finished) return true;
             long started = System.nanoTime();
             int processed = 0;
-        ok: while (!openMap.isEmpty()) {
+        ok: while (!openMap.isEmpty() || retryWithoutDistant()) {
                 if (processed++ > 0 && System.nanoTime() - started >= Math.max(0, budgetNanos)) return false;
                 // Choose the node with the lowest f.
                 final PathNode currentNode = openMapQueue.poll();
@@ -2100,12 +2308,12 @@ public class Map extends FreeColGameObject implements Location, Iterable<Tile> {
                         case BYWATER:
                             move = new MoveCandidate(offMapUnit, currentNode, moveTile,
                                 currentMovesLeft, currentTurns, currentOnCarrier,
-                                costDecider);
+                                carrierDecider);
                             break;
                         case EMBARK:
                             move = new MoveCandidate(offMapUnit, currentNode, moveTile,
                                 currentMovesLeft, currentTurns, true,
-                                costDecider);
+                                carrierDecider);
                             move.embarkUnit(carrier);
                             break;
                         case DISEMBARK:
@@ -2113,8 +2321,20 @@ public class Map extends FreeColGameObject implements Location, Iterable<Tile> {
                                 0, currentTurns, false, costDecider);
                             break;
                         case FAIL: default: // Loop on failure.
-                            if (lb != null) lb.add("!");
-                            continue;
+                            final Unit mover = (currentOnCarrier) ? carrier : unit;
+                            if (!isDistantUnit(currentTile, moveTile, mover)) {
+                                if (lb != null) lb.add("!");
+                                continue;
+                            }
+                            metDistant = true;
+                            if (!ignoreDistant) {
+                                if (lb != null) lb.add("!distant");
+                                continue;
+                            }
+                            move = new MoveCandidate(mover, currentNode, moveTile,
+                                currentMovesLeft, currentTurns, currentOnCarrier,
+                                CostDeciders.tileCost());
+                            break;
                         }
                         stepLog = (lb == null) ? null : " " + step + "_";
                     }
@@ -2602,6 +2822,8 @@ public class Map extends FreeColGameObject implements Location, Iterable<Tile> {
         // Note: can not use Tile.copyIn as that sets x,y
         final Game game = getGame();
         Map ret = new Map(game, width, height);
+        ret.setMinimumLatitude(getMinimumLatitude());
+        ret.setMaximumLatitude(getMaximumLatitude());
         final int oldWidth = getWidth();
         final int oldHeight = getHeight();
         ret.populateTiles((x, y) -> {

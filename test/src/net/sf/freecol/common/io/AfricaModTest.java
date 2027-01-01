@@ -62,4 +62,58 @@ public class AfricaModTest extends TestCase {
             Files.delete(layer);
         }
     }
+
+    /** Natives gather the African goods, colonies do not get them without a worker. */
+    public void testNativesGatherAfricanGoods() throws Exception {
+        final var mod = FreeColModFile.getFreeColModFile("africa");
+        final List<String> four = List.of("gold", "ivory", "salt", "spices");
+        var plain = FreeColRules.getFreeColRulesFile("freecol").getSpecification();
+        assertTrue(plain.getGoodsTypeList().stream().noneMatch(g -> g.isNativeGathered()));
+        var spec = FreeColRules.getFreeColRulesFile("freecol").getSpecification();
+        spec.loadMods(List.of(mod));
+        spec.applyDifficultyLevel("model.difficulty.medium");
+        for (String id : four) assertTrue(id, spec.getGoodsType("model.goods." + id).isNativeGathered());
+        for (var tile : spec.getTileTypeList()) for (String id : four)
+            assertEquals(tile.getId(), 0, tile.getPotentialProduction(spec.getGoodsType("model.goods." + id), null));
+    }
+
+    /** What a free colonist can learn by working, the option included, is as in the base game. */
+    public void testLearningByWorking() throws Exception {
+        var plain = FreeColRules.getFreeColRulesFile("freecol").getSpecification();
+        var africa = FreeColRules.getFreeColRulesFile("freecol").getSpecification();
+        africa.loadMods(List.of(FreeColModFile.getFreeColModFile("africa")));
+        for (boolean on : new boolean[] { false, true }) {
+            var expected = learned(plain, on);
+            assertEquals(on, expected.contains("model.unit.elderStatesman=2"));
+            expected.remove("model.unit.expertSilverMiner=4");
+            expected.add("model.unit.expertGoldMiner=4");
+            assertEquals(expected, learned(africa, on));
+        }
+    }
+
+    private static java.util.Set<String> learned(Specification spec, boolean inBuildings) {
+        spec.setBoolean(net.sf.freecol.common.option.GameOptions.LEARN_IN_BUILDINGS, inBuildings);
+        final var result = new java.util.TreeSet<String>();
+        for (var c : spec.getUnitChanges("model.unitChange.experience",
+                                         spec.getUnitType("model.unit.freeColonist"))) {
+            if (c.isEnabled()) result.add(c.to.getId() + "=" + c.probability);
+        }
+        return result;
+    }
+
+    /** The mod speaks Dutch wherever it speaks English. */
+    public void testDutchTexts() throws Exception {
+        final java.util.Properties english = texts(""), dutch = texts("_nl");
+        assertEquals(english.stringPropertyNames(), dutch.stringPropertyNames());
+        for (String key : dutch.stringPropertyNames()) assertFalse(key, dutch.getProperty(key).isBlank());
+    }
+
+    private static java.util.Properties texts(String locale) throws Exception {
+        final var result = new java.util.Properties();
+        try (var in = Files.newBufferedReader(java.nio.file.Path.of(
+                "data/mods/africa/strings/FreeColMessages" + locale + ".properties"))) {
+            result.load(in);
+        }
+        return result;
+    }
 }

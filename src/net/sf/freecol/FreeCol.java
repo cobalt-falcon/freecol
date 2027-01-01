@@ -113,7 +113,7 @@ public final class FreeCol {
     private static final Logger logger = Logger.getLogger(FreeCol.class.getName());
 
     /** The FreeCol release version number. */
-    private static final String FREECOL_VERSION = "1.3.0alpha2";
+    private static final String FREECOL_VERSION = "1.3.0alpha12";
 
     /** The FreeCol protocol version number. */
     private static final String FREECOL_PROTOCOL_VERSION = "0.1.6";
@@ -1420,10 +1420,10 @@ public final class FreeCol {
      * @return A suitable timeout value.
      */
     public static long getTimeout(boolean singlePlayer) {
-        if (timeout < 0L) {
-            timeout = (singlePlayer) ? TIMEOUT_MAX : TIMEOUT_DEFAULT;
-        }
-        return timeout;
+        // Do not keep the default: one call for multiplayer would then set
+        // the limit of a whole single player game.
+        return (timeout >= 0L) ? timeout
+            : (singlePlayer) ? TIMEOUT_MAX : TIMEOUT_DEFAULT;
     }
 
     /**

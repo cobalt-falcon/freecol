@@ -193,6 +193,12 @@ public class Game extends FreeColGameObject {
     private boolean spanishSuccession = false;
 
     /**
+     * The turn from which the War of Spanish Succession can end, or
+     * negative if it has not broken out.
+     */
+    private int spanishSuccessionTurn = -1;
+
+    /**
      * The names of all colonies ever founded in this game, by any player.
      * A name on it is not suggested again, also after the colony is gone.
      */
@@ -249,6 +255,7 @@ public class Game extends FreeColGameObject {
         this.nationOptions = null;
         this.currentPlayer = null;
         this.spanishSuccession = false;
+        this.spanishSuccessionTurn = -1;
         this.initialActiveUnitId = null;
         this.specification = null;
         this.removeCount = 0;
@@ -568,6 +575,9 @@ public class Game extends FreeColGameObject {
             throw new RuntimeException("Update class clash: " + fcgo.getClass()
                 + " / " + returnClass, cce);
         }
+        // A reference in an update can be read as the object itself.
+        // Copying that onto itself would clear its contents first.
+        if (t == other) return t;
         if (!t.copyIn(other)) {
             // "Can not happen"
             throw new RuntimeException("Update copy failed: " + id
@@ -1218,7 +1228,9 @@ public class Game extends FreeColGameObject {
     public Nation getVacantNation() {
         Entry<Nation, NationState> entry
             = find(nationOptions.getNations().entrySet(),
-                   matchKey(NationState.AVAILABLE, Entry::getValue));
+                   // Natives are there to be chosen, not to begin with
+                   e -> e.getValue() == NationState.AVAILABLE
+                       && e.getKey().getType().isEuropean());
         return (entry == null) ? null : entry.getKey();
     }
 
@@ -1258,6 +1270,21 @@ public class Game extends FreeColGameObject {
      */
     public void setTurn(Turn newTurn) {
         turn = newTurn;
+        final Map map = getMap();
+        if (map == null || getSpecification() == null) return;
+        // What the land yields may differ with the time of the year, and
+        // the links may have changed with the stances.
+        map.getRoadNetwork().invalidate();
+        invalidateProduction();
+    }
+
+    /**
+     * Work out the production of all colonies again.
+     */
+    public void invalidateProduction() {
+        for (Player p : getPlayerList(Player::isEuropean)) {
+            for (Colony c : p.getColonyList()) c.invalidateCache();
+        }
     }
 
     /**
@@ -1298,6 +1325,24 @@ public class Game extends FreeColGameObject {
      */
     public final void setSpanishSuccession(final boolean spanishSuccession) {
         this.spanishSuccession = spanishSuccession;
+    }
+
+    /**
+     * Get the turn from which the War of Spanish Succession can end.
+     *
+     * @return The turn number, negative if the war has not broken out.
+     */
+    public final int getSpanishSuccessionTurn() {
+        return this.spanishSuccessionTurn;
+    }
+
+    /**
+     * Set the turn from which the War of Spanish Succession can end.
+     *
+     * @param turn The turn number, negative if the war has not broken out.
+     */
+    public final void setSpanishSuccessionTurn(final int turn) {
+        this.spanishSuccessionTurn = turn;
     }
 
     /** Separator of the used settlement names in one attribute. */
@@ -1758,6 +1803,7 @@ public class Game extends FreeColGameObject {
         this.currentPlayer = updateRef(o.getCurrentPlayer(), Player.class);
         this.turn = o.getTurn();
         this.spanishSuccession = o.getSpanishSuccession();
+        this.spanishSuccessionTurn = o.getSpanishSuccessionTurn();
         setUsedSettlementNames(o.getUsedSettlementNames());
         this.initialActiveUnitId = o.getInitialActiveUnitId();
         return true;
@@ -1777,6 +1823,7 @@ public class Game extends FreeColGameObject {
     private static final String INITIAL_ACTIVE_UNIT_ID = "initialActiveUnitId";
     private static final String NEXT_ID_TAG = "nextId";
     private static final String SPANISH_SUCCESSION_TAG = "spanishSuccession";
+    private static final String SPANISH_SUCCESSION_TURN_TAG = "spanishSuccessionTurn";
     private static final String USED_SETTLEMENT_NAMES_TAG = "usedSettlementNames";
     private static final String TURN_TAG = "turn";
     private static final String UUID_TAG = "UUID";
@@ -1804,6 +1851,10 @@ public class Game extends FreeColGameObject {
         xw.writeAttribute(TURN_TAG, getTurn().getNumber());
 
         xw.writeAttribute(SPANISH_SUCCESSION_TAG, spanishSuccession);
+
+        if (spanishSuccessionTurn >= 0) {
+            xw.writeAttribute(SPANISH_SUCCESSION_TURN_TAG, spanishSuccessionTurn);
+        }
 
         xw.writeAttribute(USED_SETTLEMENT_NAMES_TAG, getUsedSettlementNames());
 
@@ -1891,6 +1942,8 @@ public class Game extends FreeColGameObject {
         turn = new Turn(xr.getAttribute(TURN_TAG, 1));
 
         spanishSuccession = xr.getAttribute(SPANISH_SUCCESSION_TAG, false);
+
+        spanishSuccessionTurn = xr.getAttribute(SPANISH_SUCCESSION_TURN_TAG, -1);
 
         usedSettlementNamesRead = xr.hasAttribute(USED_SETTLEMENT_NAMES_TAG);
         setUsedSettlementNames(xr.getAttribute(USED_SETTLEMENT_NAMES_TAG, (String)null));

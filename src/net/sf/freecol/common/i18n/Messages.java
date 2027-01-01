@@ -557,6 +557,27 @@ public class Messages {
                                               int number, String nationId,
                                               String roleId,
                                               StringTemplate extra) {
+        return getNationalUnitLabel(name, typeId, number, (nationId == null) ? null
+            : StringTemplate.key(nameKey(nationId)), roleId, extra);
+    }
+
+    /**
+     * Get a label for a collection of units given a name, type,
+     * number, nation, role and extra annotation.
+     *
+     * @param name An optional unit name.
+     * @param typeId The unit type identifier.
+     * @param number The number of units.
+     * @param nation An optional template for the nation or colony.
+     * @param roleId The unit role identifier.
+     * @param extra An optional extra annotation.
+     * @return A {@code StringTemplate} to describe the given unit.
+     */
+    public static StringTemplate getNationalUnitLabel(String name, String typeId,
+                                              int number,
+                                              StringTemplate nation,
+                                              String roleId,
+                                              StringTemplate extra) {
         // Check for special role-specific key, which will not have a
         // role argument.  These exist so we can avoid mentioning
         // the role twice, e.g. "Seasoned Scout Scout".
@@ -575,7 +596,7 @@ public class Messages {
 
         StringTemplate ret;
         if (name == null) {
-            if (nationId == null) {
+            if (nation == null) {
                 if (roleKey == null) {
                     if (extra == null) {
                         // %type% | "Free Colonist"
@@ -612,13 +633,13 @@ public class Messages {
                     if (extra == null) {
                         // %nation% %type% | "Dutch Free Colonist"
                         ret = StringTemplate.label("")
-                            .add(nameKey(nationId))
+                            .addStringTemplate(nation)
                             .addName(" ")
                             .addStringTemplate(type);
                     } else {
                         // %nation% %type% (%extra%) | "Dutch Treasure Train (5000 gold)"
                         ret = StringTemplate.label("")
-                            .add(nameKey(nationId))
+                            .addStringTemplate(nation)
                             .addName(" ")
                             .addStringTemplate(type)
                             .addName(" (")
@@ -629,7 +650,7 @@ public class Messages {
                     if (extra == null) {
                         // %nation% %role% (%type%) | "Dutch Soldier (Free Colonist)"
                         ret = StringTemplate.label("")
-                            .add(nameKey(nationId))
+                            .addStringTemplate(nation)
                             .addName(" ")
                             .add(nameKey(roleKey))
                             .addName(" (")
@@ -638,7 +659,7 @@ public class Messages {
                     } else {
                         // %nation% %role% (%type%/%extra%) | "Dutch Soldier (Free Colonist/50 muskets)"
                         ret = StringTemplate.label("")
-                            .add(nameKey(nationId))
+                            .addStringTemplate(nation)
                             .addName(" ")
                             .add(nameKey(roleKey))
                             .addName(" (")
@@ -650,7 +671,7 @@ public class Messages {
                 }
             }
         } else {
-            if (nationId == null) {
+            if (nation == null) {
                 if (roleKey == null) {
                     if (extra == null) {
                         // %name% (%type%) | "Bob (Free Colonist)"
@@ -699,7 +720,7 @@ public class Messages {
                         ret = StringTemplate.label("")
                             .addName(name)
                             .addName(" (")
-                            .add(nameKey(nationId))
+                            .addStringTemplate(nation)
                             .addName(" ")
                             .addStringTemplate(type)
                             .addName(")");
@@ -708,7 +729,7 @@ public class Messages {
                         ret = StringTemplate.label("")
                             .addName(name)
                             .addName(" (")
-                            .add(nameKey(nationId))
+                            .addStringTemplate(nation)
                             .addName(" ")
                             .addStringTemplate(type)
                             .addName("/")
@@ -721,7 +742,7 @@ public class Messages {
                         ret = StringTemplate.label("")
                             .addName(name)
                             .addName(" (")
-                            .add(nameKey(nationId))
+                            .addStringTemplate(nation)
                             .addName(" ")
                             .add(nameKey(roleKey))
                             .addName("/")
@@ -732,7 +753,7 @@ public class Messages {
                         ret = StringTemplate.label("")
                             .addName(name)
                             .addName(" (")
-                            .add(nameKey(nationId))
+                            .addStringTemplate(nation)
                             .addName(" ")
                             .add(nameKey(roleKey))
                             .addName("/")
@@ -800,6 +821,8 @@ public class Messages {
             }
             break;
         case TEMPLATE:
+            final String adjective = getColonyAdjective(template);
+            if (adjective != null) return adjective;
             if (containsKey(template.getId())) {
                 result = messageBundle.get(template.getId());
             } else if (template.getDefaultId() != null) {
@@ -907,29 +930,8 @@ public class Messages {
                         logger.warning("Failed to find replacement for "
                             + selector + "/" + otherKey);
                         continue;
-                    } else if (replacement.getTemplateType() == TemplateType.KEY) {
-                        otherKey = messageBundle.get(replacement.getId());
-                        keyIndex = otherKey.indexOf("{{");
-                        if (keyIndex < 0) {
-                            // not a choice format
-                            result.append(otherKey);
-                        } else {
-                            keyIndex = otherKey.indexOf(selector, keyIndex);
-                            if (keyIndex < 0) {
-                                logger.warning("Failed to find key "
-                                    + selector + "/" + otherKey
-                                    + " in replacement " + replacement);
-                                continue;
-                            } else {
-                                result.append(getChoice(otherKey, selector));
-                            }
-                        }
                     } else {
-                        logger.warning("Choice substitution for "
-                            + selector + "/" + otherKey
-                            + " attempted, but template was " + replacement
-                            + " for input " + input);
-                        continue;
+                        result.append(getForm(selector, replacement));
                     }
                 } else if (containsKey(otherKey)) {
                     otherKey = getChoice(messageBundle.get(otherKey), selector);
@@ -976,6 +978,73 @@ public class Messages {
         }
         result.append(input.substring(highWaterMark));
         return result.toString();
+    }
+
+    /**
+     * How a colony with a name of its own is called before a unit, such as
+     * "Nieuw-Nederlandse" in "Nieuw-Nederlandse soldaat".
+     *
+     * The settings of the nation have it for the names they offer, see
+     * {@link net.sf.freecol.common.io.NationSettings}.  Any other name is
+     * used itself.
+     *
+     * @param name The {@code StringTemplate} of the name of a nation.
+     * @return The text, or null if this is not such a colony.
+     */
+    private static String getColonyAdjective(StringTemplate name) {
+        final StringTemplate own = name.getReplacement("%country%");
+        final String id = name.getId();
+        if (own == null || !id.startsWith(NationSettings.NATION_PREFIX)
+            || !id.endsWith(".name")) return null;
+        final StringTemplate chosen = name.getReplacement("%adjective%");
+        return (chosen != null) ? message(chosen)
+            : getLandAdjective(id.substring(0, id.length() - 5), message(own));
+    }
+
+    /**
+     * Get the adjective of a name for the new world.
+     *
+     * @param nationId The nation that uses the name.
+     * @param landName The name, such as "Nieuw-Nederland".
+     * @return The adjective, such as "Nieuw-Nederlandse", or the name itself
+     *     if the settings of the nation have none.
+     */
+    public static String getLandAdjective(String nationId, String landName) {
+        return messageBundle.getOrDefault(nationId + "."
+            + NationSettings.LAND_ADJECTIVE + "." + landName, landName);
+    }
+
+    /**
+     * Get one form of a name, such as the country or the people of a nation.
+     *
+     * The form is a replacement of the name itself, such as %country% for a
+     * colony with a name of its own, or a choice in its text, or else the
+     * complete text.
+     *
+     * The form "state" is the country as part of a sentence: "New France",
+     * but "the Iroquois" for those without the name of a country.
+     *
+     * @param form The form to get.
+     * @param name The {@code StringTemplate} of the name.
+     * @return The text.
+     */
+    private static String getForm(String form, StringTemplate name) {
+        final boolean state = "state".equals(form);
+        final String key = (state) ? "country" : form;
+        final StringTemplate own = name.getReplacement("%" + key + "%");
+        if (own != null) return message(own);
+
+        final boolean isKey = name.getTemplateType() == TemplateType.KEY;
+        final String text = (isKey
+            || name.getTemplateType() == TemplateType.TEMPLATE)
+            ? messageBundle.get(name.getId()) : null;
+        if (text != null && text.contains(key + "=")) {
+            return getChoice(text, key);
+        }
+        return (state && isKey)
+            ? message(StringTemplate.template("nationWithArticle")
+                .addName("%nation%", message(name)))
+            : message(name);
     }
 
     /**

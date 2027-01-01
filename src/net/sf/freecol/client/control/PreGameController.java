@@ -38,6 +38,7 @@ import net.sf.freecol.common.model.Game.LogoutReason;
 import net.sf.freecol.common.model.Nation;
 import net.sf.freecol.common.model.NationOptions.NationState;
 import net.sf.freecol.common.model.NationType;
+import net.sf.freecol.common.model.NativeCharacter;
 import net.sf.freecol.common.model.Player;
 import net.sf.freecol.common.model.StringTemplate;
 import net.sf.freecol.common.option.GameOptions;
@@ -198,6 +199,29 @@ public final class PreGameController extends FreeColClientHolder {
         nation.setColor(color);
     }
         
+    /**
+     * Set the character of a native nation.
+     *
+     * @param nation The native {@code Nation}.
+     * @param character The new {@code NativeCharacter}.
+     */
+    public void setNativeCharacter(Nation nation, NativeCharacter character) {
+        if (askServer().setNativeCharacter(nation, character)) {
+            nation.setNativeCharacter(character);
+        }
+    }
+
+    /**
+     * Handle a setNativeCharacter message.
+     *
+     * @param nation The native {@code Nation}.
+     * @param character The new {@code NativeCharacter}.
+     */
+    public void setNativeCharacterHandler(Nation nation, NativeCharacter character) {
+        nation.setNativeCharacter(character);
+        getGUI().refreshPlayersTable();
+    }
+
     /**
      * Sets this client's player's nation.
      *

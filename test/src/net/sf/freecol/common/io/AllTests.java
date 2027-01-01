@@ -29,9 +29,13 @@ public class AllTests {
 	TestSuite suite = new TestSuite("Test for net.sf.freecol.common.option");
         suite.addTestSuite(ModTest.class);
         suite.addTestSuite(ModManifestTest.class);
+        suite.addTestSuite(ModPresetTest.class);
+        suite.addTestSuite(NewNationsModTest.class);
         suite.addTestSuite(ResourcePropertiesTest.class);
         suite.addTestSuite(AfricaModTest.class);
         suite.addTestSuite(NorthAmericaModTest.class);
+        suite.addTestSuite(MoreProductionTest.class);
+        suite.addTestSuite(StoneModTest.class);
         suite.addTestSuite(ModOverrideTest.class);
         return suite;
     }

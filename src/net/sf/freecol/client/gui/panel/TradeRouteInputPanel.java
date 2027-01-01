@@ -49,6 +49,7 @@ import javax.swing.JLabel;
 import javax.swing.JList;
 import javax.swing.JPanel;
 import javax.swing.JScrollPane;
+import javax.swing.JTextArea;
 import javax.swing.JTextField;
 import javax.swing.ListCellRenderer;
 import javax.swing.SwingConstants;
@@ -74,6 +75,7 @@ import net.sf.freecol.common.model.StringTemplate;
 import net.sf.freecol.common.model.TradeLocation;
 import net.sf.freecol.common.model.TradeRoute;
 import net.sf.freecol.common.model.TradeRouteStop;
+import net.sf.freecol.common.model.Unit;
 
 
 /**
@@ -129,7 +131,7 @@ public final class TradeRouteInputPanel extends FreeColPanel
         private List<GoodsTypeLabel> labels;
         
         public AllGoodsTypesPanel(List<GoodsTypeLabel> labels) {
-            super(new GridLayout(0, 4, MARGIN, MARGIN), true);
+            super(new GridLayout(0, 8, MARGIN, MARGIN), true);
 
             this.labels = labels;
             setOpaque(false);
@@ -320,6 +322,7 @@ public final class TradeRouteInputPanel extends FreeColPanel
                     }
                     stl.invalidate();
                     stl.repaint();
+                    changed();
                     
                     return true;
                 }
@@ -407,6 +410,7 @@ public final class TradeRouteInputPanel extends FreeColPanel
                 throw new IllegalStateException("Bogus location: " + location);
             }
             
+            name.setText((index + 1) + "  " + name.getText());
             name.setVerticalTextPosition(SwingConstants.CENTER);
             
             final int width = (int) (80 * getImageLibrary().getScaleFactor());
@@ -461,23 +465,35 @@ public final class TradeRouteInputPanel extends FreeColPanel
     /** The panel displaying the goods types to collect at the selected stop. */
     private StopGoodsTypesPanel stopGoodsTypesPanel;
 
+    /** The route on the map. */
+    private final TradeRouteMap map;
+
+    /** What may go wrong. */
+    private JTextArea warning;
+
+    /** The vehicles on this route, and the one it is made for. */
+    private final List<Unit> units;
+
 
     /**
      * Create a panel to define trade route cargos.
      *
      * @param freeColClient The {@code FreeColClient} for the game.
      * @param newRoute The {@code TradeRoute} to operate on.
+     * @param unit An optional {@code Unit} that will follow it.
      */
     public TradeRouteInputPanel(FreeColClient freeColClient,
-                                TradeRoute newRoute) {
+                                TradeRoute newRoute, Unit unit) {
         super(freeColClient, null,
-              new MigLayout("wrap 4, fill", "[]20[fill]rel"));
+              new MigLayout("wrap 2, fill", "[grow, fill]15[]", "[][grow, fill][]"));
 
         final Game game = freeColClient.getGame();
         final Player player = getMyPlayer();
         final TradeRoute tradeRoute = newRoute.copy(game);
 
         this.newRoute = newRoute;
+        this.units = new ArrayList<>(newRoute.getAssignedUnits());
+        if (unit != null && !this.units.contains(unit)) this.units.add(unit);
         this.transferHandler = new DefaultTransferHandler(freeColClient, this);
         this.dragListener = new DragListener(freeColClient, this);
 
@@ -567,19 +583,44 @@ public final class TradeRouteInputPanel extends FreeColPanel
         add(Utility.localizedHeader("tradeRouteInputPanel.editRoute",
                                     Utility.FONTSPEC_TITLE),
             "span, align center");
-        add(tradeRouteView, "span 1 5, grow");
-        add(nameLabel);
-        add(this.tradeRouteName, "span");
-        add(destinationLabel);
-        add(this.destinationSelector, "span");
-        add(this.messagesBox);
-        add(this.addStopButton);
-        add(this.removeStopButton, "span");
-        add(this.allGoodsTypesPanel, "span");
-        
-        final int iconHeight = (int) (80 * getImageLibrary().getScaleFactor());
-        add(this.stopGoodsTypesPanel, "span, height " + iconHeight + "px:, growy");
-        add(okButton, "newline 20, span, split 2, tag ok");
+
+        final float scale = getImageLibrary().getScaleFactor();
+        this.map = new TradeRouteMap(player, scale, this::getPlaces, this::chooseStop);
+        final JPanel left = new JPanel(new MigLayout("wrap 1, fill, insets 0",
+                "[grow, fill]", "[grow, fill][]"));
+        left.setOpaque(false);
+        left.add(this.map, "w 200:" + Math.round(560 * scale) + ":, h 200:"
+            + Math.round(520 * scale) + ":");
+        left.add(Utility.localizedLabel("tradeRouteInputPanel.hint"), "split 2, growx, wmin 0");
+        if (player.getEurope() != null) {
+            final JButton europe = new JButton(Messages.message(
+                    player.getEurope().getLocationLabel()));
+            europe.setName("europe");
+            europe.addActionListener(ae -> chooseStop(player.getEurope()));
+            left.add(europe, "growx 0");
+        }
+        add(left, "grow");
+
+        final JPanel right = new JPanel(new MigLayout("wrap 2, fill, insets 0",
+                "[][grow, fill]", "[][grow, fill][][][][][]"));
+        right.setOpaque(false);
+        right.add(nameLabel);
+        right.add(this.tradeRouteName);
+        right.add(tradeRouteView, "span, grow, h 120:" + Math.round(200 * scale) + ":");
+        right.add(destinationLabel);
+        right.add(this.destinationSelector);
+        right.add(this.messagesBox, "span, split 3, growx");
+        right.add(this.addStopButton, "growx 0");
+        right.add(this.removeStopButton, "growx 0");
+        this.warning = Utility.getDefaultTextArea("", 30);
+        this.warning.setName("warning");
+        this.warning.setForeground(ImageLibrary.getColor("color.palette.OrangeMuted"));
+        right.add(this.warning, "span, growx, w 100:100:, hidemode 3");
+        right.add(this.allGoodsTypesPanel, "span");
+        final int iconHeight = Math.round(80 * scale);
+        right.add(this.stopGoodsTypesPanel, "span, growx, height " + iconHeight + "px:");
+        add(right, "growy");
+        add(okButton, "newline 10, span, split 2, tag ok");
         add(cancelButton, "tag cancel");
         
         setEscapeAction(new AbstractAction() {
@@ -596,8 +637,53 @@ public final class TradeRouteInputPanel extends FreeColPanel
         }
         // update buttons according to selection
         updateButtons();
+        changed();
 
         getGUI().restoreSavedSize(this, getPreferredSize());
+    }
+
+    /** Where the route goes now. */
+    private List<Location> getPlaces() {
+        final List<Location> ret = new ArrayList<>();
+        if (this.stopListModel == null) return ret; // Closed
+        for (int i = 0; i < this.stopListModel.getSize(); i++) {
+            ret.add(this.stopListModel.get(i).getLocation());
+        }
+        return ret;
+    }
+
+    /**
+     * Go to a place, after the selected stop.  Where we go already, the stop
+     * is selected to see what it loads.
+     *
+     * @param place The {@code Location} that was clicked.
+     */
+    private void chooseStop(Location place) {
+        int at = getPlaces().indexOf(place);
+        if (at < 0) {
+            final int after = this.stopList.getMaxSelectionIndex();
+            at = (after < 0) ? this.stopListModel.getSize() : after + 1;
+            this.stopListModel.add(at, new TradeRouteStop(getGame(), place));
+        }
+        this.stopList.setSelectedIndex(at);
+        this.stopList.ensureIndexIsVisible(at);
+        changed();
+    }
+
+    /** The route is different: draw it again, and see what may go wrong. */
+    private void changed() {
+        if (this.stopListModel == null || this.map == null) return;
+        this.map.repaint();
+        final TradeRoute route = new TradeRoute(getGame(), (String)null);
+        for (int i = 0; i < this.stopListModel.getSize(); i++) {
+            route.addStop(this.stopListModel.get(i));
+        }
+        final List<String> text = transform(route.getWarnings(this.units),
+            t -> true, t -> Messages.message(t));
+        this.warning.setText(String.join("\n", text));
+        this.warning.setVisible(!text.isEmpty());
+        revalidate();
+        repaint();
     }
 
     /**
@@ -629,6 +715,7 @@ public final class TradeRouteInputPanel extends FreeColPanel
         }
         this.stopList.revalidate();
         this.stopList.repaint();
+        changed();
     }
 
     /**
@@ -655,6 +742,7 @@ public final class TradeRouteInputPanel extends FreeColPanel
         this.stopList.repaint();
         this.stopGoodsTypesPanel.revalidate();
         this.stopGoodsTypesPanel.repaint();
+        changed();
     }
 
     /**
@@ -691,6 +779,7 @@ public final class TradeRouteInputPanel extends FreeColPanel
                 }
             }
         }
+        changed();
     }
 
     /**
@@ -727,6 +816,7 @@ public final class TradeRouteInputPanel extends FreeColPanel
         if (this.stopListModel.getSize() > 0) {
             this.stopList.setSelectedIndex(lastIndex - count + 1);
         }
+        changed();
     }
 
 

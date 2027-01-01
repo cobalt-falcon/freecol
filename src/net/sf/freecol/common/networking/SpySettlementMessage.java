@@ -19,6 +19,9 @@
 
 package net.sf.freecol.common.networking;
 
+import java.util.ArrayList;
+import java.util.List;
+
 import javax.xml.stream.XMLStreamException;
 
 import net.sf.freecol.client.FreeColClient;
@@ -27,6 +30,7 @@ import net.sf.freecol.common.io.FreeColXMLWriter;
 import net.sf.freecol.common.model.Ability;
 import net.sf.freecol.common.model.Colony;
 import net.sf.freecol.common.model.Game;
+import net.sf.freecol.common.model.IndianSettlement;
 import net.sf.freecol.common.model.Player;
 import net.sf.freecol.common.model.Settlement;
 import net.sf.freecol.common.model.Tile;
@@ -37,7 +41,8 @@ import net.sf.freecol.server.model.ServerPlayer;
 
 
 /**
- * The message sent when spying on a settlement.
+ * The message sent when spying on a settlement, or when a missionary
+ * tells of the native settlement they live in.
  */
 public class SpySettlementMessage extends ObjectMessage {
 
@@ -57,6 +62,10 @@ public class SpySettlementMessage extends ObjectMessage {
         super(TAG, SETTLEMENT_TAG, settlement.getId(), UNIT_TAG, unit.getId());
 
         appendChild(settlement.getTile());
+        if (settlement instanceof IndianSettlement) {
+            // The braves who are out are not in the settlement itself.
+            appendChildren(((IndianSettlement)settlement).getAwayUnits());
+        }
     }
 
     /**
@@ -73,6 +82,7 @@ public class SpySettlementMessage extends ObjectMessage {
         FreeColXMLReader.ReadScope rs
             = xr.replaceScope(FreeColXMLReader.ReadScope.NOINTERN);
         Tile spyTile = null;
+        List<Unit> away = new ArrayList<>();
         try {
             while (xr.moreTags()) {
                 String tag = xr.getLocalName();
@@ -82,6 +92,8 @@ public class SpySettlementMessage extends ObjectMessage {
                     } else {
                         expected(TAG, tag);
                     }
+                } else if (Unit.TAG.equals(tag)) {
+                    away.add(xr.readFreeColObject(game, Unit.class));
                 } else {
                     expected(Tile.TAG, tag);
                 }
@@ -92,6 +104,7 @@ public class SpySettlementMessage extends ObjectMessage {
             xr.replaceScope(rs);
         }
         appendChild(spyTile);
+        appendChildren(away);
     }
 
 
@@ -130,6 +143,7 @@ public class SpySettlementMessage extends ObjectMessage {
             }
             try {
                 spyTile.toXML(xw);
+                for (Unit u : getChildren(Unit.class)) u.toXML(xw);
             } finally {
                 xw.replaceScope(ws);
             }
@@ -143,7 +157,8 @@ public class SpySettlementMessage extends ObjectMessage {
     public void clientHandler(FreeColClient freeColClient) {
         final Tile spyTile = getSpyTile();
 
-        igc(freeColClient).spySettlementHandler(spyTile);
+        igc(freeColClient).spySettlementHandler(spyTile,
+                                                getChildren(Unit.class));
         clientGeneric(freeColClient);
     }
 
@@ -161,6 +176,16 @@ public class SpySettlementMessage extends ObjectMessage {
             unit = getUnit(serverPlayer);
         } catch (Exception e) {
             return serverPlayer.clientError(e.getMessage());
+        }
+        IndianSettlement is = game.getFreeColGameObject(
+            getStringAttribute(SETTLEMENT_TAG), IndianSettlement.class);
+        if (is != null) { // Only from the missionary who lives there
+            if (unit == null || is.getMissionary() != unit) {
+                return serverPlayer.clientError("Not a missionary of ours in: "
+                    + is.getId());
+            }
+            return igc(freeColServer)
+                .viewNativeTown(serverPlayer, unit, is);
         }
         if (!unit.hasAbility(Ability.SPY_ON_COLONY)) {
             return serverPlayer.clientError("Unit lacks ability"

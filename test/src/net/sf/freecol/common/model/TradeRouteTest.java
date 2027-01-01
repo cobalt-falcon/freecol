@@ -19,6 +19,8 @@
 
 package net.sf.freecol.common.model;
 
+import java.util.List;
+
 import net.sf.freecol.server.model.ServerUnit;
 import net.sf.freecol.util.test.FreeColTestCase;
 
@@ -153,5 +155,55 @@ public class TradeRouteTest extends FreeColTestCase {
         wagon.addGoods(fursGoodsType, 10);
         assertTrue(trs3.hasWork(wagon, 4));
         wagon.removeGoods(fursGoodsType);
+    }
+
+    /** What may go wrong on a route, but is allowed (alpha 12). */
+    public void testWarnings() {
+        final Game game = getGame();
+        final Map map = getCoastTestMap(mixedForestType, true);
+        game.changeMap(map);
+        map.resetContiguity();
+        final Colony inland = getStandardColony(3, 3, 3);
+        Tile shore = null;
+        for (Tile t : map.getTileList(t -> t.isLand() && t.isCoastland())) {
+            if (t.getDistanceTo(inland.getTile()) > 2) shore = t;
+        }
+        final Player player = inland.getOwner();
+        final Colony port = getStandardColony(3, shore.getX(), shore.getY());
+        assertTrue(port.isConnectedPort());
+        assertFalse(inland.isConnectedPort());
+        final Unit wagon = new ServerUnit(game, inland.getTile(), player, wagonTrainType),
+            ship = new ServerUnit(game, port.getTile(), player, caravel);
+        final TradeRoute tr = new TradeRoute(game, "W", player);
+        final TradeRouteStop a = new TradeRouteStop(game, inland),
+            b = new TradeRouteStop(game, port);
+        tr.addStop(a);
+        tr.addStop(b);
+
+        a.addCargo(fursGoodsType);
+        for (int i = 1; i < wagon.getCargoCapacity(); i++) a.addCargo(spec().getGoodsType("model.goods.muskets"));
+        assertTrue(tr.getWarnings(List.of(wagon)).isEmpty());
+        a.addCargo(spec().getGoodsType("model.goods.tools"));
+        assertTrue("Nobody to warn for", tr.getWarnings(List.of()).isEmpty());
+        List<StringTemplate> w = tr.getWarnings(List.of(wagon));
+        assertEquals(1, w.size());
+        assertEquals("model.tradeRoute.tooMuch", w.get(0).getId());
+        assertNull("But it is allowed", tr.verify());
+
+        w = tr.getWarnings(List.of(ship));
+        assertEquals("model.tradeRoute.unreachable", w.get(0).getId());
+        assertEquals("One of both can not go there",
+            "model.tradeRoute.unreachable", tr.getWarnings(List.of(wagon, ship)).get(0).getId());
+
+        tr.addStop(new TradeRouteStop(game, player.getEurope()));
+        a.setCargo(List.of(fursGoodsType));
+        w = tr.getWarnings(List.of(wagon));
+        assertEquals(1, w.size());
+        assertEquals("A wagon to Europe", "model.tradeRoute.unreachable", w.get(0).getId());
+
+        // An island
+        port.getTile().setContiguity(99);
+        assertEquals(2, tr.getWarnings(List.of(wagon)).size());
+        assertEquals(1, tr.getWarnings(List.of(ship)).size());
     }
 }

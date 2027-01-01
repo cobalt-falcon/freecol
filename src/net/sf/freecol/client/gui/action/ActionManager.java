@@ -124,6 +124,7 @@ public class ActionManager extends OptionGroup {
         add(new MapEditorAction(freeColClient));
         add(new MapEditorToolboxPanelAction(freeColClient));
         add(new MapEditorTransformPanelAction(freeColClient));
+        add(new MapLatitudeAction(freeColClient));
         add(new MiniMapToggleViewAction(freeColClient));
         add(new MiniMapToggleViewAction(freeColClient, true));
         add(new MiniMapToggleFogOfWarAction(freeColClient));
@@ -155,6 +156,9 @@ public class ActionManager extends OptionGroup {
         add(new ManageColonyAction(freeColClient));
         add(new ReportHighScoresAction(freeColClient));
         add(new ReportHistoryAction(freeColClient));
+        for (String part : LedgerAction.PARTS) {
+            add(new LedgerAction(freeColClient, part));
+        }
         add(new ReportIndianAction(freeColClient));
         add(new ReportLabourAction(freeColClient));
         add(new ReportMilitaryAction(freeColClient));
@@ -174,6 +178,8 @@ public class ActionManager extends OptionGroup {
         add(new ShowMainAction(freeColClient));
         add(new ShowMapGeneratorOptionsAction(freeColClient));
         add(new SkipUnitAction(freeColClient));
+        add(new SplitTreasureAction(freeColClient));
+        add(new MergeTreasureAction(freeColClient));
         add(new StartMapAction(freeColClient));
         add(new TilePopupAction(freeColClient));
         add(new ToggleViewModeAction(freeColClient));
@@ -270,6 +276,8 @@ public class ActionManager extends OptionGroup {
                 }
             }
         }
+        ret.add(new UnitButton(this, SplitTreasureAction.id));
+        ret.add(new UnitButton(this, MergeTreasureAction.id));
         ret.add(new UnitButton(this, BuildColonyAction.id));
         ret.add(new UnitButton(this, DisbandUnitAction.id));
         return ret;

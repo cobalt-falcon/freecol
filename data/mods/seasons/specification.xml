@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<freecol-specification id="seasons">
+  <options>
+    <optionGroup id="gameOptions">
+      <optionGroup id="gameOptions.years">
+        <!-- Two turns a year from the first year on. -->
+        <integerOption id="model.option.earlySeasons" value="2" minimumValue="1" maximumValue="2"/>
+        <integerOption id="model.option.seasons" value="2" minimumValue="1" maximumValue="2"/>
+      </optionGroup>
+    </optionGroup>
+  </options>
+</freecol-specification>

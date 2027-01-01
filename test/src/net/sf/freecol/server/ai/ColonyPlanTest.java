@@ -272,6 +272,120 @@ public class ColonyPlanTest extends FreeColTestCase {
             shouldProduce(plan, toolsType));
     }
 
+    /**
+     * Where all are rebels, bells are for those without other work.
+     */
+    public void testLibertyLast() {
+        final Game game = ServerTestHelper.startServerGame(getTestMap(tundra));
+        final AIMain aiMain = ServerTestHelper.getServer().getAIMain();
+        final Colony colony = getStandardColony(3);
+        game.setCurrentPlayer(colony.getOwner());
+        final ColonyPlan plan = new ColonyPlan(aiMain, colony);
+
+        // Many hands, and enough to eat.
+        colony.addGoods(foodType, 200);
+        final List<Unit> units = colony.getUnitList();
+        for (int i = 0; i < 12; i++) {
+            units.add(new ServerUnit(game, colony.getTile(),
+                                     colony.getOwner(), colonistType));
+        }
+
+        // Rebels enough for many more people.
+        colony.modifyLiberty(Colony.LIBERTY_PER_REBEL * 100);
+        assertEquals(100, colony.getSonsOfLiberty());
+        Colony scratch = assign(plan, colony, units);
+        final int bells = scratch.getBuilding(townHallType).getUnitCount();
+        assertTrue("Somebody makes bells", bells > 0);
+        final int others = farmers(scratch);
+        assertTrue("The land comes first", others > 0);
+        assertTrue("Nobody starves",
+            scratch.getAdjustedNetProductionOf(foodType) >= 0);
+
+        // Also with just enough rebels for those with other work.
+        colony.modifyLiberty(Colony.LIBERTY_PER_REBEL * others
+            - colony.getLiberty());
+        assertEquals(100, colony.getSonsOfLiberty());
+        scratch = assign(plan, colony, units);
+        assertEquals("The same bells", bells,
+            scratch.getBuilding(townHallType).getUnitCount());
+        assertEquals("The same others", others, farmers(scratch));
+    }
+
+    private int farmers(Colony colony) {
+        int n = 0;
+        for (ColonyTile ct : colony.getColonyTiles()) n += ct.getUnitCount();
+        return n;
+    }
+
+    /**
+     * Nothing gets built without tools, so they are made where they lack.
+     */
+    public void testToolsForBuilding() {
+        final Game game = ServerTestHelper.startServerGame(getTestMap(savannahType));
+        final AIMain aiMain = ServerTestHelper.getServer().getAIMain();
+        final Colony colony = getStandardColony(4);
+        game.setCurrentPlayer(colony.getOwner());
+        final LogBuilder lb = new LogBuilder(0);
+        final ColonyPlan plan = new ColonyPlan(aiMain, colony);
+        colony.setCurrentlyBuilding(blacksmithShopType);
+        colony.addGoods(oreType, GoodsContainer.CARGO_SIZE);
+
+        plan.update();
+        plan.refine(blacksmithShopType, lb);
+        assertEquals("Tools first", toolsType,
+            plan.getPreferredProduction().get(0));
+
+        // Not when there are enough.
+        colony.addGoods(toolsType,
+            blacksmithShopType.getRequiredAmountOf(toolsType));
+        plan.update();
+        plan.refine(blacksmithShopType, lb);
+        assertFalse("Enough tools",
+            plan.getPreferredProduction().contains(toolsType));
+    }
+
+    /**
+     * Those without other work make tools, until the warehouse is full.
+     */
+    public void testIdleSmiths() {
+        final Game game = ServerTestHelper.startServerGame(getTestMap(tundra));
+        final AIMain aiMain = ServerTestHelper.getServer().getAIMain();
+        final Colony colony = getStandardColony(3);
+        game.setCurrentPlayer(colony.getOwner());
+        final ColonyPlan plan = new ColonyPlan(aiMain, colony);
+        final List<Unit> units = colony.getUnitList();
+        for (int i = 0; i < 20; i++) {
+            units.add(new ServerUnit(game, colony.getTile(),
+                                     colony.getOwner(), colonistType));
+        }
+        colony.addGoods(foodType, 200);
+        colony.addGoods(oreType, GoodsContainer.CARGO_SIZE);
+        colony.modifyLiberty(Colony.LIBERTY_PER_REBEL * 100);
+        final BuildingType smithy
+            = spec().getBuildingType("model.building.blacksmithHouse");
+
+        Colony scratch = assign(plan, colony, units);
+        assertTrue("Somebody makes tools",
+            scratch.getBuilding(smithy).getUnitCount() > 0);
+        assertTrue("Nobody starves",
+            scratch.getAdjustedNetProductionOf(foodType) >= 0);
+
+        colony.addGoods(toolsType, colony.getWarehouseCapacity());
+        scratch = assign(plan, colony, units);
+        assertEquals("No room for more tools", 0,
+            scratch.getBuilding(smithy).getUnitCount());
+    }
+
+    private Colony assign(ColonyPlan plan, Colony colony, List<Unit> units) {
+        final LogBuilder lb = new LogBuilder(0);
+        plan.update();
+        plan.refine(colony.getCurrentlyBuilding(), lb);
+        final Colony scratch = plan.assignWorkers(new ArrayList<>(units),
+                                                  false, lb);
+        assertNotNull(scratch);
+        return scratch;
+    }
+
     public void testGetBestWorker() {
         Game game = ServerTestHelper.startServerGame(getTestMap(savannahType));
         AIMain aiMain = ServerTestHelper.getServer().getAIMain();

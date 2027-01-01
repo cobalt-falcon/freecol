@@ -25,7 +25,6 @@ import java.util.Random;
 import java.util.function.Predicate;
 import java.util.logging.Logger;
 
-import net.sf.freecol.common.i18n.Messages;
 import net.sf.freecol.common.model.Ability;
 import net.sf.freecol.common.model.Game;
 import net.sf.freecol.common.model.Goods;
@@ -33,13 +32,12 @@ import net.sf.freecol.common.model.GoodsContainer;
 import net.sf.freecol.common.model.GoodsType;
 import net.sf.freecol.common.model.IndianSettlement;
 import net.sf.freecol.common.model.ModelMessage;
-import net.sf.freecol.common.model.Modifier;
+import net.sf.freecol.common.model.NativeCharacter;
 import net.sf.freecol.common.model.Player;
 import net.sf.freecol.common.model.Role;
 import net.sf.freecol.common.model.Specification;
 import net.sf.freecol.common.model.Tension;
 import net.sf.freecol.common.model.Tile;
-import net.sf.freecol.common.model.Turn;
 import net.sf.freecol.common.model.Unit;
 import net.sf.freecol.common.model.UnitType;
 import net.sf.freecol.common.networking.ChangeSet;
@@ -58,14 +56,8 @@ public class ServerIndianSettlement extends IndianSettlement
 
     private static final Logger logger = Logger.getLogger(ServerIndianSettlement.class.getName());
 
-    /** Alarm added when a new missionary is added. */
-    public static final int ALARM_NEW_MISSIONARY = -100;
-
-    /** How far to search for a colony to add an Indian convert to. */
-    public static final int MAX_CONVERT_DISTANCE = 10;
-
-    public static final int MAX_HORSES_PER_TURN = 2;
-
+    /** Does who plays them know that there is no room?  Not saved. */
+    private boolean toldFull = false;
 
     /**
      * Trivial constructor for Game.newInstance.
@@ -161,26 +153,15 @@ public class ServerIndianSettlement extends IndianSettlement
     public void csStartTurn(Random random, ChangeSet cs) {
         final Unit missionary = getMissionary();
         if (missionary == null) return;
-        final Player other = missionary.getOwner();
-        final Tile tile = getTile();
-        final Turn turn = getGame().getTurn();
 
         // Check for braves converted by missionaries
-        float convert = getConvertProgress();
-        float cMiss = missionary.apply(missionary.getType().getSkill(),
-                                       turn, Modifier.CONVERSION_SKILL);
-        // The convert rate increases by a percentage of the current alarm.
-        int alarm = Math.min(getAlarm(other).getValue(), Tension.TENSION_MAX);
-        float cAlarm = missionary.apply(alarm, turn,
-            Modifier.CONVERSION_ALARM_RATE);
-        convert += cMiss + (cAlarm - alarm);
-        logger.finest("Conversion at " + getName() + " alarm=" + alarm
-            + " " + convert
-            + " = " + getConvertProgress() + " + " + cMiss + " + " + cAlarm);
-        ServerColony colony = (ServerColony)tile.getNearestSettlement(other,
-            MAX_CONVERT_DISTANCE, true);
+        final float rate = getConvertRate();
+        final float convert = getConvertProgress() + rate;
+        logger.finest("Conversion at " + getName() + " " + convert
+            + " = " + getConvertProgress() + " + " + rate);
+        ServerColony colony = (ServerColony)getConvertDestination();
         if (convert < (float)getConvertThreshold()
-            || (getUnitCount() + tile.getUnitCount()) <= 2
+            || !canSpareConvert()
             || colony == null) {
             setConvertProgress((int)Math.floor(convert));
         } else {
@@ -270,6 +251,7 @@ public class ServerIndianSettlement extends IndianSettlement
     public void removeAlarm(Player player) {
         if (player != null) {
             alarm.remove(player);
+            setAnnoyance(player, null);
             updateMostHated();
         }
     }
@@ -285,15 +267,66 @@ public class ServerIndianSettlement extends IndianSettlement
      */
     private boolean updateMostHated() {
         final Player old = this.mostHated;
+        this.mostHated = findMostHated();
+        return this.mostHated != old;
+    }
+
+    private Player findMostHated() {
         final Predicate<Player> hatedPred = p -> {
             Tension alarm = getAlarm(p);
             return alarm != null && alarm.getLevel() != Tension.Level.HAPPY;
         };
         final Comparator<Player> mostHatedComp
             = Comparator.comparingInt(p -> getAlarm(p).getValue());
-        this.mostHated = maximize(getGame().getLiveEuropeanPlayers(),
-                                  hatedPred, mostHatedComp);
-        return this.mostHated != old;
+        return maximize(getGame().getLiveEuropeanPlayers(),
+                        hatedPred, mostHatedComp);
+    }
+
+    /**
+     * What a player is told at first contact.
+     *
+     * @param player The {@code Player}.
+     */
+    @Override
+    protected void initializeAlarm(Player player) {
+        if (NativeRelations.applies(getOwner(), player)) {
+            setAlarm(player, new Tension(Tension.fromAttitude(
+                        NativeRelations.getAttitude(this, player))));
+        } else {
+            super.initializeAlarm(player);
+        }
+    }
+
+    /**
+     * Set the alarm towards a European player to what it has become, see
+     * {@link NativeRelations}.
+     *
+     * +til: Handles tile visibility changes.
+     *
+     * @param player The {@code Player}.
+     * @param value The new value.
+     * @param cs A {@code ChangeSet} to update.
+     */
+    void csSetAlarm(Player player, int value, ChangeSet cs) {
+        Tension alarm = getAlarm(player);
+        if (alarm == null) {
+            super.setAlarm(player, alarm = new Tension(Tension.TENSION_MIN));
+            // Who plays them knows what they think of everybody
+            if (NativePlay.isPlayed(getOwner())) cs.add(See.only(getOwner()), this);
+        }
+        final int old = alarm.getValue();
+        if (old == value) return;
+        final Tension.Level level = alarm.getLevel();
+        alarm.setValue(value);
+        final Player hated = findMostHated();
+        if (level == alarm.getLevel() && hated == this.mostHated) return;
+        // It will show: who does not see it keeps what it was
+        alarm.setValue(old);
+        final Tile copied = getTile().getTileToCache();
+        alarm.setValue(value);
+        this.mostHated = hated;//-til
+        getTile().cacheUnseen(copied);//+til
+        cs.add(See.perhaps(), this);
     }
 
     /**
@@ -319,52 +352,22 @@ public class ServerIndianSettlement extends IndianSettlement
     }
 
     /**
-     * Modifies the alarm level towards the given player due to an event
-     * at this settlement, and propagate the alarm upwards through the
-     * tribe.
-     *
-     * -til: Might change tile appearance through most hated state
-     *
-     * @param player The {@code Player} to modify alarm for.
-     * @param add The amount to add to the current alarm level.
-     * @param propagate If true, propagate the alarm change upward to the
-     *     owning player.
-     * @param cs A {@code ChangeSet} to update.
-     * @return True if the alarm changed.
-     */
-    private boolean csChangeAlarm(Player player, int add, boolean propagate,
-                                  ChangeSet cs) {
-        boolean change = changeAlarm(player, add);
-        if (propagate) {
-            // Propagate alarm upwards.  Capital has a greater impact.
-            ((ServerPlayer)getOwner()).csModifyTension(player,
-                ((isCapital()) ? add : add/2), this, cs);
-        }
-        logger.finest("Alarm at " + getName()
-            + " toward " + player.getName()
-            + " modified by " + add
-            + " now = " + getAlarm(player).getValue());
-        return change;
-    }
-
-    /**
-     * Modifies the alarm level towards the given player due to an event
-     * at this settlement, and propagate the alarm upwards through the
-     * tribe.
+     * Modifies the alarm level towards another native player.  For
+     * Europeans see {@link NativeRelations}.
      *
      * +til: Handles tile visibility changes.
      *
      * @param player The {@code Player} to modify alarm for.
      * @param add The amount to add to the current alarm level.
-     * @param propagate If true, propagate the alarm change upward to the
-     *     owning player.
      * @param cs A {@code ChangeSet} to update.
      * @return True if the alarm changed and the tile added.
      */
-    public boolean csModifyAlarm(Player player, int add, boolean propagate,
-                                 ChangeSet cs) {
+    boolean csModifyAlarm(Player player, int add, ChangeSet cs) {
+        if (add > 0) {
+            add = add * NativeCharacter.of(getOwner()).getAngerPercent() / 100;
+        }
         Tile copied = getTile().getTileToCache();
-        boolean change = csChangeAlarm(player, add, propagate, cs);//-til
+        boolean change = changeAlarm(player, add);//-til
         if (change) {
             getTile().cacheUnseen(copied);//+til
             cs.add(See.perhaps(), this);
@@ -410,7 +413,6 @@ public class ServerIndianSettlement extends IndianSettlement
             missionary.setMovesLeft(0);
             cs.add(See.only(newOwner), missionary);
             setConvertProgress(0);
-            csChangeAlarm(newOwner, ALARM_NEW_MISSIONARY, true, cs);//-til
             tile.updateIndianSettlement(newOwner);
 
             cs.add(See.only(newOwner),
@@ -473,39 +475,6 @@ public class ServerIndianSettlement extends IndianSettlement
         return ret;
     }
 
-    /**
-     * Check if tension has increased with respect to an enemy.
-     *
-     * @param enemy The enemy {@code Player}.
-     * @param oldLevel The previous tension {@code Level}.
-     * @param cs A {@code ChangeSet} to update.
-     */
-    public void csCheckTension(Player enemy, Tension.Level oldLevel,
-                               ChangeSet cs) {
-        Tension newTension = getAlarm(enemy);
-        Tension.Level newLevel = (newTension == null) ? null
-            : newTension.getLevel();
-        if (oldLevel == null || oldLevel == newLevel
-            || !hasContacted(enemy) || !enemy.hasExplored(getTile())) return;
-
-        // Tension has changed, update the enemy
-        cs.add(See.only(null).perhapsOnly(enemy), this);
-
-        // No messages about improving tension
-        if (newLevel == null
-            || oldLevel.getLimit() > newLevel.getLimit()) return;
-
-        // Send a message to the enemy that tension has increased.
-        String key = "model.player.alarmIncrease." + getAlarm(enemy).getKey();
-        if (!Messages.containsKey(key)) return;
-        cs.addMessage(enemy,
-            new ModelMessage(ModelMessage.MessageType.FOREIGN_DIPLOMACY,
-                             key, this)
-                .addStringTemplate("%nation%", getOwner().getNationLabel())
-                .addStringTemplate("%enemy%", enemy.getNationLabel())
-                .addName("%settlement%", getName()));
-    }
-        
     // Implement TurnTaker
 
     /**
@@ -521,7 +490,21 @@ public class ServerIndianSettlement extends IndianSettlement
         final Player owner = getOwner();
         lb.add(this);
 
+        // Who came home goes inside, to work
+        final boolean played = NativePlay.isPlayed(owner);
+        boolean came = played && NativePlay.goHome(this);
+        for (Unit u : tile.getUnitList()) {
+            if (!played && u.getHomeIndianSettlement() == this
+                && !NativeLife.isMigrant(u)) {
+                u.setLocation(this);//-vis,til: safe in settlement
+                came = true;
+            }
+        }
+        if (came) cs.add(See.perhaps(), tile);
+
         // Produce goods.
+        resetWork();
+        final int bred = getWork().getHorsesBred();
         List<GoodsType> goodsList = spec.getGoodsTypeList();
         for (GoodsType g : goodsList) {
             addGoods(g.getStoredAs(), getTotalProductionOf(g));
@@ -560,7 +543,7 @@ public class ServerIndianSettlement extends IndianSettlement
         if (getUnitCount() <= 0) {
             if (!tile.isEmpty()) {
                 tile.getFirstUnit().setLocation(this);//-vis,til: safe in settlement
-            } else if (!NativeLife.callBack(this)) {
+            } else if (!NativeLife.callBack(this, cs)) {
                 // Only force makes a settlement disappear: its people
                 // are all gone.
                 lb.add(" COLLAPSED, ");
@@ -576,38 +559,39 @@ public class ServerIndianSettlement extends IndianSettlement
         List<UnitType> unitTypes
             = spec.getUnitTypesWithAbility(Ability.BORN_IN_INDIAN_SETTLEMENT);
         if (!unitTypes.isEmpty()
+            && (!played || NativeLife.hasRoom(this, 1))
             && (getGoodsCount(foodType) + 4 * getGoodsCount(rumType)
                 > FOOD_PER_COLONIST + KEEP_RAW_MATERIAL)) {
-            if (ownedUnits.size() <= getMaximumPopulation()) {
-                // Allow one more brave than the initially generated
-                // number.  This is more than sufficient. Do not
-                // increase the amount without discussing it on the
-                // developer's mailing list first.
-                UnitType type = getRandomMember(logger, "Choose birth",
-                                                unitTypes, random);
-                Unit unit = new ServerUnit(getGame(), getTile(), owner,
-                                           type);//-vis: safe within settlement
-                consumeGoods(rumType, FOOD_PER_COLONIST/4);
-                // New units quickly go out of their city and start annoying.
-                addOwnedUnit(unit);
-                unit.changeHomeIndianSettlement(this);
-                lb.add(" new ", unit);
-            }
-            // Consume the food anyway
+            UnitType type = getRandomMember(logger, "Choose birth",
+                                            unitTypes, random);
+            Unit unit = new ServerUnit(getGame(), this, owner,
+                                       type);//-vis: safe within settlement
+            consumeGoods(rumType, FOOD_PER_COLONIST/4);
+            // They stay to work, until they are sent out or leave to
+            // live elsewhere, see NativeLife.
+            addOwnedUnit(unit);
+            unit.changeHomeIndianSettlement(this);
+            lb.add(" new ", unit);
             consumeGoods(foodType, FOOD_PER_COLONIST);
         }
 
-        // Try to breed horses
-        // FIXME: Make this generic.
-        GoodsType horsesType = spec.getGoodsType("model.goods.horses");
-        // FIXME: remove this
-        GoodsType grainType = spec.getGoodsType("model.goods.grain");
-        int foodProdAvail = getTotalProductionOf(grainType) - getFoodConsumption();
-        if (foodProdAvail > 0
-            && getGoodsCount(horsesType) >= horsesType.getBreedingNumber()) {
-            int nHorses = Math.min(MAX_HORSES_PER_TURN, foodProdAvail);
-            addGoods(horsesType, nHorses);
-            lb.add(" bred ", nHorses, " horses");
+        // There is food, but no room: told once
+        if (!played || NativeLife.hasRoom(this, 1)) {
+            this.toldFull = false;
+        } else if (!this.toldFull
+            && getGoodsCount(foodType) > FOOD_PER_COLONIST + KEEP_RAW_MATERIAL) {
+            this.toldFull = true;
+            cs.addMessage(owner, new ModelMessage(
+                    ModelMessage.MessageType.UNIT_ADDED,
+                    "model.nativePlay.full", this)
+                .addName("%settlement%", getName()));
+        }
+
+        // Breed horses
+        if (bred > 0) {
+            addGoods(spec.getGoodsType("model.goods.horses"), bred);
+            consumeGoods(foodType, bred);
+            lb.add(" bred ", bred, " horses");
         }
 
         getGoodsContainer().removeAbove(getWarehouseCapacity());

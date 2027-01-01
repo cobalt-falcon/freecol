@@ -40,10 +40,13 @@ public class AllTests {
         suite.addTestSuite(GameTest.class);
         suite.addTestSuite(GoodsTest.class);
         suite.addTestSuite(GoodsContainerTest.class);
+        suite.addTestSuite(HighScoreTest.class);
         suite.addTestSuite(IndianSettlementTest.class);
+        suite.addTestSuite(NativeWorkTest.class);
         suite.addTestSuite(IndividualFatherTest.class);
         suite.addTestSuite(LimitTest.class);
         suite.addTestSuite(MapTest.class);
+        suite.addTestSuite(MapLatitudeTest.class);
         suite.addTestSuite(MarketTest.class);
         suite.addTestSuite(ModelMessageTest.class);
         suite.addTestSuite(ModifierTest.class);
@@ -55,6 +58,7 @@ public class AllTests {
         suite.addTestSuite(RandomRangeTest.class);
         suite.addTestSuite(RoleTest.class);
         suite.addTestSuite(SchoolTest.class);
+        suite.addTestSuite(SeasonTest.class);
         suite.addTestSuite(ScopeTest.class);
         suite.addTestSuite(SerializationTest.class);
         suite.addTestSuite(SettlementTest.class);

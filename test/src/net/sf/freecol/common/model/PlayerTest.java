@@ -325,4 +325,91 @@ public class PlayerTest extends FreeColTestCase {
 
         }
     }
+
+    /**
+     * An update of a player must not clear its entry tile.
+     */
+    public void testUpdateKeepsEntryTile() throws Exception {
+        final Game game = getStandardGame();
+        game.changeMap(getTestMap(spec().getTileType("model.tile.ocean"), true));
+        final Player dutch = game.getPlayerByNationId("model.nation.dutch");
+        final Tile entry = game.getMap().getTile(5, 8);
+        final Unit ship = new ServerUnit(game, entry, dutch,
+            spec().getUnitType("model.unit.caravel"));
+        dutch.setEntryTile(entry);
+
+        final java.io.StringWriter sw = new java.io.StringWriter();
+        try (net.sf.freecol.common.io.FreeColXMLWriter xw
+             = new net.sf.freecol.common.io.FreeColXMLWriter(sw,
+                 net.sf.freecol.common.io.FreeColXMLWriter.WriteScope.toClient(dutch), false)) {
+            dutch.toXML(xw);
+        }
+        try (net.sf.freecol.common.io.FreeColXMLReader xr
+             = new net.sf.freecol.common.io.FreeColXMLReader(new java.io.StringReader(sw.toString()))) {
+            xr.nextTag();
+            xr.replaceScope(net.sf.freecol.common.io.FreeColXMLReader.ReadScope.NOINTERN);
+            game.update(xr.readFreeColObject(game, Player.class), false);
+        }
+        assertSame(entry, dutch.getEntryTile());
+        assertEquals(1, entry.getUnitCount());
+        assertSame(ship, entry.getFirstUnit());
+    }
+
+    /**
+     * A missionary that was never seen before arrives with an update of
+     * the settlement.
+     */
+    public void testUpdateNewMissionary() throws Exception {
+        final Game game = getStandardGame();
+        game.changeMap(getTestMap(true));
+        final Player dutch = game.getPlayerByNationId("model.nation.dutch");
+        final IndianSettlement camp
+            = new FreeColTestCase.IndianSettlementBuilder(game).build();
+        final Unit missionary = new ServerUnit(game,
+            game.getMap().getTile(1, 1), dutch,
+            spec().getUnitType("model.unit.jesuitMissionary"));
+        missionary.setLocation(null);
+        camp.setMissionary(missionary);
+        final String id = missionary.getId();
+        final String xml = camp.serialize();
+
+        camp.setMissionary(null);
+        dutch.removeUnit(missionary);
+        game.removeFreeColGameObject(id, "test");
+        try (net.sf.freecol.common.io.FreeColXMLReader xr
+             = new net.sf.freecol.common.io.FreeColXMLReader(new java.io.StringReader(xml))) {
+            xr.nextTag();
+            xr.replaceScope(net.sf.freecol.common.io.FreeColXMLReader.ReadScope.NOINTERN);
+            camp.copyIn(xr.readFreeColObject(game, camp.getClass()));
+        }
+        assertNotNull(camp.getMissionary());
+        assertEquals(id, camp.getMissionary().getId());
+        assertSame(dutch, camp.getMissionary().getOwner());
+    }
+
+    /**
+     * A captured unit leaves the list of its old owner when the client
+     * gets the update.
+     */
+    public void testUpdateCapturedUnit() throws Exception {
+        final Game game = getStandardGame();
+        game.changeMap(getTestMap(true));
+        final Player dutch = game.getPlayerByNationId("model.nation.dutch");
+        final Player french = game.getPlayerByNationId("model.nation.french");
+        final Unit wagon = new ServerUnit(game, game.getMap().getTile(1, 1),
+            dutch, spec().getUnitType("model.unit.wagonTrain"));
+        assertTrue(wagon.serialize().contains("owner=\"" + dutch.getId() + "\""));
+        final String xml = wagon.serialize().replace(
+            "owner=\"" + dutch.getId() + "\"",
+            "owner=\"" + french.getId() + "\"");
+        try (net.sf.freecol.common.io.FreeColXMLReader xr
+             = new net.sf.freecol.common.io.FreeColXMLReader(new java.io.StringReader(xml))) {
+            xr.nextTag();
+            xr.replaceScope(net.sf.freecol.common.io.FreeColXMLReader.ReadScope.NOINTERN);
+            wagon.copyIn(xr.readFreeColObject(game, wagon.getClass()));
+        }
+        assertSame(french, wagon.getOwner());
+        assertTrue(french.hasUnit(wagon));
+        assertFalse(dutch.hasUnit(wagon));
+    }
 }

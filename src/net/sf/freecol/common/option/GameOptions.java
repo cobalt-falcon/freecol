@@ -168,6 +168,17 @@ public class GameOptions {
     public static final String EXPERTS_HAVE_CONNECTIONS
         = "model.option.expertsHaveConnections";
 
+    /**
+     * With de las Casas in Congress, do converts that come later also
+     * become free colonists, when they start to work in a colony?
+     */
+    public static final String UPGRADE_NEW_CONVERTS
+        = "model.option.upgradeNewConverts";
+
+    /** Can free colonists become masters by working in a building? */
+    public static final String LEARN_IN_BUILDINGS
+        = "model.option.learnInBuildings";
+
     /** Can colonies be founded during the war of independence? */
     public static final String FOUND_COLONY_DURING_REBELLION
         = "model.option.foundColonyDuringRebellion";
@@ -297,9 +308,13 @@ public class GameOptions {
     public static final String AGES
         = "model.option.ages";
 
-    /** The number of seasons. */
+    /** The number of seasons, the turns per year from the season year on. */
     public static final String SEASONS
         = "model.option.seasons";
+
+    /** The number of turns per year before the season year. */
+    public static final String EARLY_SEASONS
+        = "model.option.earlySeasons";
     
     
     /**
@@ -439,6 +454,30 @@ public class GameOptions {
     /** The basic composition of the REF.  "refSize" is a legacy term. */
     public static final String REF_FORCE
         = "model.option.refSize";
+
+    /** Gold a crown sets aside for its army each turn, before 1600. */
+    public static final String REF_INCOME
+        = "model.option.refIncome";
+
+    /** What a crown pays for one unit of its army. */
+    public static final String REF_UNIT_PRICE
+        = "model.option.refUnitPrice";
+
+    /** War of Independence: the points for the loss of the whole royal army. */
+    public static final String WAR_LOSS_WEIGHT
+        = "model.option.warLossWeight";
+
+    /** War of Independence: the points for the occupation of all colonies. */
+    public static final String WAR_OCCUPATION_WEIGHT
+        = "model.option.warOccupationWeight";
+
+    /** War of Independence: from here the crown gives in. */
+    public static final String WAR_VICTORY
+        = "model.option.warVictory";
+
+    /** War of Independence: down here the rebellion collapses. */
+    public static final String WAR_DEFEAT
+        = "model.option.warDefeat";
 
     /** The basic composition of the intervention force. */
     public static final String INTERVENTION_FORCE

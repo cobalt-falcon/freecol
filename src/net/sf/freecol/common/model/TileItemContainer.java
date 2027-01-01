@@ -99,6 +99,12 @@ public class TileItemContainer extends FreeColGameObject {
         }
     }
 
+    /** Tell the tile when a finished road came or went. */
+    private void roadsChanged(TileItem item) {
+        if (item instanceof TileImprovement && item.isComplete()
+            && ((TileImprovement)item).isRoad()) tile.roadsChanged();
+    }
+
     /**
      * Get a copy of the tile items list.
      *
@@ -181,6 +187,7 @@ public class TileItemContainer extends FreeColGameObject {
         }
         addTileItem(item);
         invalidateCache();
+        roadsChanged(item);
         return item;
     }
 
@@ -200,6 +207,7 @@ public class TileItemContainer extends FreeColGameObject {
         if (removed) {
             item.setLocation(null);
             invalidateCache();
+            roadsChanged(item);
             return item;
         }
         return null;

@@ -56,6 +56,7 @@ public final class CanvasMouseMotionListener extends FreeColClientHolder impleme
         if (me.isConsumed() || me.isControlDown()) return;
 
         getGUI().updateGoto(me.getX(), me.getY(), false);
+        getGUI().updateMapCursor(me.getX(), me.getY());
     }
 
     /**

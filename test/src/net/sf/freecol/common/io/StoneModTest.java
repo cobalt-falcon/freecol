@@ -20,13 +20,13 @@ import net.sf.freecol.server.model.ServerUnit;
 import net.sf.freecol.util.test.FreeColTestCase;
 
 
-/** The stone mod: a second chain of goods that ends in hammers. */
+/** Stone in More Production: a second chain of goods that ends in hammers. */
 public class StoneModTest extends FreeColTestCase {
 
     private Specification load() throws Exception {
         FreeColModFile.loadMods();
         Specification s = FreeColRules.getFreeColRulesFile("freecol").getSpecification();
-        s.loadMods(List.of(FreeColModFile.getFreeColModFile("stone")));
+        s.loadMods(List.of(FreeColModFile.getFreeColModFile("more-production")));
         s.applyDifficultyLevel("model.difficulty.medium");
         return s;
     }

@@ -55,6 +55,9 @@ public class Region extends FreeColGameObject implements Nameable {
     /** Hardwired name key for the Pacific for the benefit of isPacific(). */
     public static final String PACIFIC_KEY = "model.region.pacific";
 
+    /** A settlement has to be nearer than this to rename a region. */
+    public static final int RENAME_DISTANCE = 20;
+
     /** The type of region. */
     public static enum RegionType implements Named {
         OCEAN(false),
@@ -424,7 +427,8 @@ public class Region extends FreeColGameObject implements Nameable {
      * Check if this region is has been discovered.
      *
      * Reserve the ability to discover this region by setting the discoverer
-     * field.
+     * field.  Dead units make no discoveries, so the claim of a unit that
+     * was lost before the region got its name passes to the next one.
      * Called in csCheckDiscoverRegion when the unit moves into a
      * discoverable region.
      *
@@ -432,8 +436,10 @@ public class Region extends FreeColGameObject implements Nameable {
      * @return True if the region has been discovered.
      */
     public synchronized boolean checkDiscover(Unit unit) {
-        if (this.discoverable) {
-            if (this.discoverer == null) {
+        if (this.discoverable && !unit.isDisposed()) {
+            if (this.discoverer == null
+                || getGame().getFreeColGameObject(this.discoverer,
+                                                  Unit.class) == null) {
                 this.discoverer = unit.getId();
                 setDiscoveryTile(unit.getTile());
                 return true;
@@ -442,6 +448,64 @@ public class Region extends FreeColGameObject implements Nameable {
             }
         }
         return false;
+    }
+
+    /**
+     * Is a tile in this region, or in one of its children?
+     *
+     * @param tile The {@code Tile} to check.
+     * @return True if the tile is in this region.
+     */
+    private boolean contains(Tile tile) {
+        for (Region r = tile.getRegion(); r != null; r = r.getParent()) {
+            if (r == this) return true;
+        }
+        return false;
+    }
+
+    /**
+     * May a player give this region another name?
+     *
+     * The player needs a settlement within {@link #RENAME_DISTANCE} of the
+     * region, and no other European may have one nearer.  Only what the
+     * player knows counts, so this never tells of a hidden settlement.
+     * Regions with a fixed name (the oceans) keep it.
+     *
+     * @param player The {@code Player} to check.
+     * @return True if the player may rename this region.
+     */
+    public boolean canBeRenamedBy(Player player) {
+        if (this.name == null || this.key != null || this.discoveredIn == null
+            || !player.isEuropean()) return false;
+        final List<Tile> tiles = new ArrayList<>();
+        final List<Tile> ours = new ArrayList<>(), others = new ArrayList<>();
+        for (Tile t : getGame().getMap().getTileList(t -> t.isExploredBy(player))) {
+            if (contains(t)) tiles.add(t);
+            final Settlement s = t.getKnownSettlement(player);
+            if (s == null) continue;
+            if (player.owns(s)) {
+                ours.add(t);
+            } else if (s.getOwner().isEuropean()) {
+                others.add(t);
+            }
+        }
+        final int distance = nearest(ours, tiles);
+        return distance < RENAME_DISTANCE && distance <= nearest(others, tiles);
+    }
+
+    /**
+     * Get the smallest distance between two groups of tiles.
+     *
+     * @param from The first list of {@code Tile}s.
+     * @param to The other list of {@code Tile}s.
+     * @return The distance, or the maximum integer if a group is empty.
+     */
+    private static int nearest(List<Tile> from, List<Tile> to) {
+        int ret = Integer.MAX_VALUE;
+        for (Tile f : from) {
+            for (Tile t : to) ret = Math.min(ret, f.getDistanceTo(t));
+        }
+        return ret;
     }
 
     /**

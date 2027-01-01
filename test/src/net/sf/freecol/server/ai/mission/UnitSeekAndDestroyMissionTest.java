@@ -90,6 +90,38 @@ public class UnitSeekAndDestroyMissionTest extends FreeColTestCase {
                    aiUnit.getMission());
     }
 
+    /** Not only settlements are worth an attack. */
+    public void testSeeksUnits() {
+        Game game = ServerTestHelper.startServerGame(getTestMap());
+        Map map = game.getMap();
+        AIMain aiMain = ServerTestHelper.getServer().getAIMain();
+        ServerPlayer dutch = getServerPlayer(game, "model.nation.dutch");
+        ServerPlayer french = getServerPlayer(game, "model.nation.french");
+        Role soldierRole = spec().getRole("model.role.soldier");
+        Unit attacker = new ServerUnit(game, map.getTile(5, 8), dutch,
+                                       veteranType, soldierRole);
+        Unit defender = new ServerUnit(game, map.getTile(5, 10), french,
+            spec().getUnitType("model.unit.freeColonist"));
+        AIUnit aiUnit = aiMain.getAIUnit(attacker);
+
+        dutch.setStance(french, Stance.PEACE);
+        french.setStance(dutch, Stance.PEACE);
+        assertNull(UnitSeekAndDestroyMission.findMissionTarget(aiUnit, 5,
+                false, false));
+        dutch.setStance(french, Stance.WAR);
+        french.setStance(dutch, Stance.WAR);
+        assertEquals(defender, UnitSeekAndDestroyMission.findMissionTarget(
+                aiUnit, 5, false, false));
+        assertNull(UnitSeekAndDestroyMission.findMissionTarget(aiUnit, 5,
+                true, false));
+
+        // Out of sight, so nobody knows
+        defender.setLocation(map.getTile(5, 14));
+        assertFalse(dutch.canSee(defender.getTile()));
+        assertNull(UnitSeekAndDestroyMission.findMissionTarget(aiUnit, 5,
+                false, false));
+    }
+
     public void testDoNotPursueUnitsInColonies(){
         Game game = ServerTestHelper.startServerGame(getTestMap());
         Map map = game.getMap();

@@ -26,6 +26,7 @@ import static net.sf.freecol.common.util.StringUtils.lastPart;
 
 import java.awt.Color;
 import java.awt.Component;
+import java.awt.Cursor;
 import java.awt.Dimension;
 import java.awt.Font;
 import java.awt.Graphics2D;
@@ -42,6 +43,8 @@ import java.util.Collection;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
+import java.util.function.Consumer;
 import java.util.function.Predicate;
 import java.util.logging.Level;
 import java.util.stream.Collectors;
@@ -115,11 +118,13 @@ import net.sf.freecol.common.model.ModelMessage;
 import net.sf.freecol.common.model.Monarch.MonarchAction;
 import net.sf.freecol.common.model.PathNode;
 import net.sf.freecol.common.model.Player;
+import net.sf.freecol.common.model.Region;
 import net.sf.freecol.common.model.Settlement;
 import net.sf.freecol.common.model.Specification;
 import net.sf.freecol.common.model.StringTemplate;
 import net.sf.freecol.common.model.Tile;
 import net.sf.freecol.common.model.TradeRoute;
+import net.sf.freecol.common.model.TradeTalk;
 import net.sf.freecol.common.model.TypeCountMap;
 import net.sf.freecol.common.model.Unit;
 import net.sf.freecol.common.model.UnitType;
@@ -207,6 +212,9 @@ public class SwingGUI extends GUI {
     private Point dragPoint;
 
     /** Has a goto operation started? */
+    /** What to do with the tile that the player chooses, if any. */
+    private Consumer<Tile> tileChoice = null;
+
     private boolean gotoStarted = false;
     private net.sf.freecol.common.model.Map.PathSearch gotoSearch;
     private javax.swing.Timer gotoSearchTimer;
@@ -217,6 +225,10 @@ public class SwingGUI extends GUI {
 
     /** Map clicks select/interact; only explicit navigation may reposition the camera. */
     private boolean mapClickSelection;
+
+    /** The region whose name is under the mouse, and may it be renamed? */
+    private Region hoverRegion;
+    private boolean hoverRename;
 
 
     /**
@@ -1301,6 +1313,36 @@ public class SwingGUI extends GUI {
      * {@inheritDoc}
      */
     @Override
+    public void chooseTile(Set<Tile> good, StringTemplate hint,
+                           Consumer<Tile> action) {
+        if (isGotoStarted()) stopGoto();
+        this.tileChoice = action;
+        this.mapViewer.getMapViewerState().setChoice(good);
+        repaint();
+        showInformationPanel(hint);
+    }
+
+    /**
+     * {@inheritDoc}
+     */
+    @Override
+    public boolean tileChosen(Tile tile) {
+        final Consumer<Tile> action = this.tileChoice;
+        if (action == null) return false;
+        final Set<Tile> good = this.mapViewer.getMapViewerState().getChoice();
+        // Another place: they can still choose
+        if (tile != null && !good.contains(tile)) return true;
+        this.tileChoice = null;
+        this.mapViewer.getMapViewerState().setChoice(null);
+        repaint();
+        if (tile != null) SwingUtilities.invokeLater(() -> action.accept(tile));
+        return true;
+    }
+
+    /**
+     * {@inheritDoc}
+     */
+    @Override
     public void activateGotoPath() {
         Unit unit = getActiveUnit();
         if (unit == null) return;
@@ -1427,12 +1469,48 @@ public class SwingGUI extends GUI {
      * {@inheritDoc}
      */
     @Override
+    public void updateMapCursor(int x, int y) {
+        if (isGotoStarted()) return; // Has its own cursor
+        final Region region = mapViewer.getNamedRegionAt(x, y);
+        if (region != hoverRegion) { // Only check when entering a name
+            hoverRegion = region;
+            hoverRename = igc().canRenameRegion(region);
+        }
+        final boolean rename = hoverRename
+            || getRenameableSettlementAt(x, y) != null;
+        final Cursor hand = Cursor.getPredefinedCursor(Cursor.HAND_CURSOR);
+        if (rename != (this.canvas.getCursor() == hand)) {
+            this.canvas.setCursor((rename) ? hand : null);
+        }
+    }
+
+    /**
+     * Get the settlement that a click on its name on the map renames.
+     *
+     * @param x The x coordinate (pixels).
+     * @param y The y coordinate (pixels).
+     * @return The {@code Settlement}, or null if none.
+     */
+    private Settlement getRenameableSettlementAt(int x, int y) {
+        return (getFreeColClient().currentPlayerIsMyPlayer())
+            ? mapViewer.getNamedSettlementAt(x, y) : null;
+    }
+
+    /**
+     * {@inheritDoc}
+     */
+    @Override
     public void prepareDrag(int x, int y) {
         if (isGotoStarted()) {
             stopGoto();
             repaint();
         }
         
+        if (getRenameableSettlementAt(x, y) != null) { // Not the unit below it
+            clearDrag();
+            return;
+        }
+
         final Tile tile = tileAt(x, y);
         final Unit dragUnit = this.mapViewer.getMapViewerState().findUnitInFront(tile);
         if (dragUnit == null || !getMyPlayer().owns(dragUnit)) {
@@ -1785,6 +1863,12 @@ public class SwingGUI extends GUI {
         // in @see CanvasMouseListener#mouseReleased
         if (count == 1 && isDrag(x, y)) return;
 
+        final Settlement named = getRenameableSettlementAt(x, y);
+        if (count == 1 && named != null) { // The name of our settlement
+            igc().rename(named);
+            return;
+        }
+
         final Tile tile = tileAt(x, y);
         if (tile == null) return;
         Unit other = null;
@@ -1829,6 +1913,8 @@ public class SwingGUI extends GUI {
             } else { // Select the tile under the unit if it is not ours
                 changeView(tile);
             }
+        } else if (count == 1 && igc().canRenameRegion(mapViewer.getNamedRegionAt(x, y))) {
+            igc().renameRegion(mapViewer.getNamedRegionAt(x, y), tile);
         } else { // Select terrain without centering, for single and repeated clicks.
             changeView(tile);
         }
@@ -2536,6 +2622,15 @@ public class SwingGUI extends GUI {
      * {@inheritDoc}
      */
     @Override
+    public FreeColPanel showNativeTownPanel(IndianSettlement is, List<Unit> away) {
+        return this.widgets.showNativeTownPanel(is, away,
+            getPopupPosition(is.getTile()));
+    }
+
+    /**
+     * {@inheritDoc}
+     */
+    @Override
     public FreeColPanel showInformationPanel(FreeColObject displayObject,
                                              StringTemplate template) {
         ImageIcon icon = null;
@@ -2660,7 +2755,8 @@ public class SwingGUI extends GUI {
             }
         }
         InformationPanel panel
-            = new InformationPanel(getFreeColClient(), texts, fcos, icons);
+            = new InformationPanel(getFreeColClient(), texts, fcos, icons,
+                                   Adviser.get(modelMessages));
         return this.canvas.showFreeColPanel(panel,
             getPopupPosition(tile), false);
     }
@@ -2686,6 +2782,16 @@ public class SwingGUI extends GUI {
         this.widgets.showNamingDialog(template, defaultName,
                                       getPopupPosition(unit.getTile()),
                                       handler);
+    }
+
+    /**
+     * {@inheritDoc}
+     */
+    @Override
+    public void showNewLandDialog(Unit unit, String name, String adjective,
+                                  DialogHandler<List<String>> handler) {
+        this.widgets.showNewLandDialog(unit.getOwner().getNationId(), name,
+            adjective, getPopupPosition(unit.getTile()), handler);
     }
 
     /**
@@ -2720,6 +2826,23 @@ public class SwingGUI extends GUI {
         }
         return this.widgets.showNegotiationDialog(our, other, agreement,
             comment, getPopupPosition(((Location)our).getTile()));
+    }
+
+    /**
+     * {@inheritDoc}
+     */
+    @Override
+    public boolean showTradeTalkDialog(TradeTalk talk) {
+        return this.widgets.showTradeTalkDialog(talk,
+            getPopupPosition(talk.getUnit().getTile()));
+    }
+
+    /**
+     * {@inheritDoc}
+     */
+    @Override
+    public boolean updateTradeTalkDialog(TradeTalk talk) {
+        return this.widgets.updateTradeTalkDialog(talk);
     }
 
     /**
@@ -2824,6 +2947,14 @@ public class SwingGUI extends GUI {
     @Override
     public FreeColPanel showReportForeignAffairPanel() {
         return this.widgets.showReportForeignAffairPanel();
+    }
+
+    /**
+     * {@inheritDoc}
+     */
+    @Override
+    public FreeColPanel showLedgerPanel(String part) {
+        return this.widgets.showLedgerPanel(part);
     }
 
     /**
@@ -2955,6 +3086,14 @@ public class SwingGUI extends GUI {
      * {@inheritDoc}
      */
     @Override
+    public int[] showMapLatitudeDialog() {
+        return this.widgets.showMapLatitudeDialog();
+    }
+
+    /**
+     * {@inheritDoc}
+     */
+    @Override
     public Dimension showScaleMapSizeDialog() {
         return this.widgets.showScaleMapSizeDialog();
     }
@@ -2967,6 +3106,14 @@ public class SwingGUI extends GUI {
                                       int defaultAmount, boolean needToPay) {
         return this.widgets.showSelectAmountDialog(goodsType, available,
                                                    defaultAmount, needToPay);
+    }
+
+    /**
+     * {@inheritDoc}
+     */
+    @Override
+    public int showSplitTreasureDialog(Unit unit) {
+        return this.widgets.showSplitTreasureDialog(unit);
     }
 
     /**
@@ -3063,8 +3210,8 @@ public class SwingGUI extends GUI {
      * {@inheritDoc}
      */
     @Override
-    public FreeColPanel showTradeRouteInputPanel(TradeRoute newRoute) {
-        return this.widgets.showTradeRouteInputPanel(newRoute);
+    public FreeColPanel showTradeRouteInputPanel(TradeRoute newRoute, Unit unit) {
+        return this.widgets.showTradeRouteInputPanel(newRoute, unit);
     }
 
     /**

@@ -139,7 +139,6 @@
         <!-- The type of colony labels on the map. -->
         <selectOption id="model.option.displayColonyLabels"
                       defaultValue="1" localizedLabels="true">
-          <selectValue label="clientOptions.gui.displayColonyLabels.none" value="0"/>
           <selectValue label="clientOptions.gui.displayColonyLabels.classic" value="1"/>
           <selectValue label="clientOptions.gui.displayColonyLabels.modern" value="2"/>
         </selectOption>
@@ -289,6 +288,9 @@
           <selectValue label="clientOptions.other.indianDemandResponse.accept" value="1"/>
           <selectValue label="clientOptions.other.indianDemandResponse.reject" value="2"/>
         </selectOption>
+        <!-- Whether the settlements of a native nation trade with
+             visitors by themselves. -->
+        <booleanOption id="model.option.villagesTrade" defaultValue="false"/>
         <!-- The action to take on warehouse overflow. -->
         <selectOption id="model.option.unloadOverflowResponse"
                       defaultValue="0" localizedLabels="true">
@@ -330,10 +332,17 @@
         <selectValue label="clientOptions.savegames.showSavegameSettings.multiplayer" value="1"/>
         <selectValue label="clientOptions.savegames.showSavegameSettings.always" value="2"/>
       </selectOption>
-      <!-- Option for setting the period of autosaves.  The value 0
-           signals that autosaving is disabled -->
-      <integerOption id="model.option.autosavePeriod"
-                     defaultValue="1" minimumValue="0" maximumValue="100"/>
+      <!-- Save automatically once every so many turns, 0 is never.
+           The first choice is the fallback for any other value. -->
+      <rangeOption id="model.option.autosavePeriod"
+                   defaultValue="1" localizedLabels="true">
+        <rangeValue label="clientOptions.savegames.autosavePeriod.1" value="1"/>
+        <rangeValue label="clientOptions.savegames.autosavePeriod.3" value="3"/>
+        <rangeValue label="clientOptions.savegames.autosavePeriod.5" value="5"/>
+        <rangeValue label="clientOptions.savegames.autosavePeriod.10" value="10"/>
+        <rangeValue label="clientOptions.savegames.autosavePeriod.20" value="20"/>
+        <rangeValue label="clientOptions.savegames.autosavePeriod.never" value="0"/>
+      </rangeOption>
       <!-- Option for setting the number of days autosaves are kept
            (valid time).  0 to ignore this condition. -->
       <integerOption id="model.option.autosaveValidity"
@@ -384,5 +393,8 @@
 
     <optionGroup id="clientOptions.etc" editable="false" visible="false">
       <!-- Placement options, set dynamically, not from the options dialogs. -->
+      <!-- Has the player been told that overhaul mods exclude each other? -->
+      <booleanOption id="model.option.standaloneModsExplained"
+                     defaultValue="false"/>
     </optionGroup>
 </optionGroup>

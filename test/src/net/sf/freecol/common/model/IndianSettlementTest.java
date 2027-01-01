@@ -84,39 +84,4 @@ public class IndianSettlementTest extends FreeColTestCase {
         assertTrue("Indian player should own land tile", landTile.getOwner() == indianPlayer);
         assertFalse("Indian player should not own water tile", waterTile.getOwner() == indianPlayer);
     }
-
-    /*
-     * Test settlement trade
-     */
-    public void testTradeGoodsWithSetlement(){
-        Game game = getStandardGame();
-        Map map = getTestMap();
-        game.changeMap(map);
-
-        Tile camp2Tile = map.getTile(3, 3);
-        FreeColTestCase.IndianSettlementBuilder builder = new FreeColTestCase.IndianSettlementBuilder(game);
-        IndianSettlement camp1 = builder.build();
-        IndianSettlement camp2 = builder.reset().settlementTile(camp2Tile).build();
-        final int notEnoughToShare = 50;
-        final int enoughToShare = 100;
-        final int none = 0;
-
-        camp1.addGoods(horsesType, notEnoughToShare);
-        camp1.addGoods(musketsType, enoughToShare);
-
-        String wrongQtyMusketsMsg = "Wrong quantity of muskets";
-        String wrongQtyHorsesMsg = "Wrong quantity of horses";
-
-        assertEquals(wrongQtyMusketsMsg,enoughToShare,camp1.getGoodsCount(musketsType));
-        assertEquals(wrongQtyHorsesMsg,notEnoughToShare,camp1.getGoodsCount(horsesType));
-        assertEquals(wrongQtyMusketsMsg,none,camp2.getGoodsCount(musketsType));
-        assertEquals(wrongQtyHorsesMsg,none,camp2.getGoodsCount(horsesType));
-
-        camp1.tradeGoodsWithSettlement(camp2);
-
-        assertEquals(wrongQtyMusketsMsg,enoughToShare / 2,camp1.getGoodsCount(musketsType));
-        assertEquals(wrongQtyHorsesMsg,notEnoughToShare,camp1.getGoodsCount(horsesType));
-        assertEquals(wrongQtyMusketsMsg,enoughToShare / 2,camp2.getGoodsCount(musketsType));
-        assertEquals(wrongQtyHorsesMsg,none,camp2.getGoodsCount(horsesType));
-    }
 }

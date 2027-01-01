@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<seasons>
+  <season id="model.season.winter" snow-latitude="40" snow-edge="5" snow-variation="6"
+          snow-color="f2f8ff" snow-opacity="90" minimum-latitude="35">
+    <modifier id="model.goods.grain" index="100" type="percentage" value="-50"/>
+    <modifier id="model.goods.fish" index="100" type="percentage" value="-25"/>
+    <modifier id="model.goods.sugar" index="100" type="percentage" value="-50"/>
+    <modifier id="model.goods.tobacco" index="100" type="percentage" value="-50"/>
+    <modifier id="model.goods.cotton" index="100" type="percentage" value="-50"/>
+    <modifier id="model.goods.furs" index="100" type="percentage" value="25"/>
+    <!-- More (or with a minus less) snow, as if so many degrees nearer to the pole. -->
+    <terrain id="model.tile.mountains" snow="10"/>
+    <terrain id="model.tile.hills" snow="4"/>
+    <terrain id="model.tile.scrubForest" snow="-8"/>
+    <terrain id="model.tile.desert" snow="-12"/>
+  </season>
+</seasons>

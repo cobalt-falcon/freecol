@@ -230,8 +230,8 @@ public class ContactTest extends FreeColTestCase {
         Tile tile2 = map.getTile(4, 8);
         Tile tile3 = map.getTile(3, 8);
 
-        assertTrue(iroquois.hasContacted(apache));
-        assertTrue(apache.hasContacted(iroquois));
+        assertFalse(iroquois.hasContacted(apache));
+        assertFalse(apache.hasContacted(iroquois));
 
         ServerUnit brave1 = new ServerUnit(game, tile1, apache, braveType);
         brave1.setState(Unit.UnitState.FORTIFYING);
@@ -285,8 +285,8 @@ public class ContactTest extends FreeColTestCase {
         Tile tile2 = map.getTile(4, 8);
         Tile tile3 = map.getTile(3, 8);
 
-        assertTrue(iroquois.hasContacted(apache));
-        assertTrue(apache.hasContacted(iroquois));
+        assertFalse(iroquois.hasContacted(apache));
+        assertFalse(apache.hasContacted(iroquois));
 
         // build settlement
         FreeColTestCase.IndianSettlementBuilder builder = new FreeColTestCase.IndianSettlementBuilder(game);

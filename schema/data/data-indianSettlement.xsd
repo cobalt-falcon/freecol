@@ -83,6 +83,7 @@
 
       <xs:attribute name="convertProgress" type="xs:int" use="optional"
 		                default="0"/>
+      <xs:attribute name="hunted" type="xs:int" use="optional"/>
       <xs:attribute name="lastTribute" type="xs:int" use="optional"
 		                default="0"/>
       <xs:attribute name="isCapital" type="xs:boolean" use="optional"

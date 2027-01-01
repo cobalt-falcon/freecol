@@ -46,6 +46,7 @@ import net.sf.freecol.common.networking.ChangeSet;
 import net.sf.freecol.common.util.LogBuilder;
 import net.sf.freecol.server.ServerTestHelper;
 import net.sf.freecol.server.ai.mission.SmugglingMission;
+import net.sf.freecol.server.ai.mission.UnitSeekAndDestroyMission;
 import net.sf.freecol.server.model.ServerPlayer;
 import net.sf.freecol.server.model.ServerUnit;
 import net.sf.freecol.util.test.FreeColTestCase;
@@ -232,6 +233,38 @@ public class OutlawTest extends FreeColTestCase {
         assertNull("Give them a rest", SmugglingMission.findTrip(ai, ship));
     }
 
+    /** A ship at sea fetches the goods first. */
+    public void testSmugglerFetches() {
+        stance(Stance.WAR);
+        final AIMain aiMain = ServerTestHelper.getServer().getAIMain();
+        final EuropeanAIPlayer ai = (EuropeanAIPlayer)aiMain.getAIPlayer(outlaw);
+        final Unit ship = new ServerUnit(game, game.getMap().getTile(14, 8),
+            outlaw, spec().getUnitType("model.unit.merchantman"));
+        assertNull("Nothing to sell", SmugglingMission.findTrip(ai, ship));
+        ours.addGoods(rum, 100);
+        french.modifyGold(5000);
+        final AIUnit aiUnit = ai.getAIUnit(ship);
+        final SmugglingMission m = new SmugglingMission(aiMain, aiUnit,
+            SmugglingMission.findTrip(ai, ship));
+        aiUnit.changeMission(m);
+        final Unit second = new ServerUnit(game, game.getMap().getTile(15, 8),
+            outlaw, spec().getUnitType("model.unit.merchantman"));
+        assertNull("One is enough", SmugglingMission.findTrip(ai, second));
+        game.setCurrentPlayer(outlaw);
+        for (int i = 0; i < 5 && !ship.hasGoodsCargo(); i++) {
+            assertTrue(m.isValid());
+            ship.setMovesLeft(ship.getInitialMovesLeft());
+            aiUnit.doMission(new LogBuilder(64));
+        }
+        assertEquals("Loaded", 100, ship.getGoodsCount(rum));
+        assertSame(m, aiUnit.getMission());
+        for (int i = 0; i < 12 && ai.getTurnsSinceVisit(theirs) > 0; i++) {
+            ship.setMovesLeft(ship.getInitialMovesLeft());
+            aiUnit.doMission(new LogBuilder(64));
+        }
+        assertTrue("Arrived", ship.getTile().isAdjacent(theirs.getTile()));
+    }
+
     public void testSmugglerPoorCustomer() {
         stance(Stance.WAR);
         final EuropeanAIPlayer ai = (EuropeanAIPlayer)ServerTestHelper
@@ -289,30 +322,54 @@ public class OutlawTest extends FreeColTestCase {
         assertFalse(ai.isPirate());
     }
 
-    /** No treaty hands an outlaw nation to another one. */
-    public void testSuccession() throws Exception {
-        final net.sf.freecol.common.model.Event event
-            = spec().getEvent("model.event.spanishSuccession");
-        final java.lang.reflect.Method ready = net.sf.freecol.server.model
-            .ServerGame.class.getDeclaredMethod("spanishSuccessionReady",
-                net.sf.freecol.common.model.Event.class, List.class, LogBuilder.class);
-        ready.setAccessible(true);
+    /** With only soldiers left and no settlement, a player starts again. */
+    public void testStartAgain() {
+        final EuropeanAIPlayer ai = (EuropeanAIPlayer)ServerTestHelper
+            .getServer().getAIMain().getAIPlayer(outlaw);
         final Turn was = game.getTurn();
         try {
-            game.setTurn(new Turn(Turn.yearToTurn(1700)));
-            game.getLiveEuropeanPlayers().forEach(p -> p.setScore(100));
-            for (int score : new int[] { 1, 1000 }) { // Weakest, strongest
-                outlaw.setScore(score);
-                for (boolean war : new boolean[] { false, true }) {
-                    settings(war, war);
-                    final List<Player> found = new java.util.ArrayList<>();
-                    ready.invoke(game, event, found, new LogBuilder(64));
-                    assertEquals(!war, found.contains(outlaw));
-                }
+            game.setTurn(new Turn(30));
+            game.setCurrentPlayer(outlaw);
+            for (Colony c : outlaw.getColonyList()) {
+                ((ServerPlayer)outlaw).csDisposeSettlement(c, new ChangeSet());
             }
+            assertFalse(outlaw.hasSettlements());
+            final Unit soldier = new ServerUnit(game, game.getMap().getTile(7, 8),
+                outlaw, spec().getUnitType("model.unit.freeColonist"),
+                spec().getRole("model.role.soldier"));
+            assertTrue(soldier.isArmed());
+            final AIUnit aiu = ai.getAIMain().getAIUnit(soldier);
+            // A whole turn, as the army is given its orders elsewhere.
+            ai.startWorking();
+            assertTrue(String.valueOf(aiu.getMission()), outlaw.hasSettlements()
+                || aiu.getMission() instanceof net.sf.freecol.server.ai
+                    .mission.BuildColonyMission);
         } finally {
             game.setTurn(was);
         }
+    }
+
+    /** A colony that is full sends its people without work to another. */
+    public void testResettle() {
+        final EuropeanAIPlayer ai = (EuropeanAIPlayer)ServerTestHelper
+            .getServer().getAIMain().getAIPlayer(outlaw);
+        final Colony small = new FreeColTestUtils().getColonyBuilder()
+            .player(outlaw).colonyTile(game.getMap().getTile(4, 12))
+            .colonyName("Small").initialColonists(1).build();
+        for (int i = 0; i < 6; i++) ours.joinColony(new ServerUnit(game,
+                ours.getTile(), outlaw, spec().getUnitType("model.unit.freeColonist")));
+        ours.invalidateCache();
+        assertTrue("Full", ours.getPreferredSizeChange() <= 0);
+        // One founds a colony, the other goes where there is room.
+        final List<AIUnit> idle = new java.util.ArrayList<>();
+        for (int i = 0; i < 2; i++) idle.add(ai.getAIMain().getAIUnit(
+            new ServerUnit(game, ours.getTile(), outlaw,
+                spec().getUnitType("model.unit.indenturedServant"))));
+        game.setCurrentPlayer(outlaw);
+        ai.giveNormalMissions(new LogBuilder(64), new java.util.ArrayList<>(idle));
+        assertTrue(idle.get(0).getMission() + " " + idle.get(1).getMission(),
+            idle.stream().anyMatch(au -> au.getMission() != null
+                && au.getMission().getTarget() == small));
     }
 
     /** The preferences of the nation type reach a player with a profile. */
@@ -365,6 +422,18 @@ public class OutlawTest extends FreeColTestCase {
             prefs.put("colonies", String.valueOf(outlaw.getSettlementCount()));
             assertTrue(ai.hasEnoughColonies());
             assertEquals(0, ai.buildersNeeded());
+            final Colony prize = colony(french, 30);
+            stance(Stance.WAR);
+            final Unit raider = new ServerUnit(game, game.getMap().getTile(32, 8),
+                outlaw, spec().getUnitType("model.unit.artillery"));
+            final AIUnit aiRaider = ai.getAIMain().getAIUnit(raider);
+            assertEquals("not-worth-attack", UnitSeekAndDestroyMission
+                .invalidMissionReason(aiRaider, prize));
+            assertTrue(ai.getInvasionTargets(french).isEmpty());
+            prefs.remove("colonies");
+            assertNull(UnitSeekAndDestroyMission
+                .invalidMissionReason(aiRaider, prize));
+            prefs.put("colonies", "1");
             assertFalse(ai.isAttackingSettlements());
         } finally {
             prefs.clear();

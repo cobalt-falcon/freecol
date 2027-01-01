@@ -356,6 +356,30 @@ public class IndividualFatherTest extends FreeColTestCase {
         assertEquals(expected, townHall.getTotalProductionOf(bellsType));
     }
 
+    /** Each nation with Paine has the bonus of its own tax. */
+    public void testPaineForTwoNations() {
+        Game game = getGame();
+        game.changeMap(getTestMap(true));
+        Player dutch = game.getPlayerByNationId("model.nation.dutch");
+        Player french = game.getPlayerByNationId("model.nation.french");
+        dutch.setTax(20);
+        french.setTax(60);
+        dutch.addFather(thomasPaine);
+        french.addFather(thomasPaine);
+        assertEquals(20f, paineBonus(dutch));
+        assertEquals(60f, paineBonus(french));
+        dutch.setTax(25);
+        assertEquals(25f, paineBonus(dutch));
+        assertEquals(60f, paineBonus(french));
+    }
+
+    private static float paineBonus(Player player) {
+        List<Modifier> all = toList(player.getModifiers("model.goods.bells")
+            .filter(m -> m.getSource() == thomasPaine));
+        assertEquals(1, all.size());
+        return all.get(0).getValue();
+    }
+
     public void testRevere() {
         Game game = getGame();
         game.changeMap(getTestMap());

@@ -129,7 +129,8 @@ public final class ConnectController extends FreeColClientHolder {
 
     private boolean startSwitch(Player target) {
         if (target == null || target == getMyPlayer()
-            || target.isDead() || !target.isEuropean() || target.isREF()
+            || target.isDead() || target.isREF()
+            || !(target.isEuropean() || target.isIndian())
             || target.getGame() != getGame()) return false;
         final FreeColClient client = getFreeColClient();
         final String previous = getMyPlayer().getId();
@@ -575,7 +576,8 @@ public final class ConnectController extends FreeColClientHolder {
             singlePlayer = lsi.isSinglePlayer();
             serverName = lsi.getServerName();
             address = lsi.getAddress();
-            port = lsi.getPort();
+            // Nobody else connects to a single player game, any port will do.
+            port = (singlePlayer) ? -1 : lsi.getPort();
         } else {
             singlePlayer = defaultSinglePlayer;
             serverName = null;

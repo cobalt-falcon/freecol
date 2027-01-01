@@ -37,12 +37,29 @@ public class LootSession extends Session {
     /** The goods that are available to be captured. */
     private final List<Goods> capture;
 
+    /** Has a turn ended since the battle? */
+    private boolean turnEnded = false;
+
 
     public LootSession(Unit winner, Unit loser, List<Goods> capture) {
         super(makeSessionKey(LootSession.class, winner, loser));
         this.capture = capture;
     }
 
+
+    /**
+     * {@inheritDoc}
+     *
+     * A ship can win while defending itself when the others move, right
+     * before the new turn.  Its owner can still choose the loot in the
+     * turn that follows.
+     */
+    @Override
+    protected boolean outlivesTurn() {
+        final boolean ret = !this.turnEnded;
+        this.turnEnded = true;
+        return ret;
+    }
 
     @Override
     public boolean complete(ChangeSet cs) {

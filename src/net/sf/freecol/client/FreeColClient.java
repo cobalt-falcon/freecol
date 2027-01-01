@@ -530,6 +530,8 @@ public final class FreeColClient {
     public void applyMenuMods(List<FreeColModFile> mods) throws IOException, XMLStreamException {
         if (getGame() != null) throw new IllegalStateException("Mods can only be changed at the main menu");
         ModManifest.encode(mods);
+        if (FreeColModFile.dropExtraStandalones(mods).size() != mods.size())
+            throw new IllegalArgumentException(Messages.message("mods.standalone.conflict"));
         for (FreeColModFile rules : FreeColRules.getRulesList()) {
             Specification candidate = rules.getSpecification();
             if (candidate != null) candidate.loadMods(mods);

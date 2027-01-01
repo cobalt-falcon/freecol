@@ -133,7 +133,7 @@ public final class TradeRoutePanel extends FreeColPanel {
         this.editRouteButton.addActionListener((ActionEvent ae) -> {
                 final TradeRoute selected = tradeRoutes.getSelectedValue();
                 final String name = selected.getName();
-                getGUI().showTradeRouteInputPanel(selected)
+                getGUI().showTradeRouteInputPanel(selected, null)
                     .addClosingCallback(() -> {
                             StringTemplate template = null;
                             if (selected.getName() == null) { // Cancelled
@@ -226,7 +226,7 @@ public final class TradeRoutePanel extends FreeColPanel {
         final Player player = getMyPlayer();
         final Unit u = this.unit;
         final TradeRoute newRoute = igc().newTradeRoute(player);
-        getGUI().showTradeRouteInputPanel(newRoute)
+        getGUI().showTradeRouteInputPanel(newRoute, u)
             .addClosingCallback(() -> {
                     StringTemplate template = null;
                     String name = newRoute.getName();

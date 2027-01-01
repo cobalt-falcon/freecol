@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<goods-types>
+  <!-- Clothing (the coats of the base game) is worth more than cloth, or
+       nobody would make it of cloth. -->
+  <goods-type id="model.goods.coats" preserve="true">
+    <market initial-amount="1000" initial-price="14" price-difference="2"/>
+  </goods-type>
+  <!-- The same, made of cloth.  Counts as coats. -->
+  <goods-type id="model.goods.clothing" is-farmed="false"
+              made-from="model.goods.cloth" stored-as="model.goods.coats"
+              storable="false"/>
+</goods-types>

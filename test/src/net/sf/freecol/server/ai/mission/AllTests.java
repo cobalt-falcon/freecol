@@ -28,6 +28,9 @@ public class AllTests {
     public static Test suite() {
         TestSuite suite = new TestSuite("Test for net.sf.freecol.server.ai.mission");
         //$JUnit-BEGIN$
+        suite.addTestSuite(IndianTradeMissionTest.class);
+        suite.addTestSuite(HireNativesMissionTest.class);
+        suite.addTestSuite(IndianRaidMissionTest.class);
         suite.addTestSuite(PioneeringMissionTest.class);
         suite.addTestSuite(PrivateerMissionTest.class);
         suite.addTestSuite(ScoutingMissionTest.class);

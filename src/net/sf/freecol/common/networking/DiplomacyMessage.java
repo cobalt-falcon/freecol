@@ -172,6 +172,15 @@ public class DiplomacyMessage extends ObjectMessage {
     }
 
     /**
+     * Send the unit that negotiates along, for a player that can not see it.
+     *
+     * @param unit The {@code Unit} to add.
+     */
+    public void addUnit(Unit unit) {
+        appendChild(unit);
+    }
+
+    /**
      * Get the extra {@code Unit}.
      *
      * @return The extra {@code Unit}, or null if none.
@@ -225,18 +234,23 @@ public class DiplomacyMessage extends ObjectMessage {
         final Game game = freeColClient.getGame();
         final DiplomaticTrade agreement = getAgreement();
         final FreeColGameObject our = getOurFCGO(game);
-        final FreeColGameObject other = getOtherFCGO(game);
-        final Unit extraUnit = getExtraUnit();
+        // Somebody aboard a ship is not on our map, so comes along with
+        // the message.  Only to talk with: do not intern.
+        final FreeColGameObject onMap = getOtherFCGO(game),
+            other = (onMap != null) ? onMap : getExtraUnit();
         
-        if (our == null) {
+        // The result matters too when who came with the offer is out of
+        // sight, only a proposal needs both (2026-12-28).
+        final boolean over = agreement != null && agreement.getStatus()
+            != DiplomaticTrade.TradeStatus.PROPOSE_TRADE;
+        if (our == null && !over) {
             logger.warning("Our FCGO omitted from diplomacy message.");
             return;
         }
-        if (other == null) {
+        if (other == null && !over) {
             logger.warning("Other FCGO omitted from diplomacy message.");
             return;
         }
-        if (extraUnit != null) extraUnit.intern();
 
         igc(freeColClient).diplomacyHandler(our, other, agreement);
         clientGeneric(freeColClient);

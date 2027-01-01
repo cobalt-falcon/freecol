@@ -21,6 +21,8 @@ package net.sf.freecol.server.ai;
 
 import java.util.List;
 import java.util.Random;
+import java.util.ArrayList;
+import java.util.HashSet;
 
 import net.sf.freecol.common.model.AbstractUnit;
 import net.sf.freecol.FreeCol;
@@ -28,6 +30,7 @@ import net.sf.freecol.common.io.FreeColRules;
 import net.sf.freecol.common.model.Colony;
 import net.sf.freecol.common.model.Force;
 import net.sf.freecol.common.model.Game;
+import net.sf.freecol.common.model.GoodsType;
 import net.sf.freecol.common.model.Monarch;
 import net.sf.freecol.common.model.Player;
 import net.sf.freecol.common.model.Stance;
@@ -40,6 +43,8 @@ import net.sf.freecol.common.option.GameOptions;
 import net.sf.freecol.common.util.LogBuilder;
 import net.sf.freecol.server.ServerTestHelper;
 import net.sf.freecol.server.control.InGameController;
+import net.sf.freecol.server.ai.mission.DefendSettlementMission;
+import net.sf.freecol.server.ai.mission.UnitSeekAndDestroyMission;
 import net.sf.freecol.server.model.ServerPlayer;
 import net.sf.freecol.server.model.ServerColony;
 import net.sf.freecol.server.model.ServerUnit;
@@ -254,5 +259,228 @@ public class REFTest extends FreeColTestCase {
         Player.makeContact(dutch, french);
         assertTrue("Former common parent must not prevent ordinary independent diplomacy",
             dutch.getMonarch().collectPotentialEnemies().contains(french));
+    }
+
+    private static int count(Force force) {
+        return force.getUnitList().stream().mapToInt(AbstractUnit::getNumber).sum();
+    }
+
+    /** The royal army leaves a small garrison and marches on. */
+    public void testRoyalArmyMarchesOn() {
+        final Game game = ServerTestHelper.startServerGame(
+            getCoastTestMap(spec().getTileType("model.tile.plains"), true));
+        final Specification spec = game.getSpecification();
+        final ServerPlayer rebel = getServerPlayer(game, "model.nation.dutch");
+        rebel.setEntryTile(game.getMap().getTile(19, 8));
+        final Colony[] towns = new Colony[2];
+        for (int i = 0; i < towns.length; i++) {
+            towns[i] = new ServerColony(game, rebel, "Town" + i,
+                game.getMap().getTile(9 - 3 * i, 8 - 4 * i));
+            rebel.addSettlement(towns[i]);
+            towns[i].placeSettlement(true);
+            for (int n = 0; n < 3; n++) {
+                new ServerUnit(game, towns[i].getTile(), rebel,
+                    spec.getUnitType("model.unit.freeColonist"))
+                    .setLocation(towns[i]);
+            }
+        }
+        rebel.setIndependentNationName("Test republic");
+        rebel.changePlayerType(Player.PlayerType.REBEL);
+        final ServerPlayer mother = ServerTestHelper.getInGameController()
+            .createREFPlayer(rebel);
+        mother.exploreMap(true);
+        mother.csChangeStance(Stance.WAR, rebel, true, new ChangeSet());
+        final REFAIPlayer ai
+            = (REFAIPlayer)ServerTestHelper.getServer().getAIPlayer(mother);
+
+        // One town has fallen, 13 men and guns are in it.
+        ((ServerColony)towns[0]).csChangeOwner(mother, true, null, new ChangeSet());
+        assertEquals(mother, towns[0].getOwner());
+        final List<AIUnit> army = new ArrayList<>();
+        for (int i = 0; i < 13; i++) {
+            Unit u = (i < 3)
+                ? new ServerUnit(game, towns[0].getTile(), mother,
+                    spec.getUnitType("model.unit.artillery"))
+                : new ServerUnit(game, towns[0].getTile(), mother,
+                    spec.getUnitType("model.unit.kingsRegular"),
+                    spec.getRole((i < 5) ? "model.role.cavalry"
+                        : "model.role.infantry"));
+            AIUnit au = ai.getAIMain().getAIUnit(u);
+            assertNotNull(au);
+            army.add(au);
+        }
+        ai.commandArmy(new HashSet<>(army), new LogBuilder(0));
+        checkOrders(army, towns, 2);
+
+        // The orders do not change from one turn to the next.
+        final List<Object> before = new ArrayList<>();
+        for (AIUnit au : army) before.add(au.getMission());
+        ai.commandArmy(new HashSet<>(army), new LogBuilder(0));
+        for (int i = 0; i < army.size(); i++) {
+            assertSame(before.get(i), army.get(i).getMission());
+        }
+
+        // Three rebel soldiers near the town keep two more at home.
+        for (int i = 0; i < 3; i++) {
+            new ServerUnit(game, game.getMap().getTile(9, 10), rebel,
+                spec.getUnitType("model.unit.veteranSoldier"),
+                spec.getRole("model.role.soldier"));
+        }
+        mother.invalidateCanSeeTiles();
+        ai.commandArmy(new HashSet<>(army), new LogBuilder(0));
+        int home = 0, raiders = 0;
+        for (AIUnit au : army) {
+            if (au.getMission().getTarget() == towns[0]) home++;
+            if (au.getMission().getTarget() instanceof Unit) raiders++;
+        }
+        assertEquals("Garrison under threat", 4, home);
+        assertEquals("One rider for one group of raiders", 1, raiders);
+
+        // Passengers at sea need their ship, unless they can step ashore.
+        final Unit ship = new ServerUnit(game, game.getMap().getTile(19, 8),
+            mother, spec.getUnitType("model.unit.manOWar"));
+        final Unit aboard = new ServerUnit(game, ship, mother,
+            spec.getUnitType("model.unit.kingsRegular"),
+            spec.getRole("model.role.infantry"));
+        assertTrue(aboard.shouldTakeTransportTo(towns[1]));
+        assertFalse(army.get(5).getUnit().shouldTakeTransportTo(towns[1]));
+        final AIUnit passenger = ai.getAIMain().getAIUnit(aboard);
+        army.add(passenger);
+        ai.commandArmy(new HashSet<>(army), new LogBuilder(0));
+        assertFalse(towns[1].isConnectedPort());
+        assertSame("No enemy port left", towns[0],
+            passenger.getMission().getTarget());
+    }
+
+    private void checkOrders(List<AIUnit> army, Colony[] towns, int garrison) {
+        int home = 0;
+        for (AIUnit au : army) {
+            assertNotNull(au.getMission());
+            if (au.getMission() instanceof DefendSettlementMission) {
+                assertSame(towns[0], au.getMission().getTarget());
+                assertFalse("Foot soldiers stay behind",
+                    au.getUnit().isMounted() || !au.getUnit().isPerson());
+                home++;
+            } else {
+                assertTrue(au.getMission() instanceof UnitSeekAndDestroyMission);
+                assertSame(towns[1], au.getMission().getTarget());
+            }
+        }
+        assertEquals(garrison, home);
+    }
+
+    /** Every crown has its own army, and none shares counters with the rules. */
+    public void testSeparateArmies() {
+        Game game = ServerTestHelper.startServerGame(getTestMap());
+        ServerTestHelper.getServer().ensureEuropeanStates();
+        final Specification spec = game.getSpecification();
+        Player dutch = getServerPlayer(game, "model.nation.dutch");
+        Player french = getServerPlayer(game, "model.nation.french");
+        Force dutchArmy = dutch.getMotherCountry().getMilitaryReserve();
+        Force frenchArmy = french.getMotherCountry().getMilitaryReserve();
+        final int start = count(frenchArmy);
+        final int rules = count(new Force(spec, spec.getUnitList(GameOptions.REF_FORCE), null));
+        assertEquals(rules, start);
+
+        for (int i = 0; i < 20; i++)
+            dutch.getMonarch().addToREF(ServerTestHelper.getServer().getServerRandom());
+        assertEquals(start + 20, count(dutchArmy));
+        assertEquals("French army grew with the Dutch", start, count(frenchArmy));
+        assertEquals("Rules grew with the Dutch", rules,
+            count(new Force(spec, spec.getUnitList(GameOptions.REF_FORCE), null)));
+
+        // Neither may a list handed out, nor the intervention force.
+        frenchArmy.getUnitList().get(0).addToNumber(100);
+        assertEquals(start, count(frenchArmy));
+        final int help = count(french.getMonarch().getInterventionForce());
+        AbstractUnit au = dutch.getMonarch().getInterventionForce().getLandUnitsList().get(0);
+        dutch.getMonarch().getInterventionForce().add(au);
+        assertEquals(help, count(french.getMonarch().getInterventionForce()));
+    }
+
+    /** What a colony pays goes to its own crown only. */
+    public void testCrownTreasury() {
+        Game game = ServerTestHelper.startServerGame(getTestMap());
+        ServerTestHelper.getServer().ensureEuropeanStates();
+        final Specification spec = game.getSpecification();
+        InGameController igc = ServerTestHelper.getInGameController();
+        ServerPlayer dutch = getServerPlayer(game, "model.nation.dutch");
+        ServerPlayer french = getServerPlayer(game, "model.nation.french");
+        Player crown = dutch.getMotherCountry(), other = french.getMotherCountry();
+        assertNotSame(crown, other);
+        crown.setGold(0); other.setGold(0);
+        GoodsType silver = spec.getGoodsType("model.goods.silver");
+
+        // Taxes on sales
+        dutch.setTax(0);
+        dutch.sellInEurope(null, null, silver, 100);
+        assertEquals("No tax, no income", 0, crown.getGold());
+        dutch.setTax(50);
+        int tax = dutch.getMarket().getSalePrice(silver, 100);
+        tax -= (100 - 50) * tax / 100;
+        assertTrue(tax > 0);
+        dutch.sellInEurope(null, null, silver, 100);
+        assertEquals(tax, crown.getGold());
+
+        // Arrears
+        crown.setGold(0); dutch.setGold(1000);
+        dutch.getMarket().setArrears(silver, 700);
+        igc.payArrears(dutch, silver);
+        assertEquals(300, dutch.getGold());
+        assertEquals(700, crown.getGold());
+
+        // The crown's share of a treasure train
+        crown.setGold(0); dutch.setGold(0);
+        Unit train = new ServerUnit(game, dutch.getEurope(), dutch,
+            spec.getUnitType("model.unit.treasureTrain"));
+        train.setTreasureAmount(5000);
+        igc.cashInTreasureTrain(dutch, train);
+        assertTrue(crown.getGold() > 0);
+        assertEquals(5000, dutch.getGold() + crown.getGold());
+        assertEquals("Another crown was paid", 0, other.getGold());
+
+        // Rebels pay nothing
+        crown.setGold(0);
+        dutch.changePlayerType(Player.PlayerType.REBEL);
+        dutch.payCrown(100);
+        assertEquals(0, crown.getGold());
+    }
+
+    /**
+     * Each crown spends its own treasury, at most one unit per turn, and
+     * keeps a war chest of an eighth of its army.
+     */
+    public void testRoyalMuster() {
+        Game game = ServerTestHelper.startServerGame(getTestMap());
+        ServerTestHelper.getServer().ensureEuropeanStates();
+        final Specification spec = game.getSpecification();
+        InGameController igc = ServerTestHelper.getInGameController();
+        Player crown = getServerPlayer(game, "model.nation.dutch").getMotherCountry();
+        Player other = getServerPlayer(game, "model.nation.french").getMotherCountry();
+        final int price = spec.getInteger(GameOptions.REF_UNIT_PRICE);
+        final int start = count(crown.getMilitaryReserve());
+
+        game.setTurn(new Turn(9)); // Not a muster turn, only income
+        final int income = Monarch.getArmyIncome(spec, game.getTurn().getYear());
+        final int chest = price * (start / 8);
+        crown.setGold(chest + 3 * price); other.setGold(0);
+        igc.csRoyalArmies(new ChangeSet());
+        assertEquals(chest + 3 * price + income, crown.getGold());
+        assertEquals(start, count(crown.getMilitaryReserve()));
+
+        game.setTurn(new Turn(10));
+        igc.csRoyalArmies(new ChangeSet());
+        assertEquals(chest + 2 * income, crown.getGold());
+        assertEquals(start + 3, count(crown.getMilitaryReserve()));
+        assertEquals(2 * income, other.getGold());
+        assertEquals(start, count(other.getMilitaryReserve()));
+
+        game.setTurn(new Turn(20));
+        crown.setGold(50 * price);
+        igc.csRoyalArmies(new ChangeSet());
+        assertEquals(start + 13, count(crown.getMilitaryReserve()));
+
+        assertEquals(2 * Monarch.getArmyIncome(spec, 1599), Monarch.getArmyIncome(spec, 1600));
+        assertEquals(8 * Monarch.getArmyIncome(spec, 1599), Monarch.getArmyIncome(spec, 1750));
     }
 }

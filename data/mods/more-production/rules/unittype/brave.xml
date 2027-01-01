@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<unit-types>
+  <!-- On top of the one drink of the base game: a steady demand. -->
+  <unit-type id="model.unit.brave" preserve="true">
+    <consumes id="model.goods.rum" value="2"/>
+  </unit-type>
+</unit-types>

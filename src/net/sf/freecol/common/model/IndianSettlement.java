@@ -21,7 +21,6 @@ package net.sf.freecol.common.model;
 
 import static net.sf.freecol.common.util.CollectionUtils.accumulateToMap;
 import static net.sf.freecol.common.util.CollectionUtils.any;
-import static net.sf.freecol.common.util.CollectionUtils.cacheInt;
 import static net.sf.freecol.common.util.CollectionUtils.count;
 import static net.sf.freecol.common.util.CollectionUtils.descendingIntegerComparator;
 import static net.sf.freecol.common.util.CollectionUtils.first;
@@ -29,8 +28,7 @@ import static net.sf.freecol.common.util.CollectionUtils.flatten;
 import static net.sf.freecol.common.util.CollectionUtils.forEachMapEntry;
 import static net.sf.freecol.common.util.CollectionUtils.isNotNull;
 import static net.sf.freecol.common.util.CollectionUtils.iterable;
-import static net.sf.freecol.common.util.CollectionUtils.mapEntriesByValue;
-import static net.sf.freecol.common.util.CollectionUtils.maximize;
+import static net.sf.freecol.common.util.CollectionUtils.none;
 import static net.sf.freecol.common.util.CollectionUtils.sort;
 import static net.sf.freecol.common.util.CollectionUtils.sum;
 import static net.sf.freecol.common.util.CollectionUtils.transform;
@@ -40,12 +38,13 @@ import static net.sf.freecol.common.util.RandomUtils.randomInt;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map.Entry;
 import java.util.Random;
+import java.util.Set;
 import java.util.function.Function;
 import java.util.function.Predicate;
-import java.util.function.ToIntFunction;
 import java.util.logging.Logger;
 import java.util.stream.Collectors;
 
@@ -77,9 +76,6 @@ public class IndianSettlement extends Settlement implements TradeLocation {
     };
 
 
-    /** The production fudge factor. */
-    public static final double NATIVE_PRODUCTION_EFFICIENCY = 0.67;
-
     /** The maximum number of wanted goods. */
     public static final int WANTED_GOODS_COUNT = 3;
 
@@ -93,6 +89,9 @@ public class IndianSettlement extends Settlement implements TradeLocation {
     public static final int TRADE_MINIMUM_PRICE = 3;
 
     public static final int GOODS_BASE_PRICE = 12;
+
+    /** The least they ask for raw goods and food, as part of the base price. */
+    private static final int RAW_WORK = 3, FOOD_WORK = 6;
 
     /** The amount of goods a brave can produce a single turn. */
     //private static final int WORK_AMOUNT = 5;
@@ -137,6 +136,14 @@ public class IndianSettlement extends Settlement implements TradeLocation {
     protected final java.util.Map<Player, ContactLevel> contactLevels
         = new HashMap<>();
 
+    /** How much each player bothers these people.  Server only. */
+    private final java.util.Map<Player, Annoyance> annoyances
+        = new HashMap<>();
+
+    /** The number of the turn a player last saw the alarm towards it. */
+    private final java.util.Map<Player, Integer> alarmTurns
+        = new java.util.concurrent.ConcurrentHashMap<>();
+
     /** Units that belong to this settlement. */
     protected final List<Unit> ownedUnits = new ArrayList<>();
 
@@ -154,13 +161,9 @@ public class IndianSettlement extends Settlement implements TradeLocation {
      */
     private String settlementSize = null;
 
-    /**
-     * How well the settlement is doing (2026-12-13): rises with plenty of
-     * people, food and tribal gold, falls with long hunger and no gold.
-     * At the top it grows a size (or, when large, sends people out to
-     * found a new camp); at the bottom it shrinks a size.  Server only.
-     */
-    private int prosperity = 0;
+    /** The division of the work, for the turn and people below. */
+    private NativeWork work = null;
+    private int workTurn = -1, workers = -1;
 
     /** Last observed size, kept in client and fog-of-war copies. */
     private String appearanceSize;
@@ -195,16 +198,6 @@ public class IndianSettlement extends Settlement implements TradeLocation {
      */
     public boolean hasSettlementSize() {
         return settlementSize != null;
-    }
-
-    /** @return The prosperity counter. */
-    public int getProsperity() {
-        return prosperity;
-    }
-
-    /** @param prosperity The new prosperity counter. */
-    public void setProsperity(int prosperity) {
-        this.prosperity = prosperity;
     }
 
     /**
@@ -252,7 +245,9 @@ public class IndianSettlement extends Settlement implements TradeLocation {
     }
 
     /**
-     * The population a settlement of a size grows to at most.
+     * The population a settlement of a size starts with at most.  A camp
+     * with more people is a village, and a village with more a city; a
+     * city has no limit.
      *
      * @param size The size.
      * @return The maximum population.
@@ -295,7 +290,7 @@ public class IndianSettlement extends Settlement implements TradeLocation {
         return minimumPopulationOf(getSettlementSize());
     }
 
-    /** @return The maximum population of this settlement. */
+    /** @return The most people this settlement starts with. */
     public int getMaximumPopulation() {
         return maximumPopulationOf(getSettlementSize());
     }
@@ -317,6 +312,208 @@ public class IndianSettlement extends Settlement implements TradeLocation {
         if (appearanceSize != null) return appearanceSize;
         return (getType() == null) ? SMALL : legacySize(getType());
     }
+
+    /**
+     * How much people have hunted around here: one for each of them in
+     * a turn.  It makes nomads move on.
+     */
+    private int hunted = 0;
+
+    /** How long the people killed in attacks count, in turns. */
+    public static final int FALLEN_TURNS = 10;
+
+    /** The turns in which people were killed here in an attack. */
+    private final List<Integer> fallen = new ArrayList<>();
+
+    /** What the people gather first, and who works where, if told so. */
+    private NativeWork.Focus workFocus = NativeWork.Focus.NONE;
+    private final java.util.Map<String, String> fixedWork = new HashMap<>();
+
+    /**
+     * Somebody was killed here in an attack.
+     *
+     * @param turn The number of the turn.
+     */
+    public void addFallen(int turn) {
+        this.fallen.removeIf(t -> t <= turn - FALLEN_TURNS);
+        this.fallen.add(turn);
+    }
+
+    /**
+     * How many people were killed here lately?
+     *
+     * @param turn The number of the turn it is.
+     * @return The number of people.
+     */
+    public int getFallen(int turn) {
+        return (int)this.fallen.stream().filter(t -> t > turn - FALLEN_TURNS)
+            .count();
+    }
+
+    /**
+     * Is this a place for a native settlement, as far as they know?
+     *
+     * @param owner The native {@code Player}.
+     * @param tile The {@code Tile}.
+     * @param leaving A settlement that is leaving (ignored), or null.
+     * @return True if so.
+     */
+    public static boolean canFoundAt(Player owner, Tile tile,
+                                     IndianSettlement leaving) {
+        final Tile known = tile.getKnownTile(owner);
+        if (known == null || !known.isExplored() || !tile.isLand()
+            || !tile.getType().canSettle()
+            || known.hasSettlement() || known.hasLostCityRumour()) return false;
+        for (Tile n : tile.getSurroundingTiles(1, 3)) {
+            final Settlement s = n.getKnownSettlement(owner);
+            if (s != null && (leaving == null
+                    || !leaving.getId().equals(s.getId()))) return false;
+        }
+        for (Tile n : tile.getSurroundingTiles(0, 1)) {
+            final Tile view = n.getKnownTile(owner);
+            if (view != null && view.getOwner() != null
+                && view.getOwner() != owner) return false;
+        }
+        return true;
+    }
+
+    /**
+     * What should the people gather first?  Only somebody who plays the
+     * nation says so.
+     *
+     * @return The {@code NativeWork.Focus}, never null.
+     */
+    public NativeWork.Focus getWorkFocus() { return this.workFocus; }
+
+    /**
+     * Set what the people should gather first.
+     *
+     * @param focus The {@code NativeWork.Focus}, or null for no wish.
+     */
+    public synchronized void setWorkFocus(NativeWork.Focus focus) {
+        this.workFocus = (focus == null) ? NativeWork.Focus.NONE : focus;
+        resetWork();
+    }
+
+    /**
+     * Where was this inhabitant told to work?
+     *
+     * @param unit The {@code Unit}.
+     * @return The {@code Tile}, or null if they choose themselves.
+     */
+    public Tile getFixedWork(Unit unit) {
+        final String id = this.fixedWork.get(unit.getId());
+        return (id == null) ? null
+            : getGame().getFreeColGameObject(id, Tile.class);
+    }
+
+    /**
+     * Tell an inhabitant where to work.  Who worked there goes elsewhere.
+     *
+     * @param unit The {@code Unit}.
+     * @param tile The {@code Tile}, or null to let them choose.
+     */
+    public synchronized void setFixedWork(Unit unit, Tile tile) {
+        this.fixedWork.remove(unit.getId());
+        if (tile != null) {
+            this.fixedWork.values().remove(tile.getId());
+            this.fixedWork.put(unit.getId(), tile.getId());
+        }
+        resetWork();
+    }
+
+    /** @return Everybody that belongs here, at home or not. */
+    public Set<Unit> getPeople() {
+        final Set<Unit> ret = new LinkedHashSet<>(getOwnedUnitList());
+        ret.addAll(getUnitList());
+        return ret;
+    }
+
+    /**
+     * Is there land enough here for more people?
+     *
+     * @param more How many come to live here.
+     * @return True if everybody can work.
+     */
+    public boolean hasRoomFor(int more) {
+        final Player owner = getOwner();
+        final int people = getPeople().size() + more,
+            radius = radiusOf(getSizeFor(people));
+        return count(getTile().getSurroundingTiles(1, radius),
+            t -> NativeWork.canWork(this, t)
+                || (t.isLand() && t.getOwningSettlement() == null
+                    && !t.isOccupied()
+                    && (t.getOwner() == null || t.getOwner() == owner))) >= people;
+    }
+
+    /**
+     * Do the people give up?  When more than half of them were killed here
+     * lately, those that are left leave.
+     *
+     * @param killed How many are killed right now.
+     * @param gone How many are taken along right now.
+     * @return True if so.
+     */
+    public boolean givesUp(int killed, int gone) {
+        return getFallen(getGame().getTurn().getNumber()) + killed
+            > getPeople().size() - killed - gone;
+    }
+
+    /**
+     * Who speaks for this settlement: the chief of the nation in the
+     * capital, or else its own leader.
+     *
+     * @return A label, with the name of the nation in it.
+     */
+    public StringTemplate getLeaderLabel() {
+        return (isCapital()) ? getOwner().getChiefOfLabel()
+            : StringTemplate.template("nativeLeader.village")
+                .addName("%settlement%", getName())
+                .addStringTemplate("%nation%", getOwner().getNationLabel());
+    }
+
+    /** @return The same, for a text that names the settlement already. */
+    public StringTemplate getShortLeaderLabel() {
+        return (isCapital()) ? getOwner().getChiefLabel()
+            : StringTemplate.key("nativeLeader.here");
+    }
+
+    /** @return How much people have hunted around here. */
+    public int getHunted() { return this.hunted; }
+
+    /** @param hunted How much people have hunted around here. */
+    public void setHunted(int hunted) { this.hunted = hunted; }
+
+    /** How many horses a settlement breeds in a turn at most. */
+    public static final int MAX_HORSES_PER_TURN = 2;
+
+    /**
+     * The size that goes with a number of people.  A settlement grows
+     * when it has more than its size holds, and shrinks when it has
+     * fewer than its size begins with.
+     *
+     * @param people The number of people that belong to the settlement.
+     * @return The size: small, medium or large.
+     */
+    public String getSizeFor(int people) {
+        String size = getSettlementSize();
+        if (SMALL.equals(size) && people > maximumPopulationOf(SMALL)) {
+            size = MEDIUM;
+        }
+        if (MEDIUM.equals(size) && people > maximumPopulationOf(MEDIUM)) {
+            size = LARGE;
+        }
+        if (LARGE.equals(size) && people < minimumPopulationOf(LARGE)) {
+            size = MEDIUM;
+        }
+        if (MEDIUM.equals(size) && people < minimumPopulationOf(MEDIUM)) {
+            size = SMALL;
+        }
+        return size;
+    }
+
+    /** Do not generate conversion events further than this from a colony. */
+    public static final int MAX_CONVERT_DISTANCE = 10;
 
     /** Used for monitoring the progress towards creating a convert. */
     protected int convertProgress = 0;
@@ -387,6 +584,15 @@ public class IndianSettlement extends Settlement implements TradeLocation {
         synchronized (this.ownedUnits) {
             return new ArrayList<>(this.ownedUnits);
         }
+    }
+
+    /**
+     * Get the braves of this settlement who are not at home.
+     *
+     * @return A list of {@code Unit}s.
+     */
+    public List<Unit> getAwayUnits() {
+        return transform(getOwnedUnitList(), u -> u.getLocation() != this);
     }
 
     /**
@@ -557,6 +763,62 @@ public class IndianSettlement extends Settlement implements TradeLocation {
      */
     public int getConvertProgress() {
         return convertProgress;
+    }
+
+    /**
+     * How much closer the missionary brings the next convert each turn.
+     *
+     * @return The progress in a turn, 0 without a missionary.
+     */
+    public float getConvertRate() {
+        final Unit missionary = getMissionary();
+        if (missionary == null) return 0.0f;
+        final Turn turn = getGame().getTurn();
+        final Tension tension = getAlarm(missionary.getOwner());
+        // The convert rate increases by a percentage of the current alarm.
+        final int alarm = (tension == null) ? 0
+            : Math.min(tension.getValue(), Tension.TENSION_MAX);
+        return missionary.apply(missionary.getType().getSkill(), turn,
+                                Modifier.CONVERSION_SKILL)
+            + (missionary.apply(alarm, turn, Modifier.CONVERSION_ALARM_RATE)
+                - alarm);
+    }
+
+    /**
+     * How many turns until the next convert, if nothing changes?
+     *
+     * @return The number of turns, or -1 if there is no progress.
+     */
+    public int getTurnsToConvert() {
+        final float rate = getConvertRate();
+        final int step = (int)Math.floor(rate); // Kept in whole points
+        final float left = getConvertThreshold() - getConvertProgress() - rate;
+        return (rate <= 0.0f) ? -1
+            : (left <= 0.0f) ? 1
+            : (step <= 0) ? -1
+            : 1 + (int)Math.ceil(left / step);
+    }
+
+    /**
+     * Are there enough people left for one to leave with the missionary?
+     *
+     * @return True if so.
+     */
+    public boolean canSpareConvert() {
+        return getUnitCount() + getTile().getUnitCount() > 2;
+    }
+
+    /**
+     * The settlement converts from here would go to.
+     *
+     * @return The {@code Settlement} of the missionary's owner, or null
+     *     if there is none close enough.
+     */
+    public Settlement getConvertDestination() {
+        final Unit missionary = getMissionary();
+        return (missionary == null) ? null
+            : getTile().getNearestSettlement(missionary.getOwner(),
+                                             MAX_CONVERT_DISTANCE, true);
     }
 
     /**
@@ -875,6 +1137,19 @@ public class IndianSettlement extends Settlement implements TradeLocation {
     }
 
     /**
+     * What do braves from here want when they attack a player?  In
+     * peacetime only the hateful want to destroy, others come for loot.
+     *
+     * @param player The {@code Player} they attack.
+     * @return True if they only come for loot.
+     */
+    public boolean comesForLoot(Player player) {
+        final Tension tension = getAlarm(player);
+        return !getOwner().atWarWith(player) && (tension == null
+            || tension.getLevel() != Tension.Level.HATEFUL);
+    }
+
+    /**
      * Gets the alarm level towards the given player.
      *
      * @param player The {@code Player} to get the alarm level for.
@@ -899,6 +1174,63 @@ public class IndianSettlement extends Settlement implements TradeLocation {
         synchronized (this.alarm) {
             this.alarm.put(player, newAlarm);
         }
+    }
+
+    /**
+     * How much does a player bother these people?  Only on the server.
+     *
+     * @param player The {@code Player}.
+     * @return The {@code Annoyance}, null if there never was any.
+     */
+    public Annoyance getAnnoyance(Player player) {
+        return this.annoyances.get(player);
+    }
+
+    /**
+     * Set how much a player bothers these people.
+     *
+     * @param player The {@code Player}.
+     * @param annoyance The {@code Annoyance}, or null for none.
+     */
+    public void setAnnoyance(Player player, Annoyance annoyance) {
+        if (annoyance == null) {
+            this.annoyances.remove(player);
+        } else {
+            this.annoyances.put(player, annoyance);
+        }
+    }
+
+    /**
+     * Does a player know the alarm as it is now, by sight or from a
+     * missionary?
+     *
+     * @param player The {@code Player}.
+     * @return True if so.
+     */
+    public boolean isAlarmCurrent(Player player) {
+        return player.owns(this) || hasMissionary(player)
+            || player.canSee(getTile());
+    }
+
+    /**
+     * Since when does a player know the alarm?
+     *
+     * @param player The {@code Player}.
+     * @return The number of the turn, or -1 if that was not kept.
+     */
+    public int getAlarmTurn(Player player) {
+        final Integer turn = this.alarmTurns.get(player);
+        return (turn == null) ? -1 : turn;
+    }
+
+    /**
+     * A player knows the alarm in a turn.
+     *
+     * @param player The {@code Player}.
+     * @param turn The number of the turn.
+     */
+    public void setAlarmTurn(Player player, int turn) {
+        this.alarmTurns.put(player, turn);
     }
 
     /**
@@ -931,7 +1263,7 @@ public class IndianSettlement extends Settlement implements TradeLocation {
     public String getAlarmLevelKey(Player player) {
         return (!player.hasContacted(owner))
             ? "model.indianSettlement.tension.wary"
-            : (!hasContacted(player))
+            : (!hasContacted(player) || getAlarm(player) == null)
             ? "model.indianSettlement.tension.unknown"
             : getAlarm(player).getNameKey();
     }
@@ -1028,6 +1360,7 @@ public class IndianSettlement extends Settlement implements TradeLocation {
             : 100;
         // Do not simplify with *=, we want the integer truncation.
         price = wantedBonus * price / wantedBase;
+        price = price * NativeCharacter.of(getOwner()).getPayPercent(type) / 100;
 
         logger.finest("Full price(" + amount + " " + type + ")"
                       + " -> " + price);
@@ -1091,7 +1424,7 @@ public class IndianSettlement extends Settlement implements TradeLocation {
      * @param type The {@code GoodsType}.
      * @return The amount of goods wanted.
      */
-    protected int getWantedGoodsAmount(GoodsType type) {
+    public int getWantedGoodsAmount(GoodsType type) {
         if (getUnitCount() <= 0) return 0;
 
         final Specification spec = getSpecification();
@@ -1101,7 +1434,9 @@ public class IndianSettlement extends Settlement implements TradeLocation {
 
         if (type.getMilitary()) { // Retain enough goods to fully arm
             return sum(getOwnedUnitList(),
-                       u -> !militaryRoles.contains(u.getRole()),
+                       u -> !militaryRoles.contains(u.getRole())
+                           || none(u.getRole().getRequiredGoodsList(),
+                                   ag -> ag.getType().getMilitary()),
                        u -> AbstractGoods.getCount(type, 
                            u.getGoodsDifference(first(militaryRoles), 1)));
         }
@@ -1184,6 +1519,8 @@ public class IndianSettlement extends Settlement implements TradeLocation {
         // - military goods at double value
         // - trade goods at +50%
         // - add another point if the goods can not be produced
+        // - what they gather is never worth less than their work, however
+        //   much of it they have (2026-12-27)
         int price = amount + Math.max(0, 11 * getPriceToBuy(type, amount) / 10);
         if (type.getMilitary()) {
             price = Math.max(price, amount * full * 2);
@@ -1193,9 +1530,15 @@ public class IndianSettlement extends Settlement implements TradeLocation {
             GoodsType raw = type.getInputType();
             if (raw != null && getMaximumProduction(raw) == 0) {
                 price += amount;
+            } else if (raw == null) {
+                price = Math.max(price, amount * full
+                    / ((type.isFoodType()) ? FOOD_WORK : RAW_WORK));
             }
         }
-        return price;
+        if (type.isNativeGathered()) { // They know what these are worth
+            price = Math.max(price, (amount * type.getInitialSellPrice() + 1) / 2);
+        }
+        return price * NativeCharacter.of(getOwner()).getAskPercent(type) / 100;
     }
 
     /**
@@ -1212,7 +1555,7 @@ public class IndianSettlement extends Settlement implements TradeLocation {
     /**
      * Gets the goods this settlement is willing to sell.
      *
-     * Sell new world goods first, then by decreasing price, then
+     * Sell new world and gathered goods first, then by decreasing price, then
      * decreasing amount.
      *
      * @param unit An optional {@code Unit} that is trading.
@@ -1247,29 +1590,13 @@ public class IndianSettlement extends Settlement implements TradeLocation {
             .reversed();
         final Comparator<Goods> exportGoodsComparator
             = Comparator.comparingInt((Goods g) ->
-                    (g.getType().isNewWorldGoodsType()) ? 0 : 1)
+                    (g.getType().isNewWorldGoodsType()
+                        || g.getType().isNativeGathered()) ? 0 : 1)
                 .thenComparing(salePriceComparator)
                 .thenComparing(AbstractGoods.descendingAmountComparator);
         return sort(result, exportGoodsComparator);
     }
 
-
-    /**
-     * Allows spread of horses and arms between settlements
-     *
-     * @param is The other {@code IndianSettlement} to trade with.
-     */
-    public void tradeGoodsWithSettlement(IndianSettlement is) {
-        final Specification spec = getSpecification();
-        for (GoodsType gt : transform(spec.getGoodsTypeList(),
-                                      GoodsType::getMilitary)) {
-            int goodsInStock = getGoodsCount(gt);
-            if (goodsInStock <= 50) continue; // FIXME: magic number
-            int goodsTraded = goodsInStock / 2;
-            is.addGoods(gt, goodsTraded);
-            this.removeGoods(gt, goodsTraded);
-        }
-    }
 
     /**
      * Gets the maximum possible production of the given type of goods.
@@ -1282,8 +1609,44 @@ public class IndianSettlement extends Settlement implements TradeLocation {
         return sum(getTile().getSurroundingTiles(0, getRadius()),
             t -> t.getOwningSettlement() == null
                 || t.getOwningSettlement() == this,
-            // FIXME: make unitType brave
-            t -> t.getPotentialProduction(goodsType, null));
+            t -> getTileYield(t, goodsType));
+    }
+
+    /**
+     * Who works where this turn.
+     *
+     * @return The {@code NativeWork}, made anew each turn and when people
+     *     come or go.
+     */
+    public final synchronized NativeWork getWork() {
+        final int turn = getGame().getTurn().getNumber(), n = getUnitCount();
+        if (this.work == null || this.workTurn != turn || this.workers != n) {
+            this.work = new NativeWork(this);
+            this.workTurn = turn;
+            this.workers = n;
+        }
+        return this.work;
+    }
+
+    /** Divide the work anew. */
+    public final synchronized void resetWork() {
+        this.work = null;
+    }
+
+    /**
+     * What a tile gives this settlement in a turn.  Natives have no
+     * workers on their tiles, so it is what the tile gives by itself,
+     * except for the goods they are said to gather.
+     *
+     * @param tile The {@code Tile} to check.
+     * @param goodsType The {@code GoodsType} to look for.
+     * @return The amount of goods.
+     */
+    int getTileYield(Tile tile, GoodsType goodsType) {
+        return tile.getPotentialProduction(goodsType,
+            (goodsType.isNativeGathered())
+                ? getSpecification().getDefaultUnitType(getOwner())
+                : null);
     }
 
 
@@ -1307,8 +1670,12 @@ public class IndianSettlement extends Settlement implements TradeLocation {
                                 GoodsContainer.CARGO_SIZE)));
 
         int wantedIndex = 0;
+        // At the same price, what they use most
+        final Comparator<Entry<GoodsType, Integer>> dearest
+            = Entry.comparingByValue(descendingIntegerComparator);
         for (Entry<GoodsType, Integer> e
-                 : mapEntriesByValue(prices, descendingIntegerComparator)) {
+                 : sort(prices.entrySet(), dearest.thenComparing(
+                     Comparator.comparingInt(x -> -getConsumptionOf(x.getKey()))))) {
             if (!validWantedGoodsIndex(wantedIndex)) break;
             if (e.getValue() <= GoodsContainer.CARGO_SIZE
                 * TRADE_MINIMUM_PRICE) break;
@@ -1320,28 +1687,6 @@ public class IndianSettlement extends Settlement implements TradeLocation {
         }
     }
 
-    /**
-     * Chooses a type of goods for some of the natives in a settlement
-     * to manufacture.
-     * Simple rule: choose the refined goods that is the greatest shortage
-     * for which there is a surplus of the raw material.
-     *
-     * @return A {@code GoodsType} to manufacture, or null if
-     *      none suitable.
-     */
-    private GoodsType goodsToMake() {
-        final ToIntFunction<GoodsType> deficit = cacheInt(gt ->
-            getWantedGoodsAmount(gt) - getGoodsCount(gt));
-        final Predicate<GoodsType> goodsPred = gt ->
-            gt.isRawMaterial()
-                && gt.getOutputType() != null
-                && !gt.getOutputType().isBreedable()
-                && gt.getOutputType().isStorable()
-                && deficit.applyAsInt(gt) < 0
-                && deficit.applyAsInt(gt.getOutputType()) > 0;
-        final Comparator<GoodsType> comp = Comparator.comparingInt(deficit);
-        return maximize(getSpecification().getGoodsTypeList(), goodsPred, comp);
-    }
 
     /**
      * Gets a random goods gift from this settlement.
@@ -1377,6 +1722,11 @@ public class IndianSettlement extends Settlement implements TradeLocation {
                     t -> t.getSortedAutoPotential().stream()))) {
             accumulateToMap(goodsMap, ag.getType().getStoredAs(),
                             ag.getAmount(), (a, b) -> a + b);
+        }
+        for (GoodsType gt : transform(getSpecification().getGoodsTypeList(),
+                                      GoodsType::isNativeGathered)) {
+            int n = sum(getOwnedTiles(), t -> getTileYield(t, gt));
+            if (n > 0) accumulateToMap(goodsMap, gt.getStoredAs(), n, (a, b) -> a + b);
         }
         double d = randomInt(logger, "Goods at " + getName(), random, 10)
             * 0.1 + 1.0;
@@ -1656,39 +2006,7 @@ public class IndianSettlement extends Settlement implements TradeLocation {
      */
     @Override
     public int getTotalProductionOf(GoodsType type) {
-        if (type.isRefined()) {
-            if (type != goodsToMake()) return 0;
-            // Pretend 1/3 of the units present make the item with
-            // basic production of 3.
-            return getUnitCount();
-        }
-
-        int tiles = 0;
-        int potential = 0;
-        for (Tile wt : transform(getOwnedTiles(),
-                                 t -> t != getTile() && !t.isOccupied())) {
-            // FIXME: make unitType brave
-            potential += wt.getPotentialProduction(type, null);
-            tiles++;
-        }
-
-        // When a native settlement has more tiles than units, pretend
-        // that they produce from their entire area at reduced
-        // efficiency.
-        if (tiles > getUnitCount()) {
-            potential = (int)(potential * (double)getUnitCount() / tiles);
-        }
-
-        // Raw production is too generous, apply a fudge factor to reduce it
-        // a bit for the non-food cases.
-        if (!type.isFoodType()) {
-            potential = (int)Math.round(potential
-                * NATIVE_PRODUCTION_EFFICIENCY);
-        }
-
-        // But always add full potential of the center tile.
-        potential += getTile().getPotentialProduction(type, null);
-        return potential;
+        return getWork().getMade(type);
     }
 
     /**
@@ -1696,8 +2014,9 @@ public class IndianSettlement extends Settlement implements TradeLocation {
      */
     public boolean hasContacted(Player player) {
         return player != null
-            && (player.isIndian()
-                || getContactLevel(player) != ContactLevel.UNCONTACTED);
+            && ((player.isIndian())
+                ? player == owner || owner.hasContacted(player)
+                : getContactLevel(player) != ContactLevel.UNCONTACTED);
     }
 
     /**
@@ -1706,7 +2025,7 @@ public class IndianSettlement extends Settlement implements TradeLocation {
     public StringTemplate getAlarmLevelLabel(Player player) {
         String key = (!player.hasContacted(owner))
             ? "model.indianSettlement.tension.wary"
-            : (!hasContacted(player))
+            : (!hasContacted(player) || getAlarm(player) == null)
             ? "model.indianSettlement.tension.unknown"
             : "model.indianSettlement." + getAlarm(player).getKey();
         return StringTemplate.template(key)
@@ -1821,14 +2140,35 @@ public class IndianSettlement extends Settlement implements TradeLocation {
             }
         }
         this.setOwnedUnitList(game.updateRef(o.getOwnedUnitList()));
-        this.missionary = game.update(o.getMissionary(), false);
+        // They may have come before this settlement was known
+        for (Unit u : getOwnedUnitList()) {
+            if (u.getHomeIndianSettlement() == null) u.setHomeIndianSettlement(this);
+        }
+        // Allow creation, the missionary might be first seen here
+        this.missionary = game.update(o.getMissionary(), true);
         this.appearanceSize = o.getAppearanceSize();
         if (o.hasSettlementSize()) this.settlementSize = o.getSettlementSize();
-        this.prosperity = o.getProsperity();
         this.convertProgress = o.getConvertProgress();
+        this.hunted = o.getHunted();
+        this.fallen.clear();
+        this.fallen.addAll(o.fallen);
+        this.workFocus = o.workFocus;
+        this.fixedWork.clear();
+        this.fixedWork.putAll(o.fixedWork);
+        resetWork();
         this.lastTribute = o.getLastTribute();
         this.mostHated = o.getMostHated();
-        this.setAlarm(o.getAlarm());
+        // Not the same objects: a copy is what somebody saw at the time
+        final java.util.Map<Player, Tension> alarms = new HashMap<>();
+        for (Entry<Player, Tension> e : o.getAlarm().entrySet()) {
+            alarms.put(game.updateRef(e.getKey()),
+                       new Tension(e.getValue().getValue()));
+        }
+        this.setAlarm(alarms);
+        this.alarmTurns.clear();
+        for (Entry<Player, Integer> e : o.alarmTurns.entrySet()) {
+            this.alarmTurns.put(game.updateRef(e.getKey()), e.getValue());
+        }
         this.setGoodsForSale(o.getGoodsForSale());
         return true;
     }
@@ -1837,10 +2177,15 @@ public class IndianSettlement extends Settlement implements TradeLocation {
     // Serialization
 
     private static final String ALARM_TAG = "alarm";
+    private static final String ANNOYANCE_TAG = "annoyance";
+    private static final String TURN_TAG = "turn";
     private static final String APPEARANCE_SIZE_TAG = "appearanceSize";
     private static final String SETTLEMENT_SIZE_TAG = "settlementSize";
-    private static final String PROSPERITY_TAG = "prosperity";
     private static final String CONTACT_LEVEL_TAG = "contactLevel";
+    private static final String HUNTED_TAG = "hunted";
+    private static final String FALLEN_TAG = "fallen";
+    private static final String FIXED_WORK_TAG = "fixedWork";
+    private static final String WORK_FOCUS_TAG = "workFocus";
     private static final String CONVERT_PROGRESS_TAG = "convertProgress";
     private static final String LAST_TRIBUTE_TAG = "lastTribute";
     private static final String LEVEL_TAG = "level";
@@ -1867,7 +2212,6 @@ public class IndianSettlement extends Settlement implements TradeLocation {
         }
         final ContactLevel cl = getContactLevel(xw.getClientPlayer());
         final boolean full = xw.validFor(getOwner());
-        if (full && prosperity != 0) xw.writeAttribute(PROSPERITY_TAG, prosperity);
         
         // Delegated from Settlement
         String name = getName();
@@ -1879,6 +2223,22 @@ public class IndianSettlement extends Settlement implements TradeLocation {
             xw.writeAttribute(LAST_TRIBUTE_TAG, lastTribute);
 
             xw.writeAttribute(CONVERT_PROGRESS_TAG, convertProgress);
+
+            if (hunted != 0) xw.writeAttribute(HUNTED_TAG, hunted);
+
+            if (workFocus != NativeWork.Focus.NONE) {
+                xw.writeAttribute(WORK_FOCUS_TAG, workFocus);
+            }
+            if (!fixedWork.isEmpty()) {
+                xw.writeAttribute(FIXED_WORK_TAG, fixedWork.entrySet().stream()
+                    .map(e -> e.getKey() + " " + e.getValue())
+                    .collect(Collectors.joining(" ")));
+            }
+
+            if (!fallen.isEmpty()) {
+                xw.writeAttribute(FALLEN_TAG, fallen.stream()
+                    .map(String::valueOf).collect(Collectors.joining(" ")));
+            }
         }
 
         if (full // Other fields visible from visiting
@@ -1893,8 +2253,10 @@ public class IndianSettlement extends Settlement implements TradeLocation {
                 if (gt != null) xw.writeAttribute(WANTED_GOODS_TAG + i, gt);
             }
 
+            // What they think of others takes a missionary to find out
             final Player hated = getMostHated();
-            if (hated != null) xw.writeAttribute(MOST_HATED_TAG, hated);
+            if (hated != null && (full
+                    || hasMissionary(xw.getClientPlayer()))) xw.writeAttribute(MOST_HATED_TAG, hated);
         }
     }
 
@@ -1932,7 +2294,23 @@ public class IndianSettlement extends Settlement implements TradeLocation {
 
                 xw.writeAttribute(VALUE_TAG, getAlarm(p).getValue());
 
+                if (alarmTurns.containsKey(p)) {
+                    xw.writeAttribute(TURN_TAG, getAlarmTurn(p));
+                }
+
                 xw.writeEndElement();
+            }
+
+            if (xw.validForSave()) {
+                for (Player p : sort(this.annoyances.keySet())) {
+                    xw.writeStartElement(ANNOYANCE_TAG);
+
+                    xw.writeAttribute(PLAYER_TAG, p);
+
+                    xw.writeAttribute(VALUE_TAG, getAnnoyance(p).write());
+
+                    xw.writeEndElement();
+                }
             }
 
             for (Unit unit : sort(this.ownedUnits)) {
@@ -1957,13 +2335,24 @@ public class IndianSettlement extends Settlement implements TradeLocation {
                 xw.writeEndElement();
             }
 
-            final Tension alarm = getAlarm(client);
+            // Under the fog of war, what the player saw last
+            final boolean current = isAlarmCurrent(client);
+            final Settlement view = (current) ? null
+                : getTile().getKnownSettlement(client);
+            final IndianSettlement known = (view instanceof IndianSettlement)
+                ? (IndianSettlement)view : this;
+            final Tension alarm = known.getAlarm(client);
             if (alarm != null) {
                 xw.writeStartElement(ALARM_TAG);
 
                 xw.writeAttribute(PLAYER_TAG, client);
 
                 xw.writeAttribute(VALUE_TAG, alarm.getValue());
+
+                final int turn = (current)
+                    ? getGame().getTurn().getNumber()
+                    : known.getAlarmTurn(client);
+                if (turn >= 0) xw.writeAttribute(TURN_TAG, turn);
 
                 xw.writeEndElement();
             }
@@ -1980,13 +2369,27 @@ public class IndianSettlement extends Settlement implements TradeLocation {
         appearanceSize = isSize(visibleSize) ? visibleSize : null;
         String size = xr.getAttribute(SETTLEMENT_SIZE_TAG, (String)null);
         settlementSize = isSize(size) ? size : null;
-        prosperity = xr.getAttribute(PROSPERITY_TAG, 0);
 
         final Specification spec = getSpecification();
 
         lastTribute = xr.getAttribute(LAST_TRIBUTE_TAG, 0);
 
         convertProgress = xr.getAttribute(CONVERT_PROGRESS_TAG, 0);
+
+        hunted = xr.getAttribute(HUNTED_TAG, 0);
+
+        workFocus = xr.getAttribute(WORK_FOCUS_TAG, NativeWork.Focus.class,
+                                    NativeWork.Focus.NONE);
+        fixedWork.clear();
+        final String[] fixed = xr.getAttribute(FIXED_WORK_TAG, "").split(" ");
+        for (int i = 0; i + 1 < fixed.length; i += 2) {
+            fixedWork.put(fixed[i], fixed[i+1]);
+        }
+
+        fallen.clear();
+        for (String s : xr.getAttribute(FALLEN_TAG, "").split(" ")) {
+            if (s.matches("\\d{1,9}")) fallen.add(Integer.valueOf(s));
+        }
 
         learnableSkill = xr.getType(spec, LEARNABLE_SKILL_TAG,
                                     UnitType.class, (UnitType)null);
@@ -2008,6 +2411,8 @@ public class IndianSettlement extends Settlement implements TradeLocation {
         // Clear containers.
         clearContactLevels();
         clearAlarm();
+        annoyances.clear();
+        alarmTurns.clear();
         missionary = null;
         clearOwnedUnits();
 
@@ -2026,7 +2431,16 @@ public class IndianSettlement extends Settlement implements TradeLocation {
             Player player = xr.findFreeColGameObject(game, PLAYER_TAG,
                 Player.class, (Player)null, true);
             setAlarm(player, new Tension(xr.getAttribute(VALUE_TAG, 0)));
+            final int turn = xr.getAttribute(TURN_TAG, -1);
+            if (turn >= 0) setAlarmTurn(player, turn);
             xr.closeTag(ALARM_TAG);
+
+        } else if (ANNOYANCE_TAG.equals(tag)) {
+            Player player = xr.findFreeColGameObject(game, PLAYER_TAG,
+                Player.class, (Player)null, true);
+            setAnnoyance(player, Annoyance.read(xr.getAttribute(VALUE_TAG,
+                        (String)null)));
+            xr.closeTag(ANNOYANCE_TAG);
 
         } else if (CONTACT_LEVEL_TAG.equals(tag)) {
             ContactLevel cl = xr.getAttribute(LEVEL_TAG,

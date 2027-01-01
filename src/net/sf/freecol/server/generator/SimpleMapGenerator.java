@@ -389,9 +389,21 @@ public class SimpleMapGenerator implements MapGenerator {
         }
         
         // Decide which nation lives at each site: first the capital site
-        // of every nation, then the other sites.
+        // of every nation, then the other sites.  People choose first,
+        // and get a place anywhere if there is none in their own region:
+        // nobody can play without a settlement.
         final java.util.Map<Player, List<Tile>> sites = new java.util.LinkedHashMap<>();
         for (Player player : nativePlayers) {
+            if (player.isAI() || settlementTiles.isEmpty()) continue;
+            final Set<Tile> allowed = designatedArea.get(player);
+            final Tile site = settlementTiles.stream()
+                .filter(t -> allowed != null && allowed.contains(t)).findFirst()
+                .orElse(settlementTiles.iterator().next());
+            sites.computeIfAbsent(player, k -> new ArrayList<>()).add(site);
+            settlementTiles.remove(site);
+        }
+        for (Player player : nativePlayers) {
+            if (sites.containsKey(player)) continue;
             final Set<Tile> allowedPlacements = designatedArea.get(player);
             if (allowedPlacements == null) continue;
             for (Tile settlementTile : new ArrayList<>(settlementTiles)) {

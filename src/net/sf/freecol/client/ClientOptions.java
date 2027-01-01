@@ -35,8 +35,6 @@ import java.util.List;
 import java.util.Map;
 import java.util.Map.Entry;
 import java.util.concurrent.atomic.AtomicReference;
-import java.util.function.Function;
-import java.util.function.Predicate;
 import java.util.logging.Level;
 import java.util.logging.Logger;
 
@@ -60,6 +58,7 @@ import net.sf.freecol.common.option.Option;
 import net.sf.freecol.common.option.OptionGroup;
 import net.sf.freecol.common.option.PercentageOption;
 import net.sf.freecol.common.option.RangeOption;
+import net.sf.freecol.common.option.SelectOption;
 import net.sf.freecol.common.option.TextOption;
 import net.sf.freecol.common.util.LogBuilder;
 
@@ -246,7 +245,6 @@ public class ClientOptions extends OptionGroup {
     /** Style of colony labels. */
     public static final String DISPLAY_COLONY_LABELS
         = "model.option.displayColonyLabels";
-    public static final int COLONY_LABELS_NONE = 0;
     public static final int COLONY_LABELS_CLASSIC = 1;
     public static final int COLONY_LABELS_MODERN = 2;
 
@@ -403,6 +401,10 @@ public class ClientOptions extends OptionGroup {
     public static final int INDIAN_DEMAND_RESPONSE_ACCEPT = 1;
     public static final int INDIAN_DEMAND_RESPONSE_REJECT = 2;
 
+    /** Do the villages of a native nation trade by themselves? */
+    public static final String VILLAGES_TRADE
+        = "model.option.villagesTrade";
+
     /** Set the default warehouse overflow on unload action. */
     public static final String UNLOAD_OVERFLOW_RESPONSE
         = "model.option.unloadOverflowResponse";
@@ -461,8 +463,8 @@ public class ClientOptions extends OptionGroup {
         SHOW_SAVEGAME_SETTINGS_ALWAYS = 2;
 
     /**
-     * Option for setting the period of autosaves. The value 0 signals that
-     * autosaving is disabled.
+     * Option for setting the period of autosaves, one of the choices of a
+     * slider.  The value 0 signals that autosaving is disabled.
      */
     public static final String AUTOSAVE_PERIOD
         = "model.option.autosavePeriod";
@@ -540,6 +542,10 @@ public class ClientOptions extends OptionGroup {
     public static final String ETC
         = "clientOptions.etc";
 
+    /** Has the player been told that overhaul mods exclude each other? */
+    public static final String STANDALONE_MODS_EXPLAINED
+        = "model.option.standaloneModsExplained";
+
 
     // The special keys that are read early.
     private static final List<String> specialKeys
@@ -580,6 +586,18 @@ public class ClientOptions extends OptionGroup {
                 "clientOptions.gui.friendlyMoveAnimationSpeed.fast"
             });
     
+    /** The choices for {@link #AUTOSAVE_PERIOD}, the first is the fallback. */
+    private static final Map<Integer, String> autosavePeriodChoices
+        = makeUnmodifiableMap(new Integer[] { 1, 3, 5, 10, 20, 0 },
+            new String[] {
+                "clientOptions.savegames.autosavePeriod.1",
+                "clientOptions.savegames.autosavePeriod.3",
+                "clientOptions.savegames.autosavePeriod.5",
+                "clientOptions.savegames.autosavePeriod.10",
+                "clientOptions.savegames.autosavePeriod.20",
+                "clientOptions.savegames.autosavePeriod.never"
+            });
+
     private static final Map<Integer, String> graphicsQualityChoices
         = makeUnmodifiableMap(new Integer[] {
                 GRAPHICS_QUALITY_LOWEST,
@@ -678,8 +696,9 @@ public class ClientOptions extends OptionGroup {
     }
 
     public List<FreeColModFile> getMenuMods() {
-        return transform(getModList(USER_MODS), m -> m != null && m.getId() != null,
-            m -> FreeColModFile.getFreeColModFile(m.getId()), toListNoNulls());
+        return FreeColModFile.dropExtraStandalones(
+            transform(getModList(USER_MODS), m -> m != null && m.getId() != null,
+                m -> FreeColModFile.getFreeColModFile(m.getId()), toListNoNulls()));
     }
 
     /**
@@ -689,12 +708,7 @@ public class ClientOptions extends OptionGroup {
      */
     public List<FreeColModFile> getActiveMods() {
         if (sessionMods != null) return new java.util.ArrayList<>(sessionMods);
-        final Predicate<FreeColModFile> validModPred = m ->
-            m != null && m.getId() != null;
-        final Function<FreeColModFile, FreeColModFile> modFileMapper = m ->
-            FreeColModFile.getFreeColModFile(m.getId());
-        return transform(getModList(ClientOptions.USER_MODS), validModPred,
-                         modFileMapper, toListNoNulls());
+        return getMenuMods();
     }
 
     /**
@@ -907,6 +921,23 @@ public class ClientOptions extends OptionGroup {
         // Main-map navigation now uses Ctrl + right drag. Hide obsolete saved options.
         remove(MAP_SCROLL_ON_DRAG);
         remove(AUTO_SCROLL);
+        // Settlement names are always shown.  Any other saved choice, such
+        // as the former "none" (0), falls back to the classic style.
+        final SelectOption labels = getOption(DISPLAY_COLONY_LABELS, SelectOption.class);
+        labels.getItemValues().keySet().retainAll(
+            java.util.Arrays.asList(COLONY_LABELS_CLASSIC, COLONY_LABELS_MODERN));
+        labels.setValue(labels.getValue());
+        // The autosave period was a free number.  Keep it when it is one of
+        // the choices, any other becomes every turn.
+        if (!hasOption(AUTOSAVE_PERIOD, RangeOption.class)) {
+            final int old = (hasOption(AUTOSAVE_PERIOD, IntegerOption.class))
+                ? getInteger(AUTOSAVE_PERIOD) : 1;
+            addRangeOption(AUTOSAVE_PERIOD, SAVEGAMES_GROUP, 0,
+                           autosavePeriodChoices);
+            getOption(AUTOSAVE_PERIOD, RangeOption.class).setValue(
+                (autosavePeriodChoices.containsKey(old)) ? old : 1);
+        }
+        addBooleanOption(STANDALONE_MODS_EXPLAINED, ETC, false);
     }
     
     private void addPercentageOption(String id, String gr, int val) {
@@ -1057,6 +1088,35 @@ public class ClientOptions extends OptionGroup {
 
 
     // Serialization
+
+    /**
+     * {@inheritDoc}
+     */
+    @SuppressWarnings("unchecked")
+    @Override
+    public void readChild(FreeColXMLReader xr) throws XMLStreamException {
+        if (!GUI_GROUP.equals(xr.readId())) {
+            super.readChild(xr);
+            return;
+        }
+        // @compat 0.11.6
+        // The options of this group have moved to other groups.  If it is
+        // kept its values hide those that the player sees and changes, so
+        // only take over what the player has not changed at the new place.
+        final OptionGroup old = new OptionGroup(GUI_GROUP);
+        old.readFromXML(xr);
+        final ClientOptions base = new ClientOptions();
+        base.load(FreeColDirectories.getBaseClientOptionsFile());
+        for (Option o : old.getOptions()) {
+            final Option mine = getOption(o.getId());
+            final Option standard = base.getOption(o.getId());
+            if (mine != null && standard != null
+                && java.util.Objects.equals(mine.getValue(), standard.getValue())) {
+                mine.setValue(o.getValue());
+            }
+        }
+        // end @compat 0.11.6
+    }
 
     /**
      * {@inheritDoc}

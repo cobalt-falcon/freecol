@@ -243,6 +243,13 @@ public final class Fort extends Settlement {
         if (wall != null) {
             wall.getModifiers(Modifier.DEFENCE).forEach(result::add);
         }
+        // Supplied over the road from a colony.
+        if (isLinkedToColonyOf(getOwner())) {
+            result.add(new Modifier(Modifier.DEFENCE, RoadNetwork.FORT_SUPPLY,
+                Modifier.ModifierType.PERCENTAGE,
+                Specification.ROAD_LINK_SOURCE,
+                Modifier.GENERAL_COMBAT_INDEX));
+        }
         return result;
     }
 

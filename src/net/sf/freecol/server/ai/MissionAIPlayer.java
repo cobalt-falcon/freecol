@@ -34,7 +34,6 @@ import net.sf.freecol.common.model.Location;
 import net.sf.freecol.common.model.PathNode;
 import net.sf.freecol.common.model.Player;
 import net.sf.freecol.common.model.Settlement;
-import net.sf.freecol.common.model.Tension;
 import net.sf.freecol.common.model.Tile;
 import net.sf.freecol.common.model.Unit;
 import net.sf.freecol.common.model.WorkLocation;
@@ -44,6 +43,7 @@ import net.sf.freecol.server.ai.mission.IdleAtSettlementMission;
 import net.sf.freecol.server.ai.mission.Mission;
 import net.sf.freecol.server.ai.mission.UnitSeekAndDestroyMission;
 import net.sf.freecol.server.ai.mission.UnitWanderHostileMission;
+import net.sf.freecol.server.model.NativeRelations;
 import static net.sf.freecol.common.util.CollectionUtils.*;
 import static net.sf.freecol.common.util.StringUtils.*;
 
@@ -210,16 +210,13 @@ public abstract class MissionAIPlayer extends AIPlayer {
         if (attackerPlayer == defenderPlayer) return false;
 
         // If European, do not attack if not at war.
-        // If native, do not attack if not at war and at least content.
+        // If native, attack in a war or when the home settlement is angry.
         // Otherwise some attacks are allowed even if not at war.
         boolean atWar = attackerPlayer.atWarWith(defenderPlayer);
         if (attackerPlayer.isEuropean()) {
-            if (!atWar) return false;
+            if (!atWar && !Player.isRaider(defender, attackerPlayer)) return false;
         } else if (attackerPlayer.isIndian()) {
-            if (!atWar && attackerPlayer.getTension(defenderPlayer)
-                .getLevel().compareTo(Tension.Level.CONTENT) <= 0) {
-                return false;
-            }
+            if (!NativeRelations.isHostile(attacker, defenderPlayer, tile)) return false;
         }
         return attacker.canAttack(defender);
     }

@@ -31,7 +31,7 @@ import edu.umd.cs.findbugs.annotations.SuppressFBWarnings;
  *
  *   [FROM] \  [TO]  U  A  P  C  W        Reasons
  *   ----------------------------------   a = attack
- *   UNCONTACTED  |  -  x  c  x  i    |   c = contact
+ *   UNCONTACTED  |  -  c  c  x  i    |   c = contact
  *   ALLIANCE     |  x  -  d  x  adit |   d = act of diplomacy
  *   PEACE        |  x  d  -  x  adit |   i = incitement/rebellion
  *   CEASE_FIRE   |  x  d  t  -  adit |   t = change of tension
@@ -103,7 +103,7 @@ public enum Stance implements Named {
             break;
         case ALLIANCE:
             switch (this) {
-            case UNCONTACTED: badTransition(newStance);
+            case UNCONTACTED: return Tension.CONTACT_MODIFIER + Tension.ALLIANCE_MODIFIER;
             case ALLIANCE:    return 0;
             case PEACE:       return Tension.ALLIANCE_MODIFIER;
             case CEASE_FIRE:  return Tension.ALLIANCE_MODIFIER + Tension.PEACE_TREATY_MODIFIER;

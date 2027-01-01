@@ -61,7 +61,11 @@ public final class EmigrationDialog extends FreeColChoiceDialog<Integer> {
         JTextArea header
             = Utility.localizedTextArea("emigrationDialog.chooseImmigrant");
         if (foy) {
-            header.insert(Messages.message(LostCityRumour.RumourType.FOUNTAIN_OF_YOUTH.getDescriptionKey())
+            final LostCityRumour.RumourType fountain
+                = LostCityRumour.RumourType.FOUNTAIN_OF_YOUTH;
+            header.insert(Messages.message(europe.getOwner().hasWorldMarket()
+                    ? fountain.getAlternateDescriptionKey("worldMarket")
+                    : fountain.getDescriptionKey())
                           + "\n\n", 0);
         }
 

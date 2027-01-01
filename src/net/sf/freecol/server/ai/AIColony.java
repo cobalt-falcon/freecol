@@ -37,8 +37,11 @@ import javax.xml.stream.XMLStreamException;
 
 import net.sf.freecol.common.io.FreeColXMLReader;
 import net.sf.freecol.common.io.FreeColXMLWriter;
+import net.sf.freecol.common.model.Market;
 import net.sf.freecol.common.model.Ability;
 import net.sf.freecol.common.model.AbstractGoods;
+import net.sf.freecol.common.model.Building;
+import net.sf.freecol.common.model.ProductionType;
 import net.sf.freecol.common.model.BuildableType;
 import net.sf.freecol.common.model.Colony;
 import net.sf.freecol.common.model.ColonyTile;
@@ -48,6 +51,7 @@ import net.sf.freecol.common.model.Goods;
 import net.sf.freecol.common.model.GoodsContainer;
 import net.sf.freecol.common.model.GoodsType;
 import net.sf.freecol.common.model.Location;
+import net.sf.freecol.common.model.Map;
 import net.sf.freecol.common.model.Direction;
 import net.sf.freecol.common.model.Player;
 import net.sf.freecol.common.model.Role;
@@ -64,6 +68,7 @@ import net.sf.freecol.common.model.WorkLocation;
 
 import static net.sf.freecol.common.util.CollectionUtils.*;
 import net.sf.freecol.common.util.LogBuilder;
+import net.sf.freecol.server.ai.mission.TransportMission;
 
 
 /**
@@ -86,6 +91,12 @@ public final class AIColony extends AIObject implements PropertyChangeListener {
     /** Do not bother trying to ship out less than this amount of goods. */
     private static final int EXPORT_MINIMUM = 10;
 
+    /** Do not send a wagon to a market town for less than this. */
+    private static final int WAGON_MINIMUM = 50;
+
+    /** How far a port sends its goods to a customs house. */
+    private static final int CUSTOMS_RANGE = 8;
+
     /** Comparator to choose the best pioneers. */
     private static final Comparator<Unit> pioneerComparator
         = Comparator.comparingInt(Unit::getPioneerScore).reversed();
@@ -100,6 +111,8 @@ public final class AIColony extends AIObject implements PropertyChangeListener {
      */
     private static final Set<GoodsType> fullExport = new HashSet<>();
     private static final Set<GoodsType> partExport = new HashSet<>();
+    /** Goods used here for what is not for sale; a cargo of it stays. */
+    private static final Set<GoodsType> ownUse = new HashSet<>();
 
     /** The colony this AIColony is managing. */
     private Colony colony;
@@ -118,6 +131,12 @@ public final class AIColony extends AIObject implements PropertyChangeListener {
 
     /** When should the workers in this Colony be rearranged? */
     private Turn rearrangeTurn = new Turn(0);
+
+    /**
+     * The last turn somebody went from here to hire natives, or 0.  Not
+     * initialized here: that would undo what is read from a save.
+     */
+    private int hireTurn;
 
 
     /**
@@ -274,7 +293,8 @@ public final class AIColony extends AIObject implements PropertyChangeListener {
         exploreLCRs();
         stealTiles(lb);
         for (Tile t : transform(tile.getSurroundingTiles(1,1),
-                t2 -> !player.owns(t2) && player.canClaimForSettlement(t2))) {
+                t2 -> !player.owns(t2) && player.canClaimForSettlement(t2)
+                    && !keepsOff(t2))) {
             AIMessage.askClaimLand(t, this, 0);
             if (player.owns(t)) lb.add(", claimed tile ", t);
         }
@@ -456,6 +476,7 @@ public final class AIColony extends AIObject implements PropertyChangeListener {
 
         fullExport.clear();
         partExport.clear();
+        ownUse.clear();
         // Initialize the exportable sets.
         // Luxury goods, non-raw materials (silver), and raw materials
         // we do not produce (might have been gifted) should always be
@@ -467,7 +488,8 @@ public final class AIColony extends AIObject implements PropertyChangeListener {
                 && !g.isBuildingMaterial()
                 && !g.getMilitary()
                 && !g.isTradeGoods()) {
-                if (g.isRawMaterial()) {
+                if (g.isRawMaterial() && (!g.isRefined()
+                        || colony.getTotalProductionOf(g.getOutputType()) > 0)) {
                     partExport.add(g);
                 } else {
                     fullExport.add(g);
@@ -486,6 +508,20 @@ public final class AIColony extends AIObject implements PropertyChangeListener {
             partExport.add(ag.getType());
         }
 
+        // Nor what a building here turns into something that is not for
+        // sale, such as the drink of a tavern.
+        for (Building b : colony.getBuildings()) {
+            for (ProductionType pt : b.getAvailableProductionTypes(false)) {
+                if (any(pt.getOutputs(), ag -> ag.getType().isRefined())) continue;
+                for (AbstractGoods ag : pt.getInputList()) {
+                    if (fullExport.remove(ag.getType())) {
+                        partExport.add(ag.getType());
+                        ownUse.add(ag.getType());
+                    }
+                }
+            }
+        }
+
         if (colony.getOwner().getMarket() == null) {
             // Do not export when there is no market!
             for (GoodsType g : spec.getGoodsTypeList()) {
@@ -498,6 +534,11 @@ public final class AIColony extends AIObject implements PropertyChangeListener {
                     colony.getExportData(g).setExportLevel(0);
                     colony.getExportData(g).setExported(true);
                 } else if (partExport.contains(g)) {
+                    colony.getExportData(g).setExportLevel(exportLevel);
+                    colony.getExportData(g).setExported(true);
+                } else if (g.isBuildingMaterial() && g.getInputType() != null
+                    && g.getInputType().isRawBuildingMaterial()) {
+                    // Only what a customs house can sell of a large stock
                     colony.getExportData(g).setExportLevel(exportLevel);
                     colony.getExportData(g).setExported(true);
                 } else {
@@ -535,6 +576,13 @@ public final class AIColony extends AIObject implements PropertyChangeListener {
         }
     }
 
+    /** Do we leave a tile alone, as we agreed with its owner? */
+    private boolean keepsOff(Tile t) {
+        final AIPlayer aip = getAIMain().getAIPlayer(colony.getOwner());
+        return aip instanceof EuropeanAIPlayer
+            && ((EuropeanAIPlayer)aip).keepsOff(t, false);
+    }
+
     /**
      * Steals neighbouring tiles but only if the colony has some
      * defence.  Grab everything if at war with the owner, otherwise
@@ -566,7 +614,8 @@ public final class AIColony extends AIObject implements PropertyChangeListener {
             Player owner = t.getOwner();
             if (owner == null || owner == player
                 || owner.isEuropean()
-                || !player.canClaimForSettlement(t)) continue;
+                || !player.canClaimForSettlement(t)
+                || keepsOff(t)) continue;
             if (owner.atWarWith(player)) {
                 if (AIMessage.askClaimLand(t, this, STEAL_LAND)
                     && player.owns(t)) {
@@ -758,6 +807,8 @@ public final class AIColony extends AIObject implements PropertyChangeListener {
     private void updateExportGoods(LogBuilder lb) {
         if (colony.hasAbility(Ability.EXPORT)) {
             for (AIGoods aig : getExportGoods()) {
+                if (aig.getTransportDestination() instanceof Colony
+                    && isForHome(aig.getGoodsType())) continue;
                 goodsLog(aig, "customizes", lb);
                 dropExportGoods(aig);
             }
@@ -780,16 +831,21 @@ public final class AIColony extends AIObject implements PropertyChangeListener {
                     dropExportGoods(aig);
                 }
             }
+            // For our other towns, see updateHomeGoods.
+            final List<AIGoods> home = transform(getExportGoods(),
+                aig -> aig.getTransportDestination() instanceof Colony
+                    && isForHome(aig.getGoodsType()));
 
             // Create a new batch of exported goods.
             final Europe europe = colony.getOwner().getEurope();
             final int capacity = colony.getWarehouseCapacity();
-            List<AIGoods> newAIGoods = new ArrayList<>();
+            List<AIGoods> newAIGoods = new ArrayList<>(home);
             outer: for (GoodsType gt : getSpecification().getGoodsTypeList()) {
                 if (colony.getAdjustedNetProductionOf(gt) < 0) continue;
                 int count = colony.getGoodsCount(gt);
                 
-                int exportAmount = fullExport.contains(gt) || partExport.contains(gt) ? count : -1;
+                int exportAmount = ownUse.contains(gt) ? count - GoodsContainer.CARGO_SIZE
+                    : fullExport.contains(gt) || partExport.contains(gt) ? count : -1;
                 /* 
                  * We should strive to only transport 100 goods ... and the partExport handling below
                  * is the complete opposite of that.
@@ -819,8 +875,22 @@ public final class AIColony extends AIObject implements PropertyChangeListener {
                 // new goods batch.
                 for (AIGoods aig : getExportGoods()) {
                     Goods goods = aig.getGoods();
-                    if (goods.getType() == gt) {
+                    if (goods.getType() == gt && !home.contains(aig)) {
                         int amount = goods.getAmount();
+                        if (aig.getTransport() == null || !isOnOffer(aig)) {
+                            // There may be a better place to sell by now,
+                            // but do not forget how long they wait.
+                            priority = Math.max(priority,
+                                aig.getTransportPriority());
+                            dropExportGoods(aig);
+                            break;
+                        }
+                        if (aig.getTransportDestination() instanceof Colony) {
+                            goods.setAmount(Math.min(exportAmount,
+                                    2 * GoodsContainer.CARGO_SIZE));
+                            newAIGoods.add(aig);
+                            continue outer;
+                        }
                         if (amount <= exportAmount) {
                             goods.setAmount(exportAmount);
                             goodsLog(aig, "updates", lb);
@@ -841,6 +911,16 @@ public final class AIColony extends AIObject implements PropertyChangeListener {
                 // Export new goods, to Europe if possible.
                 Location destination = (colony.getOwner().canTrade(gt))
                     ? europe : null;
+                // By wagon to a town that can sell it, if we can not or
+                // if that is easier.
+                final Colony market = (isForHome(gt)
+                    || exportAmount < WAGON_MINIMUM) ? null
+                    : getMarketTown(gt, exportAmount);
+                if (market != null) {
+                    destination = market;
+                    exportAmount = Math.min(exportAmount,
+                                            2 * GoodsContainer.CARGO_SIZE);
+                }
                 if (exportAmount >= EXPORT_MINIMUM) {
                     AIGoods newGoods = new AIGoods(getAIMain(), colony, gt,
                                                    exportAmount, destination);
@@ -851,6 +931,201 @@ public final class AIColony extends AIObject implements PropertyChangeListener {
             }
             setExportGoods(newAIGoods);
         }
+        updateHomeGoods(lb);
+    }
+
+    /**
+     * Are these goods of use in our own towns, rather than for sale?
+     *
+     * @param type The {@code GoodsType} to check.
+     * @return True for building material and what it is made of.
+     */
+    private static boolean isForHome(GoodsType type) {
+        return type.isBuildingMaterial() || type.isRawBuildingMaterial();
+    }
+
+    /**
+     * Can goods still be sold at their destination?
+     *
+     * @param aig The {@code AIGoods} to check.
+     * @return False if the destination is a town that is lost.
+     */
+    private boolean isOnOffer(AIGoods aig) {
+        final Location dst = aig.getTransportDestination();
+        return !(dst instanceof Colony) || (!((Colony)dst).isDisposed()
+            && ((Colony)dst).getOwner() == colony.getOwner());
+    }
+
+    /**
+     * Find a town of ours on the same land to sell our goods: one with
+     * a customs house, or a port if this is none.
+     *
+     * @param type The {@code GoodsType} to sell.
+     * @param amount The amount we have.
+     * @return The best {@code Colony}, or null if none.
+     */
+    private Colony getMarketTown(GoodsType type, int amount) {
+        final Player player = colony.getOwner();
+        final boolean port = colony.isConnectedPort();
+        if (player.getMarket() == null
+            || (port && amount < GoodsContainer.CARGO_SIZE)) return null;
+        Colony best = null;
+        int bestCost = Integer.MAX_VALUE;
+        for (Colony other : player.getColonyList()) {
+            if (other == colony
+                || !Map.isSameContiguity(other.getTile(), colony.getTile()))
+                continue;
+            final boolean customs = other.hasAbility(Ability.EXPORT)
+                && player.canTrade(type, Market.Access.CUSTOM_HOUSE);
+            final int distance = colony.getTile().getDistanceTo(other.getTile());
+            if (!customs && (port || !other.isConnectedPort()
+                    || !player.canTrade(type))) continue;
+            if (customs && port && distance > CUSTOMS_RANGE) continue;
+            // A customs house sells at once, a port has to wait for a ship.
+            final int cost = (customs) ? distance : 2 * distance;
+            if (cost >= bestCost
+                || other.getWarehouseCapacity() - other.getGoodsCount(type)
+                    - getComing(other, type) < WAGON_MINIMUM) continue;
+            best = other;
+            bestCost = cost;
+        }
+        return best;
+    }
+
+    /**
+     * How much is on its way to one of our towns, or waiting for it?
+     *
+     * @param other The {@code Colony} to check.
+     * @param type The {@code GoodsType} to check.
+     * @return The amount.
+     */
+    private int getComing(Colony other, GoodsType type) {
+        int ret = 0;
+        for (AIColony aic : getAIOwner().getAIColonies()) {
+            for (AIGoods aig : aic.getExportGoods()) {
+                if (aig.getGoodsType() == type
+                    && aig.getGoods().getLocation() instanceof Colony
+                    && aig.getTransportDestination() == other) {
+                    ret += aig.getGoodsAmount();
+                }
+            }
+        }
+        for (AIUnit aiu : getAIOwner().getAIUnits()) {
+            if (aiu.getUnit().isCarrier() && aiu.getUnit().hasGoodsCargo()
+                && aiu.getMission(TransportMission.class) != null
+                && Map.isSameLocation(aiu.getMission().getTarget(), other)) {
+                ret += aiu.getUnit().getGoodsCount(type);
+            }
+        }
+        return ret;
+    }
+
+    /**
+     * Send tools, lumber and ore that are left over to our towns on the
+     * same land that wish for them.
+     *
+     * @param lb A {@code LogBuilder} to log to.
+     */
+    private void updateHomeGoods(LogBuilder lb) {
+        // Drop what is gone, or what nobody waits for any more.
+        for (AIGoods aig : getExportGoods()) {
+            if (!(aig.getTransportDestination() instanceof Colony)
+                || !isForHome(aig.getGoodsType())) continue;
+            if (!aig.checkIntegrity(false).safe()) {
+                dropExportGoods(aig);
+            } else if (aig.getGoods().getLocation() != colony) {
+                removeExportGoods(aig);
+            } else if (getSpare(aig.getGoodsType()) < aig.getGoodsAmount()
+                || getHomeWish((Colony)aig.getTransportDestination(),
+                               aig.getGoodsType()) == null) {
+                goodsLog(aig, "keeps", lb);
+                dropExportGoods(aig);
+            }
+        }
+
+        final AIPlayer owner = getAIOwner();
+        for (GoodsType gt : transform(getSpecification().getStorableGoodsTypeList(),
+                AIColony::isForHome)) {
+            if (any(getExportGoods(), aig -> aig.getGoodsType() == gt)) continue;
+            final int spare = getSpare(gt);
+            if (spare < EXPORT_MINIMUM) continue;
+            Colony best = null;
+            int bestDistance = Integer.MAX_VALUE, amount = 0;
+            for (AIColony aic : owner.getAIColonies()) {
+                final Colony other = aic.getColony();
+                if (other == colony
+                    || !Map.isSameContiguity(other.getTile(), colony.getTile()))
+                    continue;
+                final GoodsWish gw = getHomeWish(other, gt);
+                if (gw == null) continue;
+                final int distance = colony.getTile().getDistanceTo(other.getTile());
+                if (distance >= bestDistance || isServed(other, gt)) continue;
+                best = other;
+                bestDistance = distance;
+                amount = gw.getGoodsAmount();
+            }
+            if (best == null) continue;
+            // Fill the wagon if we can, there will be more to build.
+            final AIGoods aig = new AIGoods(getAIMain(), colony, gt,
+                Math.min(spare, Math.max(amount, GoodsContainer.CARGO_SIZE/2)),
+                best);
+            aig.setTransportPriority(TransportableAIObject.FULL_DELIVERY);
+            addExportGoods(aig);
+            goodsLog(aig, "shares", lb);
+        }
+    }
+
+    /**
+     * How much building material can this colony do without?
+     *
+     * @param type The {@code GoodsType} to check.
+     * @return The amount left over.
+     */
+    private int getSpare(GoodsType type) {
+        final BuildableType build = colony.getCurrentlyBuilding();
+        int needed = (build == null) ? 0
+            : sum(build.getRequiredGoodsList(), ag -> ag.getType() == type,
+                  AbstractGoods::getAmount);
+        // Raw material stays where it is worked up.
+        if (type.isRawMaterial()
+            && colony.getTotalProductionOf(type.getOutputType()) > 0) {
+            needed += GoodsContainer.CARGO_SIZE/2;
+        }
+        return colony.getGoodsCount(type) - needed;
+    }
+
+    /**
+     * Does one of our towns wish for some goods?
+     *
+     * @param other The {@code Colony} to check.
+     * @param type The {@code GoodsType} to check.
+     * @return The {@code GoodsWish}, or null if none.
+     */
+    private GoodsWish getHomeWish(Colony other, GoodsType type) {
+        final AIColony aic = (other.isDisposed()
+            || other.getOwner() != colony.getOwner()) ? null
+            : getAIMain().getAIColony(other);
+        return (aic == null) ? null : find(aic.getGoodsWishes(),
+            gw -> gw.getGoodsType() == type);
+    }
+
+    /**
+     * Are goods on their way to one of our towns, or waiting for it?
+     *
+     * @param other The {@code Colony} to check.
+     * @param type The {@code GoodsType} to check.
+     * @return True if there are.
+     */
+    private boolean isServed(Colony other, GoodsType type) {
+        final AIPlayer owner = getAIOwner();
+        return any(owner.getAIColonies(), aic -> any(aic.getExportGoods(),
+                aig -> aig.getGoodsType() == type
+                    && aig.getTransportDestination() == other))
+            || any(owner.getAIUnits(), aiu -> {
+                    final TransportMission tm
+                        = aiu.getMission(TransportMission.class);
+                    return tm != null && tm.getGoodsFor(type, other) > 0;
+                });
     }
 
 
@@ -997,6 +1272,21 @@ public final class AIColony extends AIObject implements PropertyChangeListener {
     }
 
     /**
+     * Whom to ask for to do some work.  Not all work has an expert, some
+     * goods of mods have none.
+     *
+     * Public for the test suite.
+     *
+     * @param goodsType The {@code GoodsType} to make.
+     * @param usual The {@code UnitType} to ask for if there is no expert.
+     * @return A suitable {@code UnitType}.
+     */
+    public UnitType getWorkerFor(GoodsType goodsType, UnitType usual) {
+        final UnitType expert = getSpecification().getExpertForProducing(goodsType);
+        return (expert == null) ? usual : expert;
+    }
+
+    /**
      * Requires a worker wish for a unit type to be provided to this AIColony.
      * If a suitable wish is already present, the expert and value parameters
      * take precedence as they are more likely to be up to date.
@@ -1103,7 +1393,7 @@ public final class AIColony extends AIObject implements PropertyChangeListener {
                      : colonyPlan.getWorkPlans()) {
                 WorkLocation location = plan.getWorkLocation();
                 if (!location.canBeWorked()) continue;
-                expert = spec.getExpertForProducing(plan.getGoodsType());
+                expert = getWorkerFor(plan.getGoodsType(), expert);
                 break;
             }
             requireWorkerWish(expert, false, 50, lb);
@@ -1158,7 +1448,8 @@ public final class AIColony extends AIObject implements PropertyChangeListener {
         // Add raw materials for buildings.
         forEach(map(flatten(colony.getCurrentWorkLocations(),
                             wl -> !wl.getProductionInfo().atMaximumProduction(),
-                            WorkLocation::getInputs),
+                            wl -> wl.getInputs().filter(ag -> // Not food to brew
+                                wl.isEmpty() || !ag.getType().isFoodType())),
                     AbstractGoods::getType),
             // FIXME: find better heuristic
             gt -> required.incrementCount(gt, 100));
@@ -1409,6 +1700,16 @@ public final class AIColony extends AIObject implements PropertyChangeListener {
         }
     }
 
+    /** @return The last turn somebody went to hire natives, or 0. */
+    public int getHireTurn() {
+        return this.hireTurn;
+    }
+
+    /** @param turn The turn somebody goes to hire natives. */
+    public void setHireTurn(int turn) {
+        this.hireTurn = turn;
+    }
+
     /**
      * Sets the rearrangeTurn variable such that rearrangeColony will
      * run fully next time it is invoked.
@@ -1458,6 +1759,7 @@ public final class AIColony extends AIObject implements PropertyChangeListener {
 
     private static final String AI_GOODS_LIST_TAG
         = AIGoods.TAG + LIST_ELEMENT;
+    private static final String HIRE_TURN_TAG = "hireTurn";
     private static final String GOODS_WISH_LIST_TAG
         = GoodsWish.TAG + LIST_ELEMENT;
     private static final String TILE_IMPROVEMENT_PLAN_LIST_TAG
@@ -1469,6 +1771,16 @@ public final class AIColony extends AIObject implements PropertyChangeListener {
         = "tileimprovementplan" + LIST_ELEMENT;
     // end @compat 0.11.3
 
+
+    /**
+     * {@inheritDoc}
+     */
+    @Override
+    protected void writeAttributes(FreeColXMLWriter xw) throws XMLStreamException {
+        super.writeAttributes(xw);
+
+        if (this.hireTurn > 0) xw.writeAttribute(HIRE_TURN_TAG, this.hireTurn);
+    }
 
     /**
      * {@inheritDoc}
@@ -1522,6 +1834,8 @@ public final class AIColony extends AIObject implements PropertyChangeListener {
 
         colony = xr.getAttribute(aiMain.getGame(), ID_ATTRIBUTE_TAG,
                                  Colony.class, (Colony)null);
+
+        this.hireTurn = xr.getAttribute(HIRE_TURN_TAG, 0);
     }
 
     /**

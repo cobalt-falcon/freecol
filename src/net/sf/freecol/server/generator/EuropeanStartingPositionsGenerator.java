@@ -322,6 +322,8 @@ class EuropeanStartingPositionsGenerator {
             }
         }
 
+        exploreWayHome(serverPlayer, start);
+
         if (FreeColDebugger.isInDebugMode(FreeColDebugger.DebugMode.INIT)) {
             createDebugUnits(map, player, start);
             spec.setInteger(GameOptions.STARTING_MONEY, 10000);
@@ -344,6 +346,105 @@ class EuropeanStartingPositionsGenerator {
     }
     
     /**
+     * The player knows the way the ships came: a strip of sea, three
+     * tiles wide, from the start to where ships leave for Europe.
+     * Without a known crossing no ship can be sent home.
+     *
+     * @param serverPlayer The {@code ServerPlayer} that starts.
+     * @param start The starting {@code Tile}.
+     */
+    private static void exploreWayHome(ServerPlayer serverPlayer, Tile start) {
+        final Map map = start.getMap();
+        Tile sea = start;
+        if (start.isLand()) { // The ships are in Europe: find the nearest shore
+            sea = null;
+            for (Tile t : map.getCircleTiles(start, true, INFINITY)) {
+                if (!t.isLand() && t.isHighSeasConnected()) {
+                    sea = t;
+                    break;
+                }
+            }
+        }
+        if (sea == null || !sea.isHighSeasConnected()) return;
+        for (Tile t : findWayHome(map, sea)) {
+            serverPlayer.exploreTile(t);
+            for (Tile n : t.getSurroundingTiles(1)) serverPlayer.exploreTile(n);
+        }
+    }
+
+    /**
+     * Find the way from a sea tile to the nearest tile where ships can
+     * leave for Europe: a straight line if there is one over water, else
+     * the shortest way round the land.
+     *
+     * @param map The {@code Map} to search.
+     * @param sea The {@code Tile} at sea to start from.
+     * @return The tiles of the way, both ends included.
+     */
+    static List<Tile> findWayHome(Map map, Tile sea) {
+        if (sea.isDirectlyHighSeasConnected()) return List.of(sea);
+        final List<Tile> crossings = map.getTileList(t -> !t.isLand()
+            && t.isDirectlyHighSeasConnected());
+        crossings.sort(Comparator.comparingInt((Tile t) -> sea.getDistanceTo(t))
+            .thenComparingInt(t -> Math.abs(t.getY() - sea.getY())));
+        for (Tile crossing : crossings) {
+            final List<Tile> line = straightLine(map, sea, crossing);
+            if (line.stream().allMatch(t -> !t.isLand() && t.isHighSeasConnected())) return line;
+        }
+
+        final java.util.Map<Tile, Tile> from = new HashMap<>();
+        final java.util.ArrayDeque<Tile> queue = new java.util.ArrayDeque<>();
+        from.put(sea, null);
+        queue.add(sea);
+        while (!queue.isEmpty()) {
+            final Tile tile = queue.remove();
+            if (tile.isDirectlyHighSeasConnected()) {
+                final List<Tile> way = new ArrayList<>();
+                for (Tile t = tile; t != null; t = from.get(t)) way.add(t);
+                return way;
+            }
+            for (Tile t : tile.getSurroundingTiles(1)) {
+                if (t.isLand() || !t.isHighSeasConnected() || from.containsKey(t)) continue;
+                from.put(t, tile);
+                queue.add(t);
+            }
+        }
+        return List.of(sea);
+    }
+
+    /**
+     * Get the tiles under a straight line on the screen.  Tiles are
+     * diamonds, and odd rows are shifted by half a tile.
+     *
+     * @param map The {@code Map} with the tiles.
+     * @param a The {@code Tile} at one end.
+     * @param b The {@code Tile} at the other end.
+     * @return The tiles, both ends included.
+     */
+    private static List<Tile> straightLine(Map map, Tile a, Tile b) {
+        final int ax = 2 * a.getX() + (a.getY() & 1), ay = a.getY();
+        final int dx = 2 * b.getX() + (b.getY() & 1) - ax, dy = b.getY() - ay;
+        final int steps = 2 * Math.max(1, Math.max(Math.abs(dx), Math.abs(dy)));
+        final Set<Tile> tiles = new java.util.LinkedHashSet<>();
+        for (int i = 0; i <= steps; i++) {
+            final double px = ax + dx * (double)i / steps, py = ay + dy * (double)i / steps;
+            Tile nearest = null;
+            double best = Double.MAX_VALUE;
+            for (int y = (int)Math.floor(py); y <= (int)Math.ceil(py); y++) {
+                final int x = (int)Math.round((px - (y & 1)) / 2);
+                if (!map.isValid(x, y)) continue;
+                final double d = Math.abs(px - 2 * x - (y & 1)) + Math.abs(py - y);
+                if (d < best) {
+                    best = d;
+                    nearest = map.getTile(x, y);
+                }
+            }
+            if (nearest != null) tiles.add(nearest);
+        }
+        return new ArrayList<>(tiles);
+    }
+
+    /**
      * Find the best historical starting position for a player from lists
      * of tiles.
      *
@@ -358,7 +459,7 @@ class EuropeanStartingPositionsGenerator {
                                                 List<Tile> east,
                                                 List<Tile> west) {
         final Nation nation = player.getNation();
-        final int latY = map.getRow(nation.getPreferredLatitude());
+        final int latY = map.getPreferredRow(nation);
         List<Tile> tiles = (nation.getStartsOnEastCoast()) ? east : west;
         if (tiles.isEmpty()) return null;
         final ToIntFunction<Tile> dist = t -> Math.abs(t.getY() - latY);

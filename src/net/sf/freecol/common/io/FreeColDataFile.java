@@ -335,6 +335,11 @@ public class FreeColDataFile {
         if (!virtualResources.isEmpty()) {
             lb.add(", could not resolve virtual resource/s: ",
                    join(" ", virtualResources));
+            // Perhaps it is in the data this gets added to
+            for (String key : virtualResources) {
+                rc.addLink(stripEnding(key, ".r0"), properties.getProperty(key)
+                    .substring(resourceScheme.length()));
+            }
         }
     }
 
@@ -483,7 +488,7 @@ public class FreeColDataFile {
             // and precede the locale overlays.
             if (!nations && name.startsWith("localization/") || !nations && name.startsWith("resources_")
                     && legacyLocalizedResource(name)) {
-                result.putAll(NationSettings.resources(this));
+                result.putAll(NationSettings.resources(this, result.values()));
                 nations = true;
             }
             try (InputStreamReader reader = new InputStreamReader(getInputStream(name), StandardCharsets.UTF_8)) {
@@ -491,7 +496,7 @@ public class FreeColDataFile {
                 lb.add(' ', file, '/', name, ":ok");
             }
         }
-        if (!nations) result.putAll(NationSettings.resources(this));
+        if (!nations) result.putAll(NationSettings.resources(this, result.values()));
         return result;
     }
 

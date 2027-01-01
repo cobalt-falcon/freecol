@@ -73,6 +73,12 @@ public class DiplomaticTrade extends FreeColGameObject {
     /** The status of this agreement. */
     private TradeStatus status;
 
+    /**
+     * What natives say with their answer, as a message key; null if
+     * there is nothing to add.
+     */
+    private String reply = null;
+
     /** The player who proposed agreement. */
     private Player sender;
 
@@ -141,13 +147,25 @@ public class DiplomaticTrade extends FreeColGameObject {
         return (sender == null || recipient == null) ? "missing player"
             : (sender == recipient) ? "same player"
             : (sender.isDead() || recipient.isDead()) ? "dead player"
-            : (!sender.isEuropean() || !recipient.isEuropean()) ? "not European"
+            : (!sender.isEuropean() && !recipient.isEuropean()) ? "both native"
             : (sender.isREF() || recipient.isREF()) ? "homeland or REF"
             : (sender.isUnknownEnemy() || recipient.isUnknownEnemy()) ? "unknown enemy"
             : (sender.getStance(recipient) == Stance.UNCONTACTED) ? "no contact"
             : (Player.areSiblingStates(sender, recipient)) ? "sister states"
             : null;
     }
+
+    /** Is one of the two a native nation? */
+    public boolean withNatives() {
+        return (this.sender != null && this.sender.isIndian())
+            || (this.recipient != null && this.recipient.isIndian());
+    }
+
+    /** @return The message key of what natives say with their answer. */
+    public String getReply() { return this.reply; }
+
+    /** @param reply The message key, or null. */
+    public void setReply(String reply) { this.reply = reply; }
 
     /**
      * Check the items of an agreement for a negotiation at a distance.
@@ -156,7 +174,18 @@ public class DiplomaticTrade extends FreeColGameObject {
      */
     public String checkRemoteItems() {
         for (TradeItem item : this.items) {
-            if (item.isPhysical()) return "item needs presence: " + item;
+            // Natives send bearers with goods from village to colony
+            if (item.isPhysical() && !(withNatives()
+                    && item instanceof GoodsTradeItem
+                    && item.getGoods() != null
+                    && item.getGoods().getLocation() instanceof Settlement)) {
+                return "item needs presence: " + item;
+            }
+            if (withNatives() && item.getStance() != null
+                && item.getStance() != Stance.PEACE
+                && item.getStance() != Stance.ALLIANCE) {
+                return "no such treaty with natives: " + item;
+            }
             if (item.getSource() != this.sender && item.getSource() != this.recipient)
                 return "item of a third party: " + item;
             if (item.getDestination() != this.sender
@@ -166,6 +195,12 @@ public class DiplomaticTrade extends FreeColGameObject {
         for (Player p : new Player[] { this.sender, this.recipient }) {
             if (count(this.items, i -> i instanceof MapTradeItem
                     && i.getSource() == p) > 1) return "two maps from " + p;
+            for (Goods g : getGoodsGivenBy(p)) {
+                if (count(getGoodsGivenBy(p), g2 -> g2 != null
+                        && g2.getType() == g.getType()) > 1) {
+                    return "two lots of goods from " + p;
+                }
+            }
         }
         return null;
     }
@@ -289,14 +324,21 @@ public class DiplomaticTrade extends FreeColGameObject {
                 : (any(this.items, i -> i.getStance() == Stance.PEACE
                         || i.getStance() == Stance.CEASE_FIRE))
                 ? "peace"
+                : (any(this.items, i -> i instanceof BorderTradeItem))
+                ? "border"
                 : (any(this.items, i -> i instanceof InciteTradeItem))
                 ? "incite"
+                : (any(this.items, i -> i instanceof MediateTradeItem))
+                ? "mediate"
                 : (any(this.items, i -> i instanceof MapTradeItem))
                 ? "map"
                 : null;
-            return StringTemplate.template("model.diplomaticTrade.receive.remote"
+            return StringTemplate.template(((player.isIndian())
+                    ? "model.diplomaticTrade.receive.native"
+                    : "model.diplomaticTrade.receive.remote")
                 + ((key == null) ? "" : "." + key))
-                .addStringTemplate("%nation%", player.getCountryLabel());
+                .addStringTemplate("%nation%", (player.isIndian())
+                    ? player.getNationLabel() : player.getCountryLabel());
         }
         return StringTemplate.template("model.diplomaticTrade.receive."
             + getContext().getKey())
@@ -486,6 +528,7 @@ public class DiplomaticTrade extends FreeColGameObject {
         final Game game = getGame();
         this.context = o.getContext();
         this.status = o.getStatus();
+        this.reply = o.getReply();
         this.sender = game.updateRef(o.getSender());
         this.recipient = game.updateRef(o.getRecipient());
         this.items.clear();
@@ -500,6 +543,7 @@ public class DiplomaticTrade extends FreeColGameObject {
     private static final String CONTEXT_TAG = "context";
     private static final String RECIPIENT_TAG = "recipient";
     private static final String SENDER_TAG = "sender";
+    private static final String REPLY_TAG = "reply";
     private static final String STATUS_TAG = "status";
     private static final String VERSION_TAG = "version";
 
@@ -518,6 +562,8 @@ public class DiplomaticTrade extends FreeColGameObject {
         xw.writeAttribute(RECIPIENT_TAG, this.recipient);
 
         xw.writeAttribute(STATUS_TAG, this.status);
+
+        if (this.reply != null) xw.writeAttribute(REPLY_TAG, this.reply);
 
         xw.writeAttribute(VERSION_TAG, this.version);
     }
@@ -547,6 +593,8 @@ public class DiplomaticTrade extends FreeColGameObject {
 
         this.recipient = xr.getAttribute(getGame(), RECIPIENT_TAG,
                                          Player.class, (Player)null);
+
+        this.reply = xr.getAttribute(REPLY_TAG, (String)null);
 
         this.status = xr.getAttribute(STATUS_TAG, TradeStatus.class,
                                       TradeStatus.REJECT_TRADE);
@@ -591,6 +639,11 @@ public class DiplomaticTrade extends FreeColGameObject {
             add(new UnitTradeItem(getGame(), xr));
         } else if (MapTradeItem.TAG.equals(tag)) {
             add(new MapTradeItem(getGame(), xr));
+        } else if (MediateTradeItem.TAG.equals(tag)) {
+            add(new MediateTradeItem(getGame(), xr));
+        } else if (BorderTradeItem.TAG.equals(tag)) {
+            add(new BorderTradeItem(getGame(), xr));
+
         } else if (TradeAgreementTradeItem.TAG.equals(tag)) {
             add(new TradeAgreementTradeItem(getGame(), xr));
 

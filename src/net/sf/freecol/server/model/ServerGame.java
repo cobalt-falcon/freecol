@@ -19,18 +19,25 @@
 
 package net.sf.freecol.server.model;
 
+import static net.sf.freecol.common.util.CollectionUtils.all;
 import static net.sf.freecol.common.util.CollectionUtils.any;
 import static net.sf.freecol.common.util.CollectionUtils.find;
 import static net.sf.freecol.common.util.CollectionUtils.flatten;
 import static net.sf.freecol.common.util.CollectionUtils.forEach;
 import static net.sf.freecol.common.util.CollectionUtils.matchKey;
+import static net.sf.freecol.common.util.CollectionUtils.matchKeyEquals;
+import static net.sf.freecol.common.util.CollectionUtils.maximize;
 import static net.sf.freecol.common.util.CollectionUtils.none;
+import static net.sf.freecol.common.util.CollectionUtils.sum;
 import static net.sf.freecol.common.util.CollectionUtils.transform;
 
 import java.util.HashMap;
 import java.util.ArrayList;
+import java.util.Collections;
+import java.util.Comparator;
 import java.util.Date;
 import java.util.HashSet;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Random;
 import java.util.Set;
@@ -40,14 +47,20 @@ import java.util.logging.Logger;
 
 import javax.xml.stream.XMLStreamException;
 
+import net.sf.freecol.common.i18n.Messages;
 import net.sf.freecol.common.i18n.NameCache;
 import net.sf.freecol.common.io.FreeColXMLReader;
+import net.sf.freecol.common.io.FreeColXMLWriter;
 import net.sf.freecol.common.model.TradeAgreementTradeItem;
+import net.sf.freecol.common.model.BorderTradeItem;
+import net.sf.freecol.common.model.TreatyRoute;
 import net.sf.freecol.common.model.MapTradeItem;
+import net.sf.freecol.common.model.MediateTradeItem;
 import net.sf.freecol.common.model.Colony;
 import net.sf.freecol.common.model.DiplomaticTrade;
 import net.sf.freecol.common.model.Europe;
 import net.sf.freecol.common.model.Event;
+import net.sf.freecol.common.model.Fort;
 import net.sf.freecol.common.model.FreeColGameObject;
 import net.sf.freecol.common.model.Game;
 import net.sf.freecol.common.model.Goods;
@@ -64,7 +77,9 @@ import net.sf.freecol.common.model.Player;
 import net.sf.freecol.common.model.Settlement;
 import net.sf.freecol.common.model.Specification;
 import net.sf.freecol.common.model.Stance;
+import net.sf.freecol.common.model.StanceTradeItem;
 import net.sf.freecol.common.model.StringTemplate;
+import net.sf.freecol.common.model.NativeDeed;
 import net.sf.freecol.common.model.Tension;
 import net.sf.freecol.common.model.Tile;
 import net.sf.freecol.common.model.TradeItem;
@@ -86,6 +101,9 @@ public class ServerGame extends Game implements TurnTaker {
 
     /** Timestamp of last move, if any.  Do not serialize. */
     private long lastTime = -1L;
+
+    /** What happened through the years. */
+    private final LedgerKeeper ledgers = new LedgerKeeper();
 
 
     /**
@@ -133,6 +151,15 @@ public class ServerGame extends Game implements TurnTaker {
         readFromXML(xr);
     }
 
+
+    /**
+     * Get what is written down of the years so far.
+     *
+     * @return The {@code LedgerKeeper}.
+     */
+    public LedgerKeeper getLedgers() {
+        return this.ledgers;
+    }
 
     /**
      * {@inheritDoc}
@@ -289,19 +316,26 @@ public class ServerGame extends Game implements TurnTaker {
     public ServerPlayer checkForWinner() {
         final Specification spec = getSpecification();
         if (spec.getBoolean(GameOptions.VICTORY_DEFEAT_REF)) {
+            // The game goes on when a computer player gains independence.
             Player winner = find(getLiveEuropeanPlayers(),
-                p -> p.getPlayerType() == Player.PlayerType.INDEPENDENT && !p.isIndependentAtStart());
+                p -> p.getPlayerType() == Player.PlayerType.INDEPENDENT
+                    && !p.isIndependentAtStart() && !p.isAI());
             if (winner != null) return (ServerPlayer)winner;
         }
         if (spec.getBoolean(GameOptions.VICTORY_DEFEAT_EUROPEANS)) {
             List<Player> winners = transform(getLiveEuropeanPlayers(),
                                              p -> !p.isREF());
-            if (winners.size() == 1) return (ServerPlayer)winners.get(0);
+            // Whoever plays a native nation just goes on
+            if (winners.size() == 1 && !(winners.get(0).isAI()
+                    && any(getLiveNativePlayers(), NativePlay::isPlayed))) {
+                return (ServerPlayer)winners.get(0);
+            }
         }
         if (spec.getBoolean(GameOptions.VICTORY_DEFEAT_HUMANS)) {
             List<Player> winners = transform(getLiveEuropeanPlayers(),
                                              p -> !p.isAI());
-            if (winners.size() == 1) return (ServerPlayer)winners.get(0);
+            if (winners.size() == 1
+                && none(getLiveNativePlayers(), NativePlay::isPlayed)) return (ServerPlayer)winners.get(0);
         }
         return null;
     }
@@ -339,14 +373,37 @@ public class ServerGame extends Game implements TurnTaker {
     }
 
     /**
+     * Get the European powers in the New World: per mother country its
+     * colonial states that are not independent yet.  Those that are,
+     * are no party to what Europe settles.
+     *
+     * @return The states of each power, by mother country.
+     */
+    private java.util.Map<Player, List<Player>> getColonialPowers() {
+        final java.util.Map<Player, List<Player>> ret = new LinkedHashMap<>();
+        for (Player p : transform(getLiveEuropeanPlayers(),
+                                  p -> p.isColonial() || p.isRebel())) {
+            final Player mother = p.getMotherCountry();
+            ret.computeIfAbsent((mother == null) ? p : mother,
+                                k -> new ArrayList<>()).add(p);
+        }
+        return ret;
+    }
+
+    /**
      * Is it time for the Spanish Succession settlement?
      *
+     * It is between European powers, so the states of one mother country
+     * count together, and are ceded together or not at all.
+     *
      * @param event The Spanish Succession {@code Event}.
-     * @param players A list to fill with the strongest and weakest AIs.
+     * @param powers A list to fill with the states of the strongest and
+     *     those of the weakest power, if there are such.
      * @param lb A {@code LogBuilder} to log to.
      * @return True if the Spanish Succession can proceed.
      */
-    private boolean spanishSuccessionReady(Event event, List<Player> players,
+    private boolean spanishSuccessionReady(Event event,
+                                           List<List<Player>> powers,
                                            LogBuilder lb) {
         final Limit yearLimit
             = event.getLimit("model.limit.spanishSuccession.year");
@@ -356,109 +413,191 @@ public class ServerGame extends Game implements TurnTaker {
             = event.getLimit("model.limit.spanishSuccession.weakestPlayer");
         final Limit strongLimit
             = event.getLimit("model.limit.spanishSuccession.strongestPlayer");
-        Player weakAI = null, strongAI = null;
+        List<Player> weak = null, strong = null;
         int weakScore = Integer.MAX_VALUE, strongScore = Integer.MIN_VALUE;
         boolean ready = false;
         lb.add("Spanish succession scores[");
         final String sep = ", ";
-        for (Player player : transform(getLiveEuropeanPlayers(),
-                                       p -> !p.isREF())) {
+        for (List<Player> states : getColonialPowers().values()) {
             // Has anyone met the triggering limit?
-            boolean ok = strongLimit.evaluate(player);
+            final boolean ok = any(states, p -> strongLimit.evaluate(p));
             ready |= ok;
-            lb.add(player.getName(), "(", ok, ")");
+            for (Player p : states) lb.add(p.getName(), " ");
+            lb.add("(", ok, ")");
 
             // Human players can trigger the event, but we only
             // transfer assets between AI players.
-            if (!player.isAI()) continue;
-            // An outlaw nation is no party to a treaty.
-            if (player.isAlwaysAtWar()) continue;
-            
-            final int score = player.getSpanishSuccessionScore();
+            if (!all(states, Player::isAI)) continue;
+
+            final int score = sum(states, Player::getSpanishSuccessionScore);
             lb.add("=", score, sep);
-            if (strongAI == null || strongScore < score) {
+            if (strongScore < score && any(states, Player::isColonial)) {
                 strongScore = score;
-                strongAI = player;
+                strong = states;
             }
-            if (weakLimit.evaluate(player)
-                && (weakAI == null || weakScore > score)) {
+            // A power with a state in or near rebellion does not cede.
+            if (weakScore > score && all(states, p ->
+                    p.isColonial() && weakLimit.evaluate(p))) {
                 weakScore = score;
-                weakAI = player;
+                weak = states;
             }
         }
-        lb.truncate(lb.size() - sep.length());
         lb.add("]");
-        players.add(weakAI);
-        players.add(0, strongAI); // Strong first
+        if (strong != null && weak != null && strong != weak) {
+            powers.add(strong); // Strong first
+            powers.add(weak);
+        }
         return ready;
     }
 
+    /** Turns between the outbreak of the Spanish Succession war and its end. */
+    public static final int SPANISH_SUCCESSION_WARNING = 5;
+
     /**
      * Checks for and if necessary performs the War of Spanish
-     * Succession changes.
+     * Succession changes: all colonial states of the weakest European
+     * power go to the largest colonial state of the strongest.
      *
-     * Visibility changes for the winner, loser is killed/irrelevant.
+     * The war breaks out some turns before, with a message to all
+     * players.  Who cedes is decided by the scores when it ends.
+     *
+     * Visibility changes for the winner, losers are killed/irrelevant.
      *
      * @param cs A {@code ChangeSet} to update.
      * @param lb A {@code LogBuilder} to log to.
      * @param event The Spanish Succession {@code Event}.
-     * @return The {@code ServerPlayer} that is eliminated if
-     *     any, or null if none found.
+     * @return The {@code Player}s that are eliminated, if any.
      */
-    private ServerPlayer csSpanishSuccession(ChangeSet cs, LogBuilder lb,
+    private List<Player> csSpanishSuccession(ChangeSet cs, LogBuilder lb,
                                              Event event) {
-        // Do not proceed if no player meets the support limit or if there
-        // are not clearly identifiable strong and weak AIs.
-        List<Player> ail = new ArrayList<>();
-        if (!spanishSuccessionReady(event, ail, lb)) return null;
-        final Player strongAI = ail.get(0);
-        final Player weakAI = ail.get(1);
-        if (weakAI == null || strongAI == null
-            || weakAI == strongAI) return null;
+        // Do not proceed if no player meets the support limit (which only
+        // the outbreak needs) or if there are not clearly identifiable
+        // strong and weak AIs.
+        final List<List<Player>> powers = new ArrayList<>();
+        final boolean ready = spanishSuccessionReady(event, powers, lb);
+        if (powers.isEmpty()) return Collections.emptyList();
+        final int now = getTurn().getNumber();
+        final boolean outbreak = getSpanishSuccessionTurn() < 0;
+        if ((outbreak) ? !ready : now < getSpanishSuccessionTurn()) {
+            return Collections.emptyList();
+        }
+        final Player strongAI = maximize(powers.get(0), Player::isColonial,
+            Comparator.comparingInt(Player::getSpanishSuccessionScore));
+        final List<Player> losers = powers.get(1);
 
-        lb.add(" => ", weakAI.getName(), " cedes ", strongAI.getName(), ":");
+        // Europe speaks of the powers, not of their colonial states.
+        final StringTemplate loser = StringTemplate.key(
+            Messages.nameKey(losers.get(0).getSovereignCultureId()));
+        final StringTemplate winner = StringTemplate.key(
+            Messages.nameKey(strongAI.getSovereignCultureId()));
+        if (outbreak) {
+            setSpanishSuccessionTurn(now + SPANISH_SUCCESSION_WARNING);
+            cs.addGlobalMessage(this, null,
+                new ModelMessage(ModelMessage.MessageType.FOREIGN_DIPLOMACY,
+                                 "model.game.spanishSuccessionWarning", strongAI)
+                    .addStringTemplate("%loserNation%", loser)
+                    .addStringTemplate("%nation%", winner)
+                    .addAmount("%turns%", SPANISH_SUCCESSION_WARNING));
+            return Collections.emptyList();
+        }
+        for (Player weakAI : losers) {
+            csCedeAll((ServerPlayer)weakAI, (ServerPlayer)strongAI, cs, lb);
+        }
+        setSpanishSuccession(true);
+        cs.addPartial(See.all(), this,
+            "spanishSuccession", Boolean.TRUE.toString());
+
+        cs.addGlobalMessage(this, null,
+            new ModelMessage(ModelMessage.MessageType.FOREIGN_DIPLOMACY,
+                             "model.game.spanishSuccession", strongAI)
+                .addStringTemplate("%loserNation%", loser)
+                .addStringTemplate("%nation%", winner));
+        cs.addGlobalHistory(this,
+            new HistoryEvent(getTurn(), HistoryEvent.HistoryEventType.SPANISH_SUCCESSION, null)
+                .addStringTemplate("%loserNation%", loser)
+                .addStringTemplate("%nation%", winner));
+        for (Player weakAI : losers) {
+            ((ServerPlayer)weakAI).csKill(cs); //+vis(weakAI)
+        }
+        strongAI.invalidateCanSeeTiles();//+vis(strongest)
+
+        // Trace fail where not all units are transferred
+        for (FreeColGameObject fcgo : getFreeColGameObjectList()) {
+            if (fcgo instanceof Ownable
+                && losers.contains(((Ownable)fcgo).getOwner())) {
+                throw new RuntimeException("Lurking "
+                    + ((Ownable)fcgo).getOwner().getId() + " fcgo: " + fcgo);
+            }
+        }
+        return losers;
+    }
+
+    /**
+     * Hand all that a player has in the New World to another: missions,
+     * colonies, forts, other land and units.
+     *
+     * @param weakest The {@code ServerPlayer} that cedes.
+     * @param strongest The {@code ServerPlayer} that receives.
+     * @param cs A {@code ChangeSet} to update.
+     * @param lb A {@code LogBuilder} to log to.
+     */
+    private void csCedeAll(ServerPlayer weakest, ServerPlayer strongest,
+                           ChangeSet cs, LogBuilder lb) {
+        lb.add(" => ", weakest.getName(), " cedes ", strongest.getName(), ":");
         List<Tile> tiles = new ArrayList<>();
         Set<Tile> updated = new HashSet<>();
-        ServerPlayer strongest = (ServerPlayer)strongAI;
-        ServerPlayer weakest = (ServerPlayer)weakAI;
         forEach(flatten(getLiveNativePlayers(),
                         p -> p.getIndianSettlementsWithMissionary(weakest)),
             is -> {
                 lb.add(" ", is.getName(), "(mission)");
                 is.getTile().cacheUnseen(strongest);//+til
                 tiles.add(is.getTile());
-                is.setContacted(strongAI);//-til
+                is.setContacted(strongest);//-til
                 ServerUnit missionary = (ServerUnit)is.getMissionary();
-                if (weakest.csChangeOwner(missionary, strongAI, null, null,
+                if (weakest.csChangeOwner(missionary, strongest, null, null,
                                           cs)) { //-vis(both),-til
-                    is.getTile().updateIndianSettlement(strongAI);
-                    cs.add(See.perhaps().always(strongAI), is);
+                    is.getTile().updateIndianSettlement(strongest);
+                    cs.add(See.perhaps().always(strongest), is);
                 }
             });
-        List<Colony> cl = weakAI.getColonyList();
+        List<Colony> cl = weakest.getColonyList();
         Set<Unit> contacts = new HashSet<>(cl.size());
         for (Colony c : cl) {
             updated.addAll(c.getOwnedTiles());
-            ((ServerColony)c).csChangeOwner(strongAI, false, null, cs);//-vis(both),-til
+            ((ServerColony)c).csChangeOwner(strongest, false, null, cs);//-vis(both),-til
             lb.add(" ", c.getName());
             contacts.add(c.getFirstUnit());
         }
-        for (Unit unit : weakAI.getUnitSet()) {
+        for (Fort f : weakest.getFortList()) {
+            for (Tile t : f.getOwnedTiles()) {
+                t.cacheUnseen();//+til
+                tiles.add(t);
+            }
+            f.changeOwner(strongest);//-vis(both),-til
+            lb.add(" ", f.getName());
+        }
+        for (Tile t : getMap().getTileList(matchKeyEquals((Player)weakest,
+                                                          Tile::getOwner))) {
+            t.cacheUnseen();//+til
+            t.changeOwnership(strongest, null);//-til
+            tiles.add(t);
+        }
+        for (Unit unit : weakest.getUnitSet()) {
             lb.add(" ", unit.getId());
             if (unit.isOnCarrier()) {
                 ; // Allow carrier to handle
-            } else if (!weakest.csChangeOwner(unit, strongAI, null, null,
+            } else if (!weakest.csChangeOwner(unit, strongest, null, null,
                                               cs)) { //-vis(both)
                 logger.warning("Owner change failed for " + unit);
             } else {
                 unit.setMovesLeft(0);
                 unit.setState(Unit.UnitState.ACTIVE);
                 if (unit.getLocation() instanceof Europe) {
-                    unit.setLocation(strongAI.getEurope());//-vis
-                    cs.add(See.only(strongAI), unit);
+                    unit.setLocation(strongest.getEurope());//-vis
+                    cs.add(See.only(strongest), unit);
                 } else if (unit.getLocation() instanceof HighSeas) {
-                    unit.setLocation(strongAI.getHighSeas());//-vis
-                    cs.add(See.only(strongAI), unit);
+                    unit.setLocation(strongest.getHighSeas());//-vis
+                    cs.add(See.only(strongest), unit);
                 } else if (unit.isOnTile()) {
                     Tile tile = unit.getTile();
                     if (!tiles.contains(tile)) tiles.add(tile);
@@ -471,35 +610,8 @@ public class ServerGame extends Game implements TurnTaker {
                 ((ServerUnit)u).csNewContactCheck(u.getTile(), false, cs);
             }
         }
-        
-        StringTemplate loser = weakAI.getNationLabel();
-        StringTemplate winner = strongAI.getNationLabel();
-        setSpanishSuccession(true);
-        cs.addPartial(See.all(), this,
-            "spanishSuccession", Boolean.TRUE.toString());
         tiles.removeAll(updated);
         cs.add(See.perhaps(), tiles);
-        
-        weakest.csWithdraw(cs, //+vis(weakest)
-            new ModelMessage(ModelMessage.MessageType.FOREIGN_DIPLOMACY,
-                             "model.game.spanishSuccession", strongAI)
-                .addStringTemplate("%loserNation%", loser)
-                .addStringTemplate("%nation%", winner),
-            new HistoryEvent(getTurn(), HistoryEvent.HistoryEventType.SPANISH_SUCCESSION, null)
-                .addStringTemplate("%loserNation%", loser)
-                .addStringTemplate("%nation%", winner));
-        strongAI.invalidateCanSeeTiles();//+vis(strongest)
-
-        // Trace fail where not all units are transferred
-        for (FreeColGameObject fcgo : getFreeColGameObjectList()) {
-            if (fcgo instanceof Ownable
-                && ((Ownable)fcgo).getOwner() == weakAI) {
-                throw new RuntimeException("Lurking " + weakAI.getId()
-                    + " fcgo: " + fcgo);
-            }
-        }
-
-        return weakest;
     }
 
     /**
@@ -531,6 +643,12 @@ public class ServerGame extends Game implements TurnTaker {
             }
         }
         
+        // Natives send bearers with the goods of a treaty.
+        final TreatyRoute route = (agreement.getContext()
+            == DiplomaticTrade.TradeContext.REMOTE && agreement.withNatives())
+            ? TreatyRoute.find(srcPlayer, dstPlayer) : null;
+        final NativeDiplomacy.Deal deal = NativeDiplomacy.begin(agreement);
+
         // Check trade carefully before committing.
         boolean fail = false;
         for (TradeItem tradeItem : agreement.getItems()) {
@@ -579,6 +697,10 @@ public class ServerGame extends Game implements TurnTaker {
                     logger.warning("Trade of unavailable goods " + goods
                         + " at " + loc);
                     fail = true;
+                } else if (unit == null && (route == null
+                        || loc != route.get(source))) {
+                    logger.warning("No way to bring " + goods + " from " + loc);
+                    fail = true;
                 } else if (dest.owns(unit) && !unit.couldCarry(goods)) {
                     logger.warning("Trade unit can not carry traded goods: "
                         + goods);
@@ -611,7 +733,7 @@ public class ServerGame extends Game implements TurnTaker {
             maps.put(tradeItem, getMap().getTileList(t ->
                     t.isExploredBy(from) && !t.isExploredBy(to)));
         }
-        boolean tradeAgreement = false;
+        boolean tradeAgreement = false, border = false;
 
         for (TradeItem tradeItem : agreement.getItems()) {
             final Player source = tradeItem.getSource();
@@ -623,6 +745,7 @@ public class ServerGame extends Game implements TurnTaker {
             Stance stance = tradeItem.getStance();
             if (stance != null
                 && source.getStance(dest) != stance
+                && StanceTradeItem.isPossible(source, dest, stance)
                 && !((ServerPlayer)source).csChangeStance(stance, dest, true, cs)) {
                 logger.warning("Stance trade failure: " + stance);
             }
@@ -657,6 +780,12 @@ public class ServerGame extends Game implements TurnTaker {
                     cs.add(See.only(source), settlement.getGoodsContainer());
                 }
             }
+            if (goods != null && settlement == null && route != null) {
+                GoodsLocation.moveGoods(route.get(source), goods.getType(),
+                                        goods.getAmount(), route.get(dest));
+                cs.add(See.only(source), route.get(source).getGoodsContainer());
+                cs.add(See.only(dest), route.get(dest).getGoodsContainer());
+            }
             Player victim = tradeItem.getVictim();
             if (victim != null) {
                 if (((ServerPlayer)source).csChangeStance(Stance.WAR, victim, true, cs)) {
@@ -680,7 +809,8 @@ public class ServerGame extends Game implements TurnTaker {
                         Tension.INCITE_ACCEPTED_GOODWILL / 2, cs);//+til
                     if (victim != dest) {
                         ((ServerPlayer)victim).csModifyTension(dest,
-                            Tension.TENSION_ADD_WAR_INCITER, cs);//+til
+                            Tension.TENSION_ADD_WAR_INCITER,
+                            NativeDeed.INCITED, cs);//+til
                         cs.addMessage(victim,
                             new ModelMessage(MessageType.FOREIGN_DIPLOMACY,
                                              "model.diplomacy.incitedAgainst",
@@ -700,6 +830,12 @@ public class ServerGame extends Game implements TurnTaker {
             }
             if (tradeItem instanceof TradeAgreementTradeItem) {
                 tradeAgreement = true; // After the stances
+            }
+            if (tradeItem instanceof BorderTradeItem) border = true;
+            if (tradeItem instanceof MediateTradeItem) {
+                NativeRivalry.csMediate((ServerPlayer)source, (ServerPlayer)
+                    ((MediateTradeItem)tradeItem).getEnemy(),
+                    (ServerPlayer)dest, cs);//+til
             }
             ServerUnit newUnit = (ServerUnit)tradeItem.getUnit();
             if (newUnit != null && settlement != null) {
@@ -739,7 +875,18 @@ public class ServerGame extends Game implements TurnTaker {
                     Tension.TRADE_AGREEMENT_GOODWILL, cs);//+til
             }
         }
+        if (border && !srcPlayer.atWarWith(dstPlayer)) {
+            ((ServerPlayer)srcPlayer).csSetBorderAgreement((ServerPlayer)dstPlayer,
+                true, "model.diplomacy.border.made", cs);
+        }
         csGiftGoodwill(agreement, cs);
+        NativeDiplomacy.csEnd(deal, route, cs);
+        for (Player p : new Player[] { srcPlayer, dstPlayer }) {
+            if (p.isIndian()) {
+                final Player giver = agreement.getOtherPlayer(p);
+                NativeRivalry.csArmed(p, giver, agreement.getGoodsGivenBy(giver), cs);
+            }
+        }
         if (visibilityChange) {
             srcPlayer.invalidateCanSeeTiles();//+vis(srcPlayer)
             dstPlayer.invalidateCanSeeTiles();//+vis(dstPlayer)
@@ -801,10 +948,36 @@ public class ServerGame extends Game implements TurnTaker {
         final Specification spec = getSpecification();
         Event succession = spec.getEvent("model.event.spanishSuccession");
         if (succession != null && !getSpanishSuccession()) {
-            ServerPlayer loser = csSpanishSuccession(cs, lb, succession);
-            // TODO: send update to loser.  It will not see anything
-            // because it is no longer a live player.
-            // if (loser != null) sendElement(loser, cs);
+            // TODO: send update to the losers.  They will not see anything
+            // because they are no longer live players.
+            csSpanishSuccession(cs, lb, succession);
+        }
+
+        this.ledgers.record(this);
+    }
+
+
+    // Serialization
+
+    /**
+     * {@inheritDoc}
+     */
+    @Override
+    protected void writeChildren(FreeColXMLWriter xw) throws XMLStreamException {
+        super.writeChildren(xw);
+
+        if (xw.validForSave() && !this.ledgers.isEmpty()) this.ledgers.toXML(xw);
+    }
+
+    /**
+     * {@inheritDoc}
+     */
+    @Override
+    protected void readChild(FreeColXMLReader xr) throws XMLStreamException {
+        if (LedgerKeeper.TAG.equals(xr.getLocalName())) {
+            this.ledgers.readFromXML(xr);
+        } else {
+            super.readChild(xr);
         }
     }
 

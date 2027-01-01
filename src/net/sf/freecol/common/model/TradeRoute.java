@@ -315,6 +315,54 @@ public class TradeRoute extends FreeColGameObject
             : null;
     }
 
+    /**
+     * What may go wrong on this route, which is allowed all the same: a stop
+     * that loads more than the smallest vehicle can carry, and a stop that a
+     * vehicle can not reach.  Without a vehicle there is nothing to tell.
+     *
+     * @param units The {@code Unit}s that follow this route.
+     * @return The warnings, one for each stop at most.
+     */
+    public List<StringTemplate> getWarnings(List<Unit> units) {
+        final List<StringTemplate> ret = new ArrayList<>();
+        final Unit small = minimize(units,
+            java.util.Comparator.comparingInt(Unit::getCargoCapacity));
+        if (small == null) return ret;
+        for (int i = 0; i < getStopCount(); i++) {
+            final TradeRouteStop stop = getStop(i);
+            final Unit lost = find(units, u -> !canReach(u, stop));
+            if (lost != null) {
+                ret.add(StringTemplate.template("model.tradeRoute.unreachable")
+                    .addNamed("%unit%", lost.getType())
+                    .addStringTemplate("%location%", stop.getLocation().getLocationLabel()));
+            } else if (stop.getCargo().size() > small.getCargoCapacity()) {
+                ret.add(StringTemplate.template("model.tradeRoute.tooMuch")
+                    .addAmount("%stop%", i + 1)
+                    .addAmount("%number%", stop.getCargo().size())
+                    .addNamed("%unit%", small.getType())
+                    .addAmount("%room%", small.getCargoCapacity()));
+            }
+        }
+        return ret;
+    }
+
+    /** Can a unit ever come to a stop? */
+    private boolean canReach(Unit unit, TradeRouteStop stop) {
+        final Location to = stop.getLocation();
+        if (to instanceof Europe) return unit.getType().canMoveToHighSeas();
+        final Colony colony = to.getColony();
+        if (colony == null) return true;
+        if (unit.isNaval()) return colony.isConnectedPort();
+        // A wagon stays on its land, wherever it is now if it is not aboard
+        Tile from = (unit.isOnCarrier()) ? null : unit.getTile();
+        for (TradeRouteStop s : getStopList()) {
+            if (from == null && s.getLocation().getColony() != null) {
+                from = s.getLocation().getTile();
+            }
+        }
+        return from == null || from.getContiguity() == colony.getTile().getContiguity();
+    }
+
 
     // Interface Nameable
 

@@ -40,14 +40,14 @@ import net.sf.freecol.common.model.Game.LogoutReason;
 import net.sf.freecol.common.model.Goods;
 import net.sf.freecol.common.model.GoodsType;
 import net.sf.freecol.common.model.IndianSettlement;
+import net.sf.freecol.common.model.Ledger;
 import net.sf.freecol.common.model.Location;
 import net.sf.freecol.common.model.Direction;
 import net.sf.freecol.common.model.Monarch.MonarchAction;
 import net.sf.freecol.common.model.Nation;
 import net.sf.freecol.common.model.NationOptions.NationState;
 import net.sf.freecol.common.model.NationType;
-import net.sf.freecol.common.model.NativeTrade;
-import net.sf.freecol.common.model.NativeTrade.NativeTradeAction;
+import net.sf.freecol.common.model.NativeCharacter;
 import net.sf.freecol.common.model.Player;
 import net.sf.freecol.common.model.Region;
 import net.sf.freecol.common.model.Role;
@@ -55,6 +55,7 @@ import net.sf.freecol.common.model.Settlement;
 import net.sf.freecol.common.model.Tile;
 import net.sf.freecol.common.model.TileImprovementType;
 import net.sf.freecol.common.model.TradeRoute;
+import net.sf.freecol.common.model.TradeTalk;
 import net.sf.freecol.common.model.NativeHire;
 import net.sf.freecol.common.model.Unit;
 import net.sf.freecol.common.model.Unit.UnitState;
@@ -304,6 +305,27 @@ public abstract class ServerAPI {
     }
 
     /**
+     * Server query-response to split a treasure in two.
+     *
+     * @param unit The treasure {@code Unit} to split.
+     * @param amount The amount of gold to split off.
+     * @return True if the server interaction succeeded.
+     */
+    public boolean splitTreasure(Unit unit, int amount) {
+        return ask(new SplitTreasureMessage(unit, amount));
+    }
+
+    /**
+     * Server query-response to merge all the treasures at one place.
+     *
+     * @param unit The treasure {@code Unit} to merge the others into.
+     * @return True if the server interaction succeeded.
+     */
+    public boolean mergeTreasure(Unit unit) {
+        return ask(new MergeTreasureMessage(unit));
+    }
+
+    /**
      * Server query-response to cash in a treasure train.
      *
      * @param unit The treasure train {@code Unit} to cash in.
@@ -388,13 +410,13 @@ public abstract class ServerAPI {
      *
      * @param natives The native {@code Player} that asked.
      * @param enemy Their attacker.
-     * @param amount The gold offered.
+     * @param offer What they offer.
      * @param accept True to help.
      * @return True if the server interaction succeeded.
      */
-    public boolean nativeHelp(Player natives, Player enemy, int amount,
-                              boolean accept) {
-        return ask(new NativeHelpMessage(natives, enemy, amount, accept));
+    public boolean nativeHelp(Player natives, Player enemy,
+                              TradeTalk.Side offer, boolean accept) {
+        return ask(new NativeHelpMessage(natives, enemy, offer, accept));
     }
 
     /**
@@ -403,11 +425,12 @@ public abstract class ServerAPI {
      * @param unit The {@code Unit} next to the settlement.
      * @param is The {@code IndianSettlement}.
      * @param kind What to hire.
+     * @param pay What to pay with, or null to ask which goods they take.
      * @return True if the server interaction succeeded.
      */
     public boolean hireNatives(Unit unit, IndianSettlement is,
-                               NativeHire.Kind kind) {
-        return ask(new HireNativesMessage(unit, is, kind));
+                               NativeHire.Kind kind, TradeTalk.Side pay) {
+        return ask(new HireNativesMessage(unit, is, kind, pay));
     }
 
     /**
@@ -492,19 +515,6 @@ public abstract class ServerAPI {
      */
     public boolean deleteTradeRoute(TradeRoute tradeRoute) {
         return ask(new DeleteTradeRouteMessage(tradeRoute));
-    }
-
-    /**
-     * Server query-response to give the given goods to the natives.
-     *
-     * @param unit The {@code Unit} that is trading.
-     * @param is The {@code IndianSettlement} that is trading.
-     * @param goods The {@code Goods} to give.
-     * @return True if the server interaction succeeded.
-     */
-    public boolean deliverGiftToSettlement(Unit unit, IndianSettlement is,
-                                           Goods goods) {
-        return ask(new DeliverGiftMessage(unit, is, goods));
     }
 
     /**
@@ -649,6 +659,15 @@ public abstract class ServerAPI {
     }
 
     /**
+     * Server query-response for the ledger.
+     *
+     * @return True if the server interaction succeeded.
+     */
+    public boolean getLedger() {
+        return ask(new LedgerMessage((Ledger)null));
+    }
+
+    /**
      * Server query-response for inciting the natives.
      *
      * @param unit The missionary {@code Unit}.
@@ -678,6 +697,7 @@ public abstract class ServerAPI {
         return ask(new IndianDemandMessage(unit, colony, type, amount)
                        .setResult(result));
     }
+
             
     /**
      * Server query-response for joining a colony.
@@ -749,6 +769,30 @@ public abstract class ServerAPI {
     }
 
     /**
+     * Server query-response for the decision about a collapsing rebellion.
+     *
+     * @param submit True to submit to the crown, false to fight on.
+     * @return True if the server interaction succeeded.
+     */
+    public boolean answerRebellionCollapse(boolean submit) {
+        return ask(new RebellionCollapseMessage(submit));
+    }
+
+    /**
+     * Server query-response for the decision about a colony without
+     * defenders.
+     *
+     * @param unit The {@code Unit} that won.
+     * @param colony The {@code Colony} that fell.
+     * @param plunder True to plunder it, false to take it over.
+     * @return True if the server interaction succeeded.
+     */
+    public boolean answerFallenColony(Unit unit, Colony colony,
+                                      boolean plunder) {
+        return ask(new FallenColonyMessage(unit, colony, plunder));
+    }
+
+    /**
      * Server query-response for looting.  Handles both an initial query and
      * the actual looting.
      *
@@ -810,36 +854,56 @@ public abstract class ServerAPI {
     }
 
     /**
+     * An order to a native settlement of our own.
+     *
+     * @param order The {@code NativeOrderMessage.Order}.
+     * @param is The {@code IndianSettlement}.
+     * @param unit The {@code Unit} it is for, or null.
+     * @param tile The {@code Tile} it is about, or null.
+     * @param value More about it, or null.
+     * @return True if the server interaction succeeded.
+     */
+    public boolean nativeQuestion(String question, boolean answer) {
+        return ask(new NativeQuestionMessage(question, answer));
+    }
+
+    /**
+     * Server query-response for an order to a native settlement.
+     *
+     * @param order The {@code Order}.
+     * @param is The {@code IndianSettlement}, or null.
+     * @param unit The {@code Unit} it is for, or null.
+     * @param tile The {@code Tile} it is about, or null.
+     * @param value More about it, or null.
+     * @return True if the server interaction succeeded.
+     */
+    public boolean nativeOrder(NativeOrderMessage.Order order,
+                               IndianSettlement is, Unit unit, Tile tile,
+                               String value) {
+        return ask(new NativeOrderMessage(order, is, unit, tile, value));
+    }
+
+    /**
      * Server query-response for naming a new land.
      *
      * @param unit The {@code Unit} that has come ashore.
      * @param name The new land name.
+     * @param adjective Its adjective, or null for the usual one.
      * @return True if the server interaction succeeded.
      */
-    public boolean newLandName(Unit unit, String name) {
-        return ask(new NewLandNameMessage(unit, name));
+    public boolean newLandName(Unit unit, String name, String adjective) {
+        return ask(new NewLandNameMessage(unit, name, adjective));
     }
 
     /**
-     * Server query-response for simple native trades.
+     * Server query-response for a talk about trade with natives.
      *
-     * @param nt The {@code NativeTrade} underway.
-     * @param action The {@code NativeTradeAction} to perform.
+     * @param action What the player does.
+     * @param talk The {@code TradeTalk} with what is on the table.
      * @return True if the server interaction succeeded.
      */
-    public boolean nativeTrade(NativeTradeAction action, NativeTrade nt) {
-        return ask(new NativeTradeMessage(action, nt));
-    }
-
-    /**
-     * Server query-response to get the session for a trade.
-     *
-     * @param unit The {@code Unit} that is trading.
-     * @param is The {@code IndianSettlement} that is trading.
-     * @return True if the server interaction succeeded.
-     */
-    public boolean newNativeTradeSession(Unit unit, IndianSettlement is) {
-        return ask(new NativeTradeMessage(unit, is));
+    public boolean tradeTalk(TradeTalk.Action action, TradeTalk talk) {
+        return ask(new TradeTalkMessage(action, talk));
     }
 
     /**
@@ -997,6 +1061,18 @@ public abstract class ServerAPI {
      */
     public boolean setColor(Nation nation, Color color) {
         return ask(new SetColorMessage(nation, color));
+    }
+
+    /**
+     * Server query-response to set the character of a native nation
+     * (pre-game).
+     *
+     * @param nation The native {@code Nation}.
+     * @param character The {@code NativeCharacter} selected.
+     * @return True if the server interaction succeeded.
+     */
+    public boolean setNativeCharacter(Nation nation, NativeCharacter character) {
+        return ask(new SetNativeCharacterMessage(nation, character));
     }
 
     /**

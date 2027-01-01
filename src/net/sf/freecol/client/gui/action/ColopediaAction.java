@@ -36,7 +36,7 @@ public class ColopediaAction extends FreeColAction {
     // Order of elements will influence ingame order of menu items.
     public static enum PanelType {
         TERRAIN, RESOURCES, GOODS, UNITS,
-        BUILDINGS, FATHERS, NATIONS,
+        BUILDINGS, PRODUCTION_CHAINS, FATHERS, NATIONS,
         NATION_TYPES, CONCEPTS;
 
         public String getKey() {
@@ -50,6 +50,7 @@ public class ColopediaAction extends FreeColAction {
         KeyEvent.VK_G,
         KeyEvent.VK_U,
         KeyEvent.VK_B,
+        KeyEvent.VK_P,
         KeyEvent.VK_F,
         KeyEvent.VK_N,
         KeyEvent.VK_A,

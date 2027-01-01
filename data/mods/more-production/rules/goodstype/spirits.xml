@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<goods-types>
+  <!-- Drink made of grain.  Counts as rum, which this mod calls drink. -->
+  <goods-type id="model.goods.spirits" is-farmed="false"
+              made-from="model.goods.grain" stored-as="model.goods.rum"
+              storable="false"/>
+</goods-types>

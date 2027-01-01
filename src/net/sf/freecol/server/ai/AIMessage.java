@@ -33,17 +33,18 @@ import net.sf.freecol.common.model.GoodsType;
 import net.sf.freecol.common.model.IndianSettlement;
 import net.sf.freecol.common.model.Location;
 import net.sf.freecol.common.model.Monarch.MonarchAction;
-import net.sf.freecol.common.model.NativeTrade;
-import net.sf.freecol.common.model.NativeTrade.NativeTradeAction;
+import net.sf.freecol.common.model.NativeHire;
 import net.sf.freecol.common.model.Player;
 import net.sf.freecol.common.model.Region;
 import net.sf.freecol.common.model.Role;
 import net.sf.freecol.common.model.Tile;
 import net.sf.freecol.common.model.TileImprovementType;
+import net.sf.freecol.common.model.TradeTalk;
 import net.sf.freecol.common.model.Unit;
 import net.sf.freecol.common.model.Unit.UnitState;
 import net.sf.freecol.common.model.UnitType;
 import net.sf.freecol.common.model.WorkLocation;
+import net.sf.freecol.server.model.DiplomacySession;
 
 
 /**
@@ -85,6 +86,29 @@ public class AIMessage {
     public static boolean askBuildColony(AIUnit aiUnit, String name) {
         return aiUnit.getAIOwner().askServer()
             .buildColony(name, aiUnit.getUnit());
+    }
+
+    /**
+     * An AIUnit merges all the treasures at its place.
+     *
+     * @param aiUnit The {@code AIUnit} with the treasure.
+     * @return True if the message was sent, and a non-error reply returned.
+     */
+    public static boolean askMergeTreasure(AIUnit aiUnit) {
+        return aiUnit.getAIOwner().askServer()
+            .mergeTreasure(aiUnit.getUnit());
+    }
+
+    /**
+     * An AIUnit splits its treasure.
+     *
+     * @param aiUnit The {@code AIUnit} with the treasure.
+     * @param amount The amount of gold to split off.
+     * @return True if the message was sent, and a non-error reply returned.
+     */
+    public static boolean askSplitTreasure(AIUnit aiUnit, int amount) {
+        return aiUnit.getAIOwner().askServer()
+            .splitTreasure(aiUnit.getUnit(), amount);
     }
 
     /**
@@ -201,6 +225,12 @@ public class AIMessage {
     public static boolean askDiplomacy(AIPlayer aiPlayer, FreeColGameObject our,
                                        FreeColGameObject other,
                                        DiplomaticTrade dt) {
+        // Do not disturb a governor who is still considering an offer.
+        // A first contact is underway already when we answer it.
+        if (dt.getVersion() == 0
+            && dt.getContext() != DiplomaticTrade.TradeContext.CONTACT
+            && DiplomacySession.isUnderway(aiPlayer.getPlayer(),
+                dt.getOtherPlayer(aiPlayer.getPlayer()))) return false;
         return aiPlayer.askServer()
             .diplomacy(our, other, dt);
     }
@@ -239,6 +269,20 @@ public class AIMessage {
                                     Direction direction) {
         return aiUnit.getAIOwner().askServer()
             .embark(unit, aiUnit.getUnit(), direction);
+    }
+
+    /**
+     * An AI player declares independence.
+     *
+     * @param aiPlayer The {@code AIPlayer} that declares.
+     * @param nation The name of the new nation.
+     * @param country The name of its country.
+     * @return True if the message was sent, and a non-error reply returned.
+     */
+    public static boolean askDeclareIndependence(AIPlayer aiPlayer,
+                                                 String nation, String country) {
+        return aiPlayer.askServer()
+            .declareIndependence(nation, country);
     }
 
     /**
@@ -329,6 +373,19 @@ public class AIMessage {
                                           IndianDemandAction result) {
         return aiPlayer.askServer()
             .indianDemand(unit, colony, type, amount, result);
+    }
+
+    /**
+     * Talk about trade with natives, or as natives with Europeans.
+     *
+     * @param aiPlayer The {@code AIPlayer} that talks.
+     * @param action What it does.
+     * @param talk The {@code TradeTalk} with what is on the table.
+     * @return True if the message was sent, and a non-error reply returned.
+     */
+    public static boolean askTradeTalk(AIPlayer aiPlayer,
+                                       TradeTalk.Action action, TradeTalk talk) {
+        return aiPlayer.askServer().tradeTalk(action, talk);
     }
 
     /**
@@ -424,20 +481,6 @@ public class AIMessage {
     }
 
     /**
-     * Respond to a native trade offer.
-     *
-     * @param aiPlayer The {@code AIPlayer} that is trading.
-     * @param action The {@code NativeTradeAction} to take.
-     * @param nt The proposed {@code NativeTrade}.
-     * @return True if the message was sent, and a non-error reply returned.
-     */
-    public static boolean askNativeTrade(AIPlayer aiPlayer,
-        NativeTradeAction action, NativeTrade nt) {
-        return aiPlayer.askServer()
-            .nativeTrade(action, nt);
-    }
-
-    /**
      * Response to discovering the new world.
      *
      * @param aiPlayer The discovering {@code AIPlayer}.
@@ -448,7 +491,7 @@ public class AIMessage {
     public static boolean askNewLandName(AIPlayer aiPlayer, Unit unit,
                                          String name) {
         return aiPlayer.askServer()
-            .newLandName(unit, name);
+            .newLandName(unit, name, null);
     }
 
     /**
@@ -465,6 +508,39 @@ public class AIMessage {
                                            Tile tile, Unit unit, String name) {
         return aiPlayer.askServer()
             .newRegionName(region, tile, unit, name);
+    }
+
+    /**
+     * An AIPlayer answers natives that ask for help.
+     *
+     * @param aiPlayer The {@code AIPlayer} that answers.
+     * @param natives The native {@code Player} that asked.
+     * @param enemy Their attacker.
+     * @param offer What they offered.
+     * @param accept True to help.
+     * @return True if the message was sent, and a non-error reply returned.
+     */
+    public static boolean askNativeHelp(AIPlayer aiPlayer, Player natives,
+                                        Player enemy, TradeTalk.Side offer,
+                                        boolean accept) {
+        return aiPlayer.askServer()
+            .nativeHelp(natives, enemy, offer, accept);
+    }
+
+    /**
+     * An AIUnit hires a native at a settlement next to it.
+     *
+     * @param aiUnit The {@code AIUnit} that asks.
+     * @param is The {@code IndianSettlement}.
+     * @param kind What to hire.
+     * @param pay What to pay with.
+     * @return True if the message was sent, and a non-error reply returned.
+     */
+    public static boolean askHireNatives(AIUnit aiUnit, IndianSettlement is,
+                                         NativeHire.Kind kind,
+                                         TradeTalk.Side pay) {
+        return aiUnit.getAIOwner().askServer()
+            .hireNatives(aiUnit.getUnit(), is, kind, pay);
     }
 
     /**

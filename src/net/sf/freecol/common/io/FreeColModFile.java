@@ -58,6 +58,12 @@ public class FreeColModFile extends FreeColDataFile implements ObjectWithId {
     /** The identifier for the parent of this mod, if any. */
     private String parent;
 
+    /** Older mods ("id@version") that this one takes the place of. */
+    private List<String> replaces = List.of();
+
+    /** Is this an overhaul that can not be combined with another one? */
+    private boolean standaloneOverhaul = false;
+
     private String version = "0";
     private String displayName;
     private String description;
@@ -197,6 +203,9 @@ public class FreeColModFile extends FreeColDataFile implements ObjectWithId {
             xr.nextTag();
             id = xr.readId();
             parent = xr.getAttribute("parent", (String)null);
+            String old = xr.getAttribute("replaces", "").strip();
+            replaces = (old.isEmpty()) ? List.of() : List.of(old.split("\\s+"));
+            standaloneOverhaul = xr.getAttribute("standalone_overhaul", false);
             version = xr.getAttribute("version", "0");
             displayName = xr.getAttribute("name", (String)null);
             description = xr.getAttribute("description", (String)null);
@@ -214,6 +223,34 @@ public class FreeColModFile extends FreeColDataFile implements ObjectWithId {
      */
     public String getParent() {
         return parent;
+    }
+
+    /**
+     * Is this mod a complete overhaul?  Only one of those can be active.
+     *
+     * @return True if {@code standalone_overhaul="true"} in mod.xml.
+     */
+    public boolean isStandaloneOverhaul() {
+        return standaloneOverhaul;
+    }
+
+    /**
+     * Keep only the first of the standalone overhauls in a selection.
+     *
+     * @param mods The selected {@code FreeColModFile}s.
+     * @return A list of mods that can be active together.
+     */
+    public static List<FreeColModFile> dropExtraStandalones(List<FreeColModFile> mods) {
+        List<FreeColModFile> ret = new ArrayList<>();
+        boolean found = false;
+        for (FreeColModFile mod : mods) {
+            if (mod.isStandaloneOverhaul()) {
+                if (found) continue;
+                found = true;
+            }
+            ret.add(mod);
+        }
+        return ret;
     }
 
     /**
@@ -286,12 +323,29 @@ public class FreeColModFile extends FreeColDataFile implements ObjectWithId {
     }
 
     /**
-     * Get a mod by id.
+     * Does this mod take the place of an older one?
+     *
+     * @param requirement The older mod, as "id@version".
+     * @return True if saved games and maps with that mod can use this one.
+     */
+    public boolean replaces(String requirement) {
+        return replaces.contains(requirement);
+    }
+
+    /**
+     * Get a mod by id, or the mod that took its place.
      *
      * @param id The mod file identifier to look for.
      * @return The {@code FreeColModFile} found, or null if none present.
      */
     public static FreeColModFile getFreeColModFile(String id) {
-        return allMods.get(id);
+        FreeColModFile mod = allMods.get(id);
+        if (mod != null || id == null) return mod;
+        for (FreeColModFile m : allMods.values()) {
+            for (String old : m.replaces) {
+                if (old.startsWith(id + "@")) return m;
+            }
+        }
+        return null;
     }
 }

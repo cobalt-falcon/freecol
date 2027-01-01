@@ -450,12 +450,14 @@ public final class Monarch extends FreeColGameObject implements Named {
 
         // The more time has passed, the less likely the monarch will
         // do nothing.
-        addIfValid(choices, MonarchAction.NO_ACTION, Math.max(200 - turn, 100));
+        // The Expeditionary Force no longer grows by chance: the crown
+        // buys it from its treasury (see getArmyIncome).
+        addIfValid(choices, MonarchAction.NO_ACTION,
+                   Math.max(200 - turn, 100) + 10 + dx);
         addIfValid(choices, MonarchAction.RAISE_TAX_ACT, 5 + dx);
         addIfValid(choices, MonarchAction.RAISE_TAX_WAR, 5 + dx);
         addIfValid(choices, MonarchAction.LOWER_TAX_WAR, 5 - dx);
         addIfValid(choices, MonarchAction.LOWER_TAX_OTHER, 5 - dx);
-        addIfValid(choices, MonarchAction.ADD_TO_REF, 10 + dx);
         addIfValid(choices, MonarchAction.DECLARE_PEACE, 6 - dx);
         addIfValid(choices, MonarchAction.DECLARE_WAR, 5 + dx);
         if (player.checkGold(MONARCH_MINIMUM_PRICE)) {
@@ -538,8 +540,63 @@ public final class Monarch extends FreeColGameObject implements Named {
         return (double)ref.getCapacity() < ref.getSpaceRequired() * 1.1;
     }
         
+    /** Years from which the crown's own income for its army doubles again. */
+    private static final int[] ARMY_INCOME_YEARS = { 1600, 1700, 1750 };
+
     /**
-     * Add units to the Royal Expeditionary Force.
+     * The gold a crown sets aside for its army each turn from its own
+     * means, on top of what its colonies pay.  As in the original game.
+     *
+     * @param spec The {@code Specification} to query.
+     * @param year The current year.
+     * @return The income per turn.
+     */
+    public static int getArmyIncome(Specification spec, int year) {
+        int income = spec.getInteger(GameOptions.REF_INCOME);
+        for (int y : ARMY_INCOME_YEARS) if (year >= y) income *= 2;
+        return income;
+    }
+
+    /**
+     * Choose the next land unit type for the REF: infantry, unless there
+     * is less than one cavalry per three or one artillery per four
+     * infantry.  As in the original game.
+     *
+     * @param random The {@code Random} number source to use.
+     * @return A new {@code AbstractUnit}.
+     */
+    private AbstractUnit chooseLandREFUnit(Random random) {
+        final Specification spec = getSpecification();
+        int infantry = 0, cavalry = 0, artillery = 0;
+        for (AbstractUnit au : getExpeditionaryForce().getLandUnitsList()) {
+            if (!au.getType(spec).hasAbility(Ability.CAN_BE_EQUIPPED)) {
+                artillery += au.getNumber();
+            } else if (refMountedRole != null
+                && refMountedRole.getId().equals(au.getRoleId())) {
+                cavalry += au.getNumber();
+            } else {
+                infantry += au.getNumber();
+            }
+        }
+        List<UnitType> men = transform(landREFUnitTypes,
+            ut -> ut.hasAbility(Ability.CAN_BE_EQUIPPED));
+        List<UnitType> guns = transform(landREFUnitTypes,
+            ut -> !ut.hasAbility(Ability.CAN_BE_EQUIPPED));
+        if (men.isEmpty() || (!guns.isEmpty() && infantry / 4 > artillery)) {
+            return new AbstractUnit(getRandomMember(logger, "Land REF gun",
+                                                    guns, random),
+                                    Specification.DEFAULT_ROLE_ID, 1);
+        }
+        Role role = (refMountedRole != null && (infantry + 2) / 3 > cavalry)
+            ? refMountedRole : refArmedRole;
+        return new AbstractUnit(getRandomMember(logger, "Land REF unit",
+                                                men, random),
+                                (role == null) ? Specification.DEFAULT_ROLE_ID
+                                    : role.getId(), 1);
+    }
+
+    /**
+     * Add one unit to the Royal Expeditionary Force.
      *
      * @param random The {@code Random} number source to use.
      * @return An addition to the Royal Expeditionary Force.
@@ -547,7 +604,6 @@ public final class Monarch extends FreeColGameObject implements Named {
     public AbstractUnit addToREF(Random random) {
         initializeCaches();
 
-        final Specification spec = getSpecification();
         AbstractUnit result;
         if (shouldAddNavalUnit()) {
             List<UnitType> types = navalREFUnitTypes;
@@ -556,17 +612,8 @@ public final class Monarch extends FreeColGameObject implements Named {
                                                       types, random),
                                       Specification.DEFAULT_ROLE_ID, 1);
         } else {
-            List<UnitType> types = landREFUnitTypes;
-            if (types.isEmpty()) return null;
-            UnitType unitType = getRandomMember(logger, "Land REF unit",
-                                                types, random);
-            Role role = (!unitType.hasAbility(Ability.CAN_BE_EQUIPPED))
-                ? spec.getDefaultRole()
-                : (randomInt(logger, "Choose land role", random, 3) == 0)
-                ? refMountedRole
-                : refArmedRole;
-            int number = randomInt(logger, "Choose land#", random, 3) + 1;
-            result = new AbstractUnit(unitType, role.getId(), number);
+            if (landREFUnitTypes.isEmpty()) return null;
+            result = chooseLandREFUnit(random);
         }
 
         Force ref = getExpeditionaryForce();
@@ -854,7 +901,8 @@ public final class Monarch extends FreeColGameObject implements Named {
         this.displeasure = o.getDispleasure();
         this.expeditionaryForce = o.expeditionaryForce == null ? null
             : new Force(getSpecification(), o.expeditionaryForce.getUnitList(), null);
-        this.interventionForce = o.getInterventionForce();
+        this.interventionForce = new Force(getSpecification(),
+            o.getInterventionForce().getUnitList(), null);
         return true;
     }
 

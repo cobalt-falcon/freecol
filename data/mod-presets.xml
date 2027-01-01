@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Combinations of mods to choose from at the top of the mods screen.
+     mods: the ids of the mods (see mod.xml in data/mods/*), in load order.
+     A combination is only offered when all its mods are installed.
+     name: shown when the language files have no text mods.preset.<id>. -->
+<modPresets>
+  <modPreset id="none" name="No mods" mods=""/>
+  <modPreset id="north-america" name="North America" mods="north-america pirates"/>
+  <modPreset id="north-america-seasons" name="North America: winters" mods="north-america pirates seasons"/>
+  <modPreset id="africa" name="Africa" mods="africa new-nations pirates"/>
+</modPresets>

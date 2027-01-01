@@ -78,6 +78,21 @@ public class BuildingProductionCalculator {
         this.colonyFeatureContainer = colonyFeatureContainer;
         this.colonyProductionBonus = colonyProductionBonus;
     }
+
+    /** What roads to other colonies add, by goods type, or null. */
+    private java.util.function.Function<GoodsType, java.util.stream.Stream<Modifier>> roadModifiers = null;
+
+    /**
+     * Count in what roads from the colony add to the building as a whole.
+     *
+     * @param roadModifiers Gives the modifiers for a goods type.
+     * @return This calculator.
+     */
+    public BuildingProductionCalculator withRoads(
+            java.util.function.Function<GoodsType, java.util.stream.Stream<Modifier>> roadModifiers) {
+        this.roadModifiers = roadModifiers;
+        return this;
+    }
     
     
     /**
@@ -319,6 +334,10 @@ public class BuildingProductionCalculator {
         production += getBaseProduction(buildingType, null, goodsType, null);
         production = FeatureContainer.applyModifiers(production, turn,
                                     getProductionModifiers(turn, buildingType, goodsType, null));
+        if (this.roadModifiers != null) {
+            production = FeatureContainer.applyModifiers(production, turn,
+                this.roadModifiers.apply(goodsType));
+        }
         return (int) Math.floor(production);
     }
     

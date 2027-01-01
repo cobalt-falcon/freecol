@@ -23,7 +23,6 @@ import java.io.File;
 import net.sf.freecol.client.ClientOptions;
 import net.sf.freecol.common.io.FreeColDataFile;
 import net.sf.freecol.common.io.FreeColDirectories;
-import net.sf.freecol.common.io.FreeColTcFile;
 import net.sf.freecol.common.option.AudioMixerOption;
 import net.sf.freecol.common.option.PercentageOption;
 import net.sf.freecol.common.resources.ResourceManager;
@@ -80,16 +79,12 @@ public class SoundTest extends FreeColTestCase {
     }
 
     public void testSound() {
-        // these sounds are base resources, and should be enough for a test
         playSound("sound.intro.general");
-        // other sounds require loading a rule set
     }
 
-    public void testClassic() {
-        FreeColTcFile tcData = FreeColTcFile.getFreeColTcFile("classic");
-        ResourceManager.setTcData(tcData);
-        ResourceManager.prepare();
-
+    public void testGameSounds() {
+        // All sounds are base resources, the nation media are declared
+        // in data/base/rules/nations.
         playSound("sound.intro.model.nation.english");
         playSound("sound.intro.model.nation.dutch");
         playSound("sound.intro.model.nation.french");

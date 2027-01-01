@@ -30,12 +30,16 @@ public class AllTests {
         //$JUnit-BEGIN$
         suite.addTestSuite(AIColonyTest.class);
         suite.addTestSuite(AIStrategyTest.class);
+        suite.addTestSuite(DeclarationTest.class);
         suite.addTestSuite(ContactTest.class);
         suite.addTestSuite(ColonyPlanTest.class);
+        suite.addTestSuite(BuilderTest.class);
         suite.addTestSuite(MissionAssignmentTest.class);
         suite.addTestSuite(NavalCoordinatorTest.class);
         suite.addTestSuite(OutlawTest.class);
         suite.addTestSuite(REFTest.class);
+        suite.addTestSuite(WarOfIndependenceTest.class);
+        suite.addTestSuite(RoadPlannerTest.class);
         suite.addTestSuite(StandardAIPlayerTest.class);
         suite.addTestSuite(TensionTest.class);
         //$JUnit-END$

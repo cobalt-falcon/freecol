@@ -36,6 +36,11 @@ import java.util.regex.Pattern;
  *     regions.land, regions.mountain, regions.river, regions.lake.  A list
  *     item may end in "/n", a weight: "Nieuw Amsterdam/10" is offered ten
  *     times as often as a name without one.</li>
+ * <li>newLandAdjective (translatable): how a colony with such a name is called
+ *     before a unit, as "name: adjective" items separated by ';'
+ *     ("Nieuw-Nederland: Nieuw-Nederlandse").  A name without one, also one
+ *     the player made up, is used itself ("New England Soldier"); the player
+ *     can change it in the national identity panel.</li>
  * <li>Rules: enabled (default true; false removes the nation), nationType,
  *     selectable, color (#rrggbb), preferredLatitude,
  *     startsOnEastCoast, homeland.  Only a file with a nationType defines
@@ -78,12 +83,49 @@ public final class NationSettings {
         LIST_KEYS.put("regions.lake", "region.lake");
     }
 
+    /** The adjectives of the names for the new world, and their message prefix. */
+    public static final String LAND_ADJECTIVE = "newLandAdjective";
+
     /** Media keys and the resource keys they declare. */
     private static final String[][] MEDIA = {
         { "anthem", "sound.anthem." },
         { "intro", "sound.intro." },
         { "monarch", "image.flavor.monarch." },
     };
+
+    /** The folder with event pictures inside a data layer. */
+    public static final String EVENT_FOLDER = "graphics/art/events";
+    /** The folder with the advisers inside a data layer. */
+    public static final String ADVISER_FOLDER = "graphics/skin/infoscreen";
+    /** The folder with the people of a meeting inside a data layer. */
+    public static final String MEETING_FOLDER = "graphics/negotiation/people";
+    /** Nation-specific meeting pictures override ones in the general folder. */
+    private static final String NATION_MEETING_FOLDER
+        = "graphics/nation/negotiation_people";
+    private static final String MEETING_PICTURE_PREFIX = "image.negotiation.people.";
+    /**
+     * Folders where pictures are found by file name, and their key prefix.
+     * A file such as raid_natives_inca.png in one of them, in any layer, is
+     * declared by itself as image.flavor.event.raid_natives_inca, and
+     * officer_pirates_hands.png as image.flavor.information.officer_pirates.hands.
+     * So any nation can have its own picture, see ImageLibrary.getNationKey.
+     */
+    public static final Map<String, String> PICTURE_FOLDERS
+        = Map.of(EVENT_FOLDER, "image.flavor.event.",
+                 ADVISER_FOLDER, "image.flavor.information.",
+                 MEETING_FOLDER, MEETING_PICTURE_PREFIX);
+    /** First contact pictures: meet_the_inca.png in the event folder. */
+    public static final String MEETING_IMAGE = "image.flavor.event.meet_the_";
+
+    /** The same seen by the natives: meet_the_colonists.png, if there is one. */
+    public static final String COLONISTS_IMAGE = MEETING_IMAGE + "colonists";
+    /** String resource with the {@link #pictureName} of a nation, by short id. */
+    public static final String PICTURE_NAME = "nation.pictureName.";
+    /** A name with something added, so not placeholder.png or a .size file. */
+    private static final Pattern PICTURE_FILE
+        = Pattern.compile("([a-z0-9]+_[a-z0-9_]+?)(_hands)?\\.(?:png|jpg)");
+    /** The people in a name such as {{tag:|country=England|people=English|...}}. */
+    private static final Pattern PEOPLE = Pattern.compile("\\|people=([^|}]*)");
 
     /** Merged settings per nation (short id, e.g. dutch), in first-seen order. */
     private final Map<String, Properties> nations = new LinkedHashMap<>();
@@ -205,6 +247,15 @@ public final class NationSettings {
         for (Map.Entry<String, String> e : NAME_KEYS.entrySet()) {
             String v = p.getProperty(e.getKey());
             if (v != null) sink.accept(base + e.getValue(), v.trim());
+        }
+        for (String item : list(p.getProperty(LAND_ADJECTIVE))) {
+            final int colon = item.indexOf(':');
+            if (colon < 1 || colon == item.length() - 1) {
+                logger.warning("Bad " + LAND_ADJECTIVE + " of " + id + ": " + item);
+                continue;
+            }
+            sink.accept(base + LAND_ADJECTIVE + "." + item.substring(0, colon).trim(),
+                        item.substring(colon + 1).trim());
         }
         for (Map.Entry<String, String> e : LIST_KEYS.entrySet()) {
             String v = p.getProperty(e.getKey());
@@ -330,17 +381,46 @@ public final class NationSettings {
     }
 
     /**
-     * Resource declarations (anthem, intro music, monarch portrait) of
-     * one layer's nation files, relative to that layer.
+     * The form of a nation name used in picture file names: the untranslated
+     * name in lower case, with underscores between words ("Inca" is inca,
+     * "Incas" is incas).
+     *
+     * @param name The name in the plain nation file.
+     * @return The name for use in a file name, empty if nothing remains.
+     */
+    public static String pictureName(String name) {
+        Matcher m = PEOPLE.matcher(name);
+        if (m.find()) name = m.group(1);
+        return java.text.Normalizer.normalize(name, java.text.Normalizer.Form.NFD)
+            .replaceAll("\\p{M}+", "").toLowerCase(Locale.ROOT)
+            .replaceAll("[^a-z0-9]+", "_").replaceAll("^_|_$", "");
+    }
+
+    /**
+     * Resource declarations (anthem, intro music, monarch portrait, picture
+     * name) of one layer's nation files and its pictures found by name,
+     * relative to that layer.
      *
      * @param layer The layer.
+     * @param declared The files the layer declares itself: these are not
+     *     declared (and loaded) twice.
      * @return Resource properties.
      */
-    public static Properties resources(FreeColDataFile layer) {
+    public static Properties resources(FreeColDataFile layer,
+                                       java.util.Collection<?> declared) {
         Properties result = new Properties();
         NationSettings settings = loadLayer(layer);
+        for (Map.Entry<String, String> e : PICTURE_FOLDERS.entrySet()) {
+            addPictures(layer, declared, result, e.getKey(), e.getValue());
+        }
+        addPictures(layer, declared, result, NATION_MEETING_FOLDER,
+                    MEETING_PICTURE_PREFIX);
         for (String id : settings.ids()) {
             Properties p = settings.get(id);
+            String name = p.getProperty("name");
+            if (name != null && !pictureName(name).isEmpty()) {
+                result.setProperty(PICTURE_NAME + id, "\"" + pictureName(name) + "\"");
+            }
             for (String[] media : MEDIA) {
                 String v = p.getProperty(media[0]);
                 if (v == null || v.isBlank()) continue;
@@ -350,5 +430,18 @@ public final class NationSettings {
             }
         }
         return result;
+    }
+
+    private static void addPictures(FreeColDataFile layer,
+                                    java.util.Collection<?> declared,
+                                    Properties result, String folder,
+                                    String prefix) {
+        for (String file : layer.listFiles(folder)) {
+            Matcher m = PICTURE_FILE.matcher(file);
+            String path = folder + "/" + file;
+            if (!m.matches() || declared.contains(path)) continue;
+            result.setProperty(prefix + m.group(1)
+                + ((m.group(2) == null) ? "" : ".hands"), path);
+        }
     }
 }

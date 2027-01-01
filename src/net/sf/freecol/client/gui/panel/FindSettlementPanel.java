@@ -81,7 +81,7 @@ public final class FindSettlementPanel extends FreeColPanel
                 .addName("%name%", value.getName())
                 .addName("%capital%", ((value.isCapital()) ? "*" : ""))
                 .addStringTemplate("%nation%",
-                    value.getOwner().getNationLabel());
+                    value.getOwner().getCountryLabel());
             label.setText(Messages.message(template));
             label.setIcon(new ImageIcon(lib.getSettlementImage(value,
                         new Dimension(64, -1))));

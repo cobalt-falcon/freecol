@@ -223,7 +223,19 @@ public final class CostDeciders {
                     this.movesLeft = 0;
                     this.newTurns++;
                 }
-                if (tile.isDangerousToShip(unit)) cost *= DANGER_FACTOR;
+                // The search only looks at the turns and moves left, so
+                // charge the extra moves there too.
+                if (tile.isDangerousToShip(unit)) {
+                    final int initial = getInitialMoves(unit);
+                    final int extra = Math.min(initial, (DANGER_FACTOR - 1)
+                        * tile.getType().getBasicMoveCost());
+                    if (extra > this.movesLeft) {
+                        this.movesLeft += initial;
+                        this.newTurns++;
+                    }
+                    this.movesLeft -= extra;
+                    cost += extra;
+                }
             }
             return cost;
         }

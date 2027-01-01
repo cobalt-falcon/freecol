@@ -53,7 +53,7 @@ public class NameCache {
 
     /** Default season names to use if nameCache.season.* not found. */
     private static final String[] DEFAULT_SEASON_IDS
-        = { "model.season.spring.name", "model.season.autumn.name" };
+        = { "model.season.summer.name", "model.season.winter.name" };
     
     private final static String CIBOLA_PREFIX
         = "nameCache.lostCityRumour.cityName.";
@@ -332,6 +332,24 @@ public class NameCache {
             .addAmount("%number%", index+1));
     }
     
+    /**
+     * Get the name of a season in a year with a number of turns: the names
+     * in nameCache.season.* or summer and winter if there are just as
+     * many, otherwise a number.
+     *
+     * @param index The index of the turn in the year.
+     * @param perYear The number of turns in that year.
+     * @return The season name.
+     */
+    public static String getSeasonName(int index, int perYear) {
+        if (index >= 0 && index < perYear && requireSeasonNames() != perYear) {
+            return Messages.message(StringTemplate
+                .template("nameCache.season.default")
+                .addAmount("%number%", index+1));
+        }
+        return getSeasonName(index);
+    }
+
     /**
      * The start of the message keys of a player's nation, with the
      * messages of the game's mods loaded, so that a nation a mod adds

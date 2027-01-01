@@ -37,10 +37,9 @@ import net.sf.freecol.util.test.FreeColTestCase;
 public class EventScreenTest extends FreeColTestCase {
 
     private static final String[] EVENTS = {
-        "firstLanding", "firstSettlement", "meeting.natives", "meeting.aztec",
-        "meeting.inca", "discoverPacific", "enteringNativeVillage",
+        "firstLanding", "firstSettlement", "discoverPacific", "enteringNativeVillage",
         "fountainOfYouth", "elDorado", "firstCargo", "firstEuropeanContact",
-        "attackIndian", "raidIndian", "attackColonists", "raidColonists",
+        "attackNatives", "raidNatives", "attackColonists", "raidColonists",
         "exploreRumour" };
 
     public void testImagesDefined() throws Exception {
@@ -67,6 +66,28 @@ public class EventScreenTest extends FreeColTestCase {
         String xml = dutch.serialize(
             net.sf.freecol.common.io.FreeColXMLWriter.WriteScope.toSave());
         assertTrue("saved", xml.contains("shownEvents=\"firstCargo\""));
+    }
+
+    /** Events seen in a game saved under the old names stay seen. */
+    public void testOldEventNames() throws Exception {
+        final Game game = ServerTestHelper.startServerGame(getTestMap(true));
+        ServerPlayer dutch = getServerPlayer(game, "model.nation.dutch");
+        dutch.csShowEvent("firstCargo", null, new ChangeSet());
+        String xml = dutch.serialize(
+            net.sf.freecol.common.io.FreeColXMLWriter.WriteScope.toSave())
+            .replace("shownEvents=\"firstCargo\"",
+                     "shownEvents=\"attackIndian,firstCargo,raidIndian\"");
+        try (net.sf.freecol.common.io.FreeColXMLReader xr
+                 = new net.sf.freecol.common.io.FreeColXMLReader(
+                     new java.io.StringReader(xml))) {
+            xr.nextTag();
+            dutch.readFromXML(xr);
+        }
+        assertTrue(dutch.hasShownEvent("attackNatives"));
+        assertTrue(dutch.hasShownEvent("raidNatives"));
+        assertTrue(dutch.hasShownEvent("firstCargo"));
+        assertFalse(dutch.hasShownEvent("attackIndian"));
+        assertFalse(dutch.hasShownEvent("raidIndian"));
     }
 
     public void testFirstSettlement() {

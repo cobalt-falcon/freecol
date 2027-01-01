@@ -22,12 +22,15 @@ package net.sf.freecol.client.gui.dialog;
 import java.awt.Image;
 
 import javax.swing.ImageIcon;
+import javax.swing.JButton;
 import javax.swing.JFrame;
 import javax.swing.JLabel;
 import javax.swing.JPanel;
 
 import net.miginfocom.swing.MigLayout;
 import net.sf.freecol.client.FreeColClient;
+import net.sf.freecol.client.gui.action.LedgerAction;
+import net.sf.freecol.client.gui.panel.FreeColPanel;
 import net.sf.freecol.client.gui.panel.MigPanel;
 import net.sf.freecol.client.gui.panel.Utility;
 import net.sf.freecol.common.i18n.Messages;
@@ -54,6 +57,18 @@ public final class VictoryDialog extends FreeColConfirmDialog {
         Image image = freeColClient.getGUI().getFixedImageLibrary().getScaledImage("image.flavor.Victory");
         panel.add(new JLabel(new ImageIcon(image)),
                   "align center");
+
+        final JButton look = Utility.localizedButton("report.ledger.look");
+        Utility.localizeToolTip(look, "report.ledger.look.tooltip");
+        look.setName("report.ledger.look");
+        look.addActionListener(ae -> { // And come back here
+                final FreeColPanel ledger
+                    = freeColClient.getGUI().showLedgerPanel(LedgerAction.MAP);
+                if (ledger == null) return;
+                setVisible(false);
+                ledger.addClosingCallback(() -> setVisible(true));
+            });
+        panel.add(look, "align center");
 
         initializeConfirmDialog(frame, false, panel, null,
                                 "victory.yes", "victory.continue");

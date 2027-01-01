@@ -65,6 +65,7 @@ import net.sf.freecol.common.model.NationOptions;
 import net.sf.freecol.common.model.NationOptions.Advantages;
 import net.sf.freecol.common.model.NationOptions.NationState;
 import net.sf.freecol.common.model.NationType;
+import net.sf.freecol.common.model.NativeCharacter;
 import net.sf.freecol.common.model.Player;
 import net.sf.freecol.common.model.Specification;
 import net.sf.freecol.common.model.StringTemplate;
@@ -78,7 +79,8 @@ import net.sf.freecol.common.option.GameOptions;
  * players carry their name, nations that do not take part are greyed.
  * Under each flag: customize the nation (only one's own), take part
  * on/off (the administrator), and the national advantage.  The native
- * nations follow, each to be switched on or off.  Homelands and
+ * nations follow in the same way, smaller, with their national
+ * character instead of an advantage.  Homelands and
  * expeditionary forces are not choices and are left out.
  *
  * In a network game the players chat here and say when they are ready.
@@ -117,7 +119,7 @@ public final class StartGamePanel extends FreeColPanel {
     private final JPanel flags = transparent(new MigLayout(
         "wrap 4, insets 0, gap 6px 8px", "[center][center][center][center]"));
     private final JPanel natives = transparent(new MigLayout(
-        "wrap 8, insets 0, gap 0 2px", ""));
+        "wrap 4, insets 0, gap 0 2px", "[176px!]"));
 
     private final ActionListener startCmd = ae -> {
         if (!checkVictoryConditions()) return;
@@ -437,7 +439,12 @@ public final class StartGamePanel extends FreeColPanel {
         }
         for (final Nation nation : nations(false)) {
             final NationState state = options.getNationState(nation);
-            final boolean on = holders.get(nation) != null
+            final List<Player> states = holders.getOrDefault(nation,
+                java.util.Collections.emptyList());
+            final Player holder = (states.isEmpty()) ? null : states.get(0);
+            final boolean own = holder == me;
+            final boolean human = holder != null && !holder.isAI();
+            final boolean on = holder != null
                 || state != NationState.NOT_AVAILABLE;
             Image arms;
             try {
@@ -447,23 +454,86 @@ public final class StartGamePanel extends FreeColPanel {
             }
             final ChoiceCard card = new ChoiceCard("native." + nation.getSuffix(),
                 Messages.getName(nation.getId()), null, arms, NATIVE_CARD)
-                .withSmallCaption(true).withCaptionFont(caption).withWoodBackground();
-            card.setSelected(false);
+                .withSmallCaption(true).withCaptionFont(caption)
+                .withGlow((own) ? GOLD : SILVER).withWoodBackground();
+            card.setSelected(own || human);
             card.setGreyed(!on);
-            card.setToolTipText(Messages.message((on) ? "startGamePanel.switchOff"
-                    : "startGamePanel.switchOn"));
-            card.setEnabled(admin && !ready && !holders.containsKey(nation));
+            final boolean choosable = !own && holder == null && !ready
+                && state == NationState.AVAILABLE;
+            card.setToolTipText((human && !own) ? holder.getName()
+                : Messages.message((choosable) ? "startGamePanel.flag.choose"
+                    : (own) ? "startGamePanel.flag.yours"
+                    : (!on) ? "startGamePanel.flag.off"
+                    : "startGamePanel.flag.computer"));
             card.addActionListener(ae -> {
-                    card.setSelected(false);
+                    if (choosable) {
+                        pgc.setNation(nation);
+                        refreshPlayersTable();
+                    } else {
+                        card.setSelected(own || human); // not a choice
+                    }
+                });
+
+            // Beside the arms: the character, and on/off.
+            final NativeCharacter current = nation.getNativeCharacter();
+            final boolean choose = advantages == Advantages.SELECTABLE
+                && (own || admin) && !ready;
+            final JButton pill = advantageButton(
+                Messages.message(current.getNameKey()), choose);
+            pill.setName("character." + nation.getSuffix());
+            pill.setToolTipText(characterTip(current));
+            if (choose) {
+                pill.addActionListener(ae -> characterMenu(nation)
+                    .show(pill, 0, pill.getHeight()));
+            }
+            JButton toggle = iconButton(new OnOffIcon(on), (on)
+                ? "startGamePanel.switchOff" : "startGamePanel.switchOn");
+            toggle.setName("toggle." + nation.getSuffix());
+            toggle.setEnabled(admin && holder == null && !ready);
+            toggle.addActionListener(ae -> {
                     pgc.setAvailable(nation, (on) ? NationState.NOT_AVAILABLE
-                        : NationState.AI_ONLY);
+                        : NationState.AVAILABLE);
                     refreshPlayersTable();
                 });
-            this.natives.add(card);
+            JPanel beside = transparent(new MigLayout("wrap 1, insets 0, gap 0 4px", ""));
+            beside.add(pill, "width 92px!, height 30px!");
+            beside.add(toggle, "width 30px!, height 30px!");
+            JPanel both = transparent(new MigLayout("insets 0, gap 0", ""));
+            both.add(card);
+            both.add(beside);
+            this.natives.add(both);
         }
         this.flags.revalidate();
         this.natives.revalidate();
         repaint();
+    }
+
+    /** What a character means, wrapped to read. */
+    private static String characterTip(NativeCharacter character) {
+        return "<html><body style='width:240px'><b>"
+            + Messages.message(character.getNameKey()) + "</b><br>"
+            + Messages.message(character.getDescriptionKey()) + "</body></html>";
+    }
+
+    /** The characters to choose from for a native nation. */
+    private javax.swing.JPopupMenu characterMenu(Nation nation) {
+        javax.swing.JPopupMenu menu = new javax.swing.JPopupMenu();
+        for (NativeCharacter character : NativeCharacter.values()) {
+            javax.swing.JMenuItem item = new javax.swing.JMenuItem(
+                Messages.message(character.getNameKey()));
+            item.setName("character.choice." + character.getKey());
+            item.setToolTipText(characterTip(character));
+            item.addActionListener(event -> {
+                menu.setVisible(false);
+                if (character != nation.getNativeCharacter()) {
+                    getFreeColClient().getPreGameController()
+                        .setNativeCharacter(nation, character);
+                    refreshPlayersTable();
+                }
+            });
+            menu.add(item);
+        }
+        return menu;
     }
 
     /** Choices address the card's player, or retain a vacant nation's choice until creation. */

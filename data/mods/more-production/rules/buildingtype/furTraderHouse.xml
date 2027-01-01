@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<building-types>
+  <!-- Cloth as well as furs.  Works after the weaver (priority). -->
+  <building-type id="model.building.furTraderHouse" preserve="true"
+                 priority="790">
+    <production>
+      <input goods-type="model.goods.cloth" value="3"/>
+      <output goods-type="model.goods.clothing" value="3"/>
+    </production>
+  </building-type>
+  <building-type id="model.building.furTradingPost" preserve="true"
+                 upgrades-from="model.building.furTraderHouse"
+                 priority="790">
+    <production>
+      <input goods-type="model.goods.cloth" value="6"/>
+      <output goods-type="model.goods.clothing" value="6"/>
+    </production>
+  </building-type>
+  <building-type id="model.building.furFactory" preserve="true"
+                 upgrades-from="model.building.furTradingPost" required-population="6"
+                 priority="790">
+    <production>
+      <input goods-type="model.goods.cloth" value="6"/>
+      <output goods-type="model.goods.clothing" value="9"/>
+    </production>
+  </building-type>
+</building-types>

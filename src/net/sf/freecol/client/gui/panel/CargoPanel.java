@@ -204,7 +204,7 @@ public class CargoPanel extends FreeColPanel
      */
     @Override
     public boolean accepts(Unit unit) {
-        return carrier != null && carrier.canAdd(unit);
+        return carrier != null && carrier.canAddPart(unit);
     }
 
     /**

@@ -19,6 +19,10 @@
 
 package net.sf.freecol.server.model;
 
+import net.sf.freecol.common.model.StringTemplate;
+import net.sf.freecol.common.i18n.Messages;
+import net.sf.freecol.common.model.InciteTradeItem;
+import net.sf.freecol.FreeCol;
 import java.io.StringReader;
 
 import net.sf.freecol.common.io.FreeColXMLReader;
@@ -74,6 +78,53 @@ public class DiplomacyTest extends FreeColTestCase {
         french.setStance(dutch, stance);
     }
 
+    /** The first meeting can end in an alliance at once. */
+    public void testAllianceAtFirstContact() {
+        start();
+        stance(Stance.UNCONTACTED);
+        assertTrue(dutch.csChangeStance(Stance.ALLIANCE, french, true,
+                                        new ChangeSet()));
+        assertEquals(Stance.ALLIANCE, dutch.getStance(french));
+        assertEquals(Stance.ALLIANCE, french.getStance(dutch));
+    }
+
+    /** A second meeting, while the unit that met first is lost already. */
+    public void testMeetAgainWithoutTheFirstUnit() {
+        start();
+        stance(Stance.UNCONTACTED);
+        final var soldier = spec().getUnitType("model.unit.freeColonist");
+        final var first = new net.sf.freecol.server.model.ServerUnit(game,
+            game.getMap().getTile(9, 9), dutch, soldier);
+        final var second = new net.sf.freecol.server.model.ServerUnit(game,
+            game.getMap().getTile(9, 9), dutch, soldier);
+        final var other = new net.sf.freecol.server.model.ServerUnit(game,
+            game.getMap().getTile(9, 10), french, soldier);
+        dutch.csEuropeanFirstContact(first, null, other, new ChangeSet());
+        assertTrue(DiplomacySession.isUnderway(dutch, french));
+        first.changeOwner(french);
+        dutch.csEuropeanFirstContact(second, null, other, new ChangeSet());
+        assertTrue(DiplomacySession.isUnderway(dutch, french));
+    }
+
+    /** Computer players that meet get to know each other. */
+    public void testComputerPlayersMeet() throws Exception {
+        start();
+        stance(Stance.UNCONTACTED);
+        final var soldier = spec().getUnitType("model.unit.freeColonist");
+        final var ours = new net.sf.freecol.server.model.ServerUnit(game,
+            game.getMap().getTile(9, 9), dutch, soldier);
+        final var theirs = new net.sf.freecol.server.model.ServerUnit(game,
+            game.getMap().getTile(9, 10), french, soldier);
+        final ChangeSet cs = new ChangeSet();
+        dutch.csEuropeanFirstContact(ours, null, theirs, cs);
+        dutch.send(cs); // The computer player answers in a thread
+        for (int i = 0; i < 100 && !dutch.hasContacted(french); i++) {
+            Thread.sleep(50);
+        }
+        assertTrue(dutch.hasContacted(french));
+        assertTrue(french.hasContacted(dutch));
+    }
+
     private Colony colony(Player player, int x, int y) {
         return new FreeColTestUtils().getColonyBuilder().player(player)
             .colonyTile(game.getMap().getTile(x, y)).colonyName("C" + x + "." + y)
@@ -109,7 +160,10 @@ public class DiplomacyTest extends FreeColTestCase {
         stance(Stance.WAR);
         assertNull("Peace is made at a distance",
             DiplomaticTrade.checkRemote(dutch, french));
-        assertNotNull("Natives are met in person",
+        assertNotNull("Natives have to be met first",
+            DiplomaticTrade.checkRemote(dutch, inca));
+        Player.makeContact(dutch, inca);
+        assertNull("They send a messenger too (alpha 8)",
             DiplomaticTrade.checkRemote(dutch, inca));
         assertNotNull(DiplomaticTrade.checkRemote(dutch, dutch));
         assertNotNull("Not with the Crown's forces",
@@ -398,5 +452,180 @@ public class DiplomacyTest extends FreeColTestCase {
             new NationSummary(french, dutch).getAttitudeKey());
         stance(Stance.UNCONTACTED);
         assertNull(new NationSummary(french, dutch).getAttitudeKey());
+    }
+
+
+    // On the spot
+
+    private InGameController igc() {
+        return ServerTestHelper.getServer().getInGameController();
+    }
+
+    private Unit trader(Player player, Tile tile) {
+        Unit wagon = new ServerUnit(game, tile, player,
+            spec().getUnitType("model.unit.wagonTrain"));
+        wagon.getGoodsContainer().addGoods(spec().getGoodsType("model.goods.furs"), 50);
+        return wagon;
+    }
+
+    private DiplomaticTrade offer(Player from, Player to, Unit wagon) {
+        DiplomaticTrade dt = new DiplomaticTrade(game, TradeContext.TRADE,
+            from, to, null, 0);
+        dt.add(new GoodsTradeItem(game, from, to,
+                new Goods(game, wagon, spec().getGoodsType("model.goods.furs"), 50)));
+        dt.add(new GoldTradeItem(game, to, from, 10));
+        return dt;
+    }
+
+    /** An offer can be accepted in the next turn, but not much later. */
+    public void testAnswerNextTurn() {
+        start();
+        stance(Stance.PEACE);
+        ServerTestHelper.getServer().getAIMain(); // The players are not connected
+        final Colony colony = colony(dutch, 5, 8);
+        final Unit wagon = trader(french, colony.getTile().getNeighbourOrNull(
+                net.sf.freecol.common.model.Direction.NE));
+        final net.sf.freecol.common.model.GoodsType furs
+            = spec().getGoodsType("model.goods.furs");
+        dutch.setGold(1000);
+        final String key = DiplomacySession.makeDiplomacySessionKey(french, dutch);
+        for (int turns = 0; turns < 3; turns++) {
+            wagon.getGoodsContainer().removeAll();
+            wagon.getGoodsContainer().addGoods(furs, 50);
+            colony.getGoodsContainer().removeAll();
+            wagon.setMovesLeft(6);
+            final DiplomaticTrade dt = offer(french, dutch, wagon);
+            final DiplomacySession ds = new DiplomacySession(wagon, colony, 1000);
+            ds.register();
+            ds.setAgreement(dt);
+            for (int i = 0; i < turns; i++) Session.completeAll(new ChangeSet());
+            wagon.setMovesLeft(6);
+            assertEquals(turns < 2, DiplomacySession.isUnderway(french, dutch));
+            dt.setStatus(TradeStatus.ACCEPT_TRADE);
+            igc().diplomacy(dutch, colony, wagon, dt);
+            assertEquals((turns < 2) ? 50 : 0, colony.getGoodsCount(furs));
+            assertEquals("Talking costs the turn it happens in",
+                (turns == 0) ? 0 : 6, wagon.getMovesLeft());
+            assertNull(Session.lookup(DiplomacySession.class, key));
+        }
+
+        // The visitor went away
+        wagon.getGoodsContainer().addGoods(furs, 50);
+        colony.getGoodsContainer().removeAll();
+        final DiplomaticTrade dt = offer(french, dutch, wagon);
+        final DiplomacySession ds = new DiplomacySession(wagon, colony, 1000);
+        ds.register();
+        ds.setAgreement(dt);
+        wagon.setLocation(game.getMap().getTile(5, 2));
+        ds.complete(true, new ChangeSet());
+        assertEquals(TradeStatus.REJECT_TRADE, dt.getStatus());
+        assertEquals(0, colony.getGoodsCount(furs));
+    }
+
+    /** One offer at a time: a second one does not replace the first. */
+    public void testOneOfferAtATime() {
+        start();
+        stance(Stance.PEACE);
+        final Colony colony = colony(dutch, 5, 8);
+        final Unit first = trader(french, colony.getTile().getNeighbourOrNull(
+                net.sf.freecol.common.model.Direction.NE)),
+            second = trader(french, colony.getTile().getNeighbourOrNull(
+                net.sf.freecol.common.model.Direction.SW));
+        final DiplomaticTrade one = offer(french, dutch, first),
+            two = offer(french, dutch, second);
+        final DiplomacySession ds = new DiplomacySession(first, colony, 1000);
+        ds.register();
+        ds.setAgreement(one);
+        igc().diplomacy(french, second, colony, two);
+        assertSame(one, ds.getAgreement());
+        assertEquals(TradeStatus.REJECT_TRADE, two.getStatus());
+        assertTrue(second.getMovesLeft() > 0);
+    }
+
+    /** No separate news about a unit that is sent in full. */
+    public void testPartialOfNewUnit() throws Exception {
+        start();
+        final Unit wagon = trader(dutch, game.getMap().getTile(5, 5));
+        final ChangeSet.See see = ChangeSet.See.only(dutch);
+        ChangeSet cs = new ChangeSet();
+        cs.addPartial(see, wagon, "movesLeft", "6");
+        assertEquals("partial", cs.build(dutch).getType());
+        cs.add(see, wagon.getTile());
+        assertEquals("update", cs.build(dutch).getType());
+        cs = new ChangeSet().addPartial(see, wagon, "movesLeft", "6");
+        cs.add(see, game.getMap().getTile(6, 6));
+        assertEquals("multiple", cs.build(dutch).getType());
+    }
+
+    /** Asking for the limit of multiplayer does not set that of single player. */
+    public void testTimeoutsApart() {
+        final long multi = FreeCol.getTimeout(false);
+        assertEquals(FreeCol.TIMEOUT_DEFAULT, multi);
+        assertEquals(FreeCol.TIMEOUT_MAX, FreeCol.getTimeout(true));
+    }
+
+    /** Nobody offers war on its own mother country, or on who is talking. */
+    public void testInciteVictims() {
+        final Game game = getStandardGame();
+        final Player dutch = game.getPlayerByNationId("model.nation.dutch"),
+            french = game.getPlayerByNationId("model.nation.french"),
+            english = game.getPlayerByNationId("model.nation.english");
+        assertTrue(InciteTradeItem.isPossible(dutch, french, english));
+        assertFalse(InciteTradeItem.isPossible(dutch, french, dutch));
+        assertFalse(InciteTradeItem.isPossible(dutch, french, french));
+        assertNotNull(dutch.getMotherCountry());
+        assertFalse(InciteTradeItem.isPossible(dutch, french, dutch.getMotherCountry()));
+        // Not before the war of independence, only during it
+        final Player mother = dutch.getMotherCountry();
+        assertFalse(InciteTradeItem.isPossible(french, dutch, mother));
+        assertFalse(InciteTradeItem.canDeclare(french, dutch, mother));
+        dutch.changePlayerType(Player.PlayerType.REBEL);
+        assertTrue(InciteTradeItem.canDeclare(french, dutch, mother));
+        assertFalse(InciteTradeItem.isPossible(dutch, french, mother));
+        assertFalse(InciteTradeItem.isPossible(french, dutch, english.getMotherCountry()));
+        assertTrue(InciteTradeItem.inciteCost(french, dutch, mother) >= InciteTradeItem.INCITE_REFUSED);
+        dutch.changePlayerType(Player.PlayerType.INDEPENDENT);
+        assertFalse(InciteTradeItem.isPossible(french, dutch, mother));
+    }
+
+    /** A colony goes by its own name, as there can be more of one nation. */
+    public void testColonyName() {
+        final Game game = getStandardGame();
+        final Player dutch = game.getPlayerByNationId("model.nation.dutch"),
+            french = game.getPlayerByNationId("model.nation.french"),
+            inca = game.getPlayerByNationId("model.nation.inca");
+        final String war = "model.player.stance.war.others",
+            country = Messages.message(dutch.getCountryLabel());
+        dutch.setNewLandName("Nieuw-Nederland");
+        assertEquals("Nieuw-Nederland", Messages.message(dutch.getCountryLabel()));
+        assertEquals("Nieuw-Nederland", Messages.message(dutch.getNationLabel()));
+        dutch.setNewLandAdjective("New Netherland");
+        assertEquals("New Netherland", Messages.message(dutch.getNationLabel()));
+        assertEquals("New Netherland Free Colonist", Messages.message(
+            new ServerUnit(game, null, dutch, spec().getUnitType(
+                "model.unit.freeColonist")).getLabel(Unit.UnitLabelType.NATIONAL)));
+        assertEquals(country, Messages.message(dutch.getMotherCountry().getCountryLabel()));
+        assertEquals("Your Excellency, Nieuw-Nederland declared war on France.",
+            Messages.message(StringTemplate.template(war)
+                .addStringTemplate("%attacker%", dutch.getNationLabel())
+                .addStringTemplate("%defender%", french.getNationLabel())));
+        assertEquals("Your Excellency, the Inca declared war on Nieuw-Nederland.",
+            Messages.message(StringTemplate.template(war)
+                .addStringTemplate("%attacker%", inca.getNationLabel())
+                .addStringTemplate("%defender%", dutch.getNationLabel())));
+
+        // A rebellion that fails gives the old name back
+        dutch.recordColonialIdentity();
+        dutch.setIndependentNationName("Free");
+        dutch.setNewLandName("Freeland");
+        dutch.changePlayerType(Player.PlayerType.REBEL);
+        assertEquals("Freeland", Messages.message(dutch.getCountryLabel()));
+        assertEquals("Free", Messages.message(dutch.getNationLabel()));
+        assertEquals("War declared with Freeland.", Messages.message(StringTemplate
+                .template("model.historyEventType.declareWar.description")
+                .addStringTemplate("%nation%", dutch.getNationLabel())));
+        dutch.restoreColonialIdentity();
+        assertEquals("Nieuw-Nederland", dutch.getNewLandName());
+        assertEquals("New Netherland", Messages.message(dutch.getNationLabel()));
     }
 }

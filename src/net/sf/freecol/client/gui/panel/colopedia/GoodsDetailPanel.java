@@ -117,6 +117,12 @@ public class GoodsDetailPanel extends ColopediaGameObjectTypePanel<GoodsType> {
             panel.add(Utility.localizedLabel("colopedia.goods.madeFrom"), "newline 20");
             if (type.isRefined()) {
                 panel.add(getGoodsButton(type.getInputType()), "span");
+                // Other ways to make the same
+                for (GoodsType g : getSpecification().getGoodsTypeList()) {
+                    if (g != type && g.getStoredAs() == type && g.isRefined()) {
+                        panel.add(getGoodsButton(g.getInputType()), "skip, span");
+                    }
+                }
             } else {
                 panel.add(Utility.localizedLabel("nothing"), "span");
             }

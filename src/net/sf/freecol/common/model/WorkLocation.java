@@ -182,6 +182,20 @@ public abstract class WorkLocation extends UnitLocation
     }
 
     /**
+     * All who work in one place use the same raw material.  If one of
+     * them starts on work that is only done here in another way, the
+     * others follow.
+     *
+     * @param work The {@code GoodsType} one of them is going to make.
+     */
+    public void shareWork(GoodsType work) {
+        if (work == null || getUnitCount() < 2 || produces(work)
+            || !ProductionType.canProduce(work,
+                getAvailableProductionTypes(false))) return;
+        for (Unit u : getUnitList()) u.setWorkType(work);
+    }
+
+    /**
      * Update production type on the basis of the current work
      * location type (which might change due to an upgrade) and the
      * work type of units present.
@@ -290,6 +304,47 @@ public abstract class WorkLocation extends UnitLocation
     public boolean setWorkFor(Unit unit) {
         Occupation occupation = getOccupation(unit, false);
         return occupation != null && occupation.install(unit);
+    }
+
+    /**
+     * Set a unit to the work that is done here, even if it can not
+     * produce anything at the moment, for example because the input
+     * goods have run out.  Otherwise it would keep the work type of its
+     * previous job, and stay idle when the input goods arrive.
+     *
+     * @param unit The {@code Unit} at this work location.
+     * @return True if there is work here.
+     */
+    private boolean prepareWork(Unit unit) {
+        final ProductionType current = getProductionType();
+        final ProductionType pt = (current != null && getUnitCount() > 1)
+            ? current : getBestProductionType(false, null);
+        final AbstractGoods output = (pt == null) ? null
+            : first(pt.getOutputs());
+        if (output == null) return false;
+        unit.changeWorkType(output.getType());
+        return true;
+    }
+
+    /**
+     * Give the units that are set to do work that is not done here
+     * (any more) a new occupation.
+     *
+     * @return True if a unit changed its work.
+     */
+    public boolean fixWork() {
+        boolean ret = false;
+        for (Unit unit : getUnitList()) {
+            if (produces(unit.getWorkType())) continue;
+            final GoodsType work = getWorkFor(unit);
+            if (work != null) {
+                unit.changeWorkType(work);
+                ret = true;
+            } else {
+                ret |= prepareWork(unit);
+            }
+        }
+        return ret;
     }
 
     /**
@@ -699,7 +754,8 @@ public abstract class WorkLocation extends UnitLocation
         unit.setMovesLeft(0);
 
         // Choose a sensible work type, which should update production type.
-        setWorkFor(unit);
+        // With nothing to work on yet, get ready for when there is.
+        if (!setWorkFor(unit)) prepareWork(unit);
 
         getColony().invalidateCache();
         return true;

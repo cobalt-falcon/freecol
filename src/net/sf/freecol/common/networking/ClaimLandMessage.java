@@ -212,6 +212,11 @@ public class ClaimLandMessage extends AttributeMessage {
                         return serverPlayer.clientError("Can not pay for tile: "
                             + tile.getId() + ": insufficient funds.");
                     }
+                    if (net.sf.freecol.server.model.NativePlay.isPlayed(owner)) {
+                        // It is for them to say
+                        return igc(freeColServer).askForLand(serverPlayer,
+                            tile, settlement, price);
+                    }
                     // Succeed, sufficient offer
                 } // else succeed, stealing
                 break;

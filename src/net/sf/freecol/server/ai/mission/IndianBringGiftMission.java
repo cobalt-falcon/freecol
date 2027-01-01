@@ -147,8 +147,9 @@ public final class IndianBringGiftMission extends Mission {
         case PEACE: case ALLIANCE:
             Tension tension = unit.getHomeIndianSettlement()
                 .getAlarm(targetPlayer);
+            // Their mood decided when they left, see NativeAIPlayer
             if (tension != null && tension.getLevel()
-                .compareTo(Tension.Level.HAPPY) > 0) return "unhappy";
+                .compareTo(Tension.Level.DISPLEASED) > 0) return "unhappy";
         }
         return null;
     }
@@ -298,6 +299,7 @@ public final class IndianBringGiftMission extends Mission {
                 return this;
             
             case MOVE: case ATTACK_SETTLEMENT: // Arrived (do not attack!)
+            case ENTER_SETTLEMENT_WITH_CARRIER_AND_GOODS:
                 break;
 
             case ATTACK_UNIT:

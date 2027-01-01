@@ -125,6 +125,7 @@
   <xs:include schemaLocation="spec-model.xsd" />
   <xs:include schemaLocation="spec-building-types.xsd"/>
   <xs:include schemaLocation="spec-disasters.xsd"/>
+  <xs:include schemaLocation="spec-seasons.xsd"/>
   <!-- @compat 0.11.x -->
   <xs:include schemaLocation="spec-equipment-types.xsd"/>
   <!-- end @compat 0.11.x -->
@@ -148,6 +149,7 @@
         <xs:element ref="abilities"/>
         <xs:element ref="building-types"/>
         <xs:element ref="disasters"/>
+        <xs:element ref="seasons" minOccurs="0"/>
         <xs:element ref="events"/>
         <xs:element ref="founding-fathers"/>
         <xs:element ref="goods-types"/>

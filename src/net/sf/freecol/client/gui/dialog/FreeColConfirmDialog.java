@@ -119,6 +119,11 @@ public class FreeColConfirmDialog extends FreeColDialog<Boolean> {
 
         // Dialog initialization makes nested components transparent.
         message.setOpaque(true);
+
+        // The height of the text is only known when its width is.
+        message.invalidate();
+        pack();
+        setLocationRelativeTo(frame);
     }
 
 

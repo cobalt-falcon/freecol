@@ -81,8 +81,6 @@ public class ResourceFactory {
                 resource = new StringResource(cachingKey, uri);
             } else if (pathPart.endsWith(".faf")) {
                 resource = new FAFileResource(cachingKey, uri);
-            } else if (pathPart.endsWith(".sza")) {
-                resource = new SZAResource(cachingKey, uri);
             } else if (pathPart.endsWith(".ttf")) {
                 resource = new FontResource(cachingKey, uri);
             } else if (pathPart.endsWith(".wav")) {

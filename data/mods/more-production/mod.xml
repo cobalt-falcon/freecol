@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- replaces: saved games and maps made with that older mod use this one. -->
+<mod id="more-production" version="0.1.0" name="More Production"
+ description="More ways to make the same goods: build with stone, make clothing of furs or cloth and drink of sugar or grain, and run a tavern."
+ replaces="stone@0.1.0"/>

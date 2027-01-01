@@ -114,7 +114,11 @@ public final class ReportForeignAffairPanel extends ReportPanel {
         reportPanel.setLayout(layout);
 
         // Retrieve each summary only once, for display and comparison.
+        // Natives have no spies at a court: they know whom they met.
+        final boolean natives = getMyPlayer().isIndian();
         if (summaries.isEmpty()) for (Player enemy : getGame().getLiveEuropeanPlayerList()) {
+            if (natives && (enemy.isMetropole() || enemy.isREF()
+                    || !getMyPlayer().hasContacted(enemy))) continue;
             NationSummary ns = igc().nationSummary(enemy);
             if (ns != null) summaries.put(enemy, ns);
         }
@@ -122,13 +126,13 @@ public final class ReportForeignAffairPanel extends ReportPanel {
         JTextArea notice = Utility.localizedTextArea("report.foreignAffair.notice", 40);
         notice.setOpaque(true);
         notice.setBorder(BorderFactory.createEmptyBorder(10, 15, 10, 15));
-        reportPanel.add(notice, "newline, span, alignx center, w pref!");
+        if (!natives) reportPanel.add(notice, "newline, span, alignx center, w pref!");
         JLabel hint = Utility.localizedLabel(getMyPlayer()
             .hasAbility(net.sf.freecol.common.model.Ability.BETTER_FOREIGN_AFFAIRS_REPORT)
             ? "report.foreignAffair.relationsHint"
             : "report.foreignAffair.relationsHint.noDeWitt");
         hint.setFont(FontLibrary.getScaledFont("normal-plain-tiny"));
-        reportPanel.add(hint, "newline, span, alignx center");
+        if (!natives) reportPanel.add(hint, "newline, span, alignx center");
         shields.clear();
         hovered = null;
 
@@ -194,6 +198,16 @@ public final class ReportForeignAffairPanel extends ReportPanel {
                 addDiplomacy(enemyPanel, enemy, ns, font);
             }
 
+            if (natives) {
+                final int known = net.sf.freecol.common.util.CollectionUtils
+                    .count(enemy.getColonies(), c -> c.getTile().isExplored());
+                enemyPanel.add(Utility.localizedLabel("report.indian.numberOfSettlements"),
+                               "newline");
+                enemyPanel.add(new JLabel(String.valueOf(known)));
+                maxWidth = Math.max(maxWidth, enemyPanel.getPreferredSize().width);
+                others.add(enemyPanel);
+                continue;
+            }
             addStatistic(enemyPanel, numberOfColonies, ns, summaries.values(),
                     NationSummary::getNumberOfSettlements, "", "newline", ownNation);
             addStatistic(enemyPanel, numberOfUnits, ns, summaries.values(),
@@ -255,7 +269,7 @@ public final class ReportForeignAffairPanel extends ReportPanel {
                 relationsPane.repaint();
             }
         };
-        for (JLabel shield : shields.values()) shield.addMouseListener(hover);
+        if (!natives) for (JLabel shield : shields.values()) shield.addMouseListener(hover);
         reportPanel.add(relationsPane, "alignx center");
         if (!others.isEmpty()) relationsPane.add(othersGrid, "alignx center");
         // The realm box: a frame around our state and its sisters.
@@ -352,15 +366,28 @@ public final class ReportForeignAffairPanel extends ReportPanel {
         }
         if (DiplomaticTrade.checkRemote(me, other) != null) return;
         final boolean agreed = me.hasTradeAgreement(other);
-        JLabel title = Utility.localizedLabel("model.tradeItem.tradeAgreement.name");
-        title.setFont(font);
-        card.add(title, "newline");
-        JLabel value = Utility.localizedLabel((agreed) ? "yes" : "no");
-        value.setFont(font);
-        value.setForeground(ImageLibrary.getColor("color.palette."
-            + ((agreed) ? "Gold" : "GrayMuted")));
-        if (agreed) value.setIcon(new MarkIcon(new Color(222, 180, 60), true));
-        card.add(value);
+        JLabel title, value;
+        if (!me.isIndian()) { // Natives have no such agreements
+            title = Utility.localizedLabel("model.tradeItem.tradeAgreement.name");
+            title.setFont(font);
+            card.add(title, "newline");
+            value = Utility.localizedLabel((agreed) ? "yes" : "no");
+            value.setFont(font);
+            value.setForeground(ImageLibrary.getColor("color.palette."
+                + ((agreed) ? "Gold" : "GrayMuted")));
+            if (agreed) value.setIcon(new MarkIcon(new Color(222, 180, 60), true));
+            card.add(value);
+        }
+        if (me.hasBorderAgreement(other)) {
+            title = Utility.localizedLabel("model.tradeItem.border.name");
+            title.setFont(font);
+            card.add(title, "newline");
+            value = Utility.localizedLabel("yes");
+            value.setFont(font);
+            value.setForeground(ImageLibrary.getColor("color.palette.Gold"));
+            value.setIcon(new MarkIcon(new Color(222, 180, 60), true));
+            card.add(value);
+        }
 
         final boolean ourTurn = getGame().getCurrentPlayer() == me;
         JButton negotiate = Utility.localizedButton("report.foreignAffair.negotiate");
@@ -380,6 +407,19 @@ public final class ReportForeignAffairPanel extends ReportPanel {
                     }
                 });
             card.add(end, "growx");
+        }
+        if (me.isIndian() && !me.atWarWith(other)) {
+            JButton war = Utility.localizedButton("nativeMessage.war");
+            war.setEnabled(ourTurn);
+            war.addActionListener(ae -> {
+                    if (igc().goToWar(other)) {
+                        summaries.clear();
+                        rebuildReport();
+                        revalidate();
+                        repaint();
+                    }
+                });
+            card.add(war, "growx");
         }
     }
 

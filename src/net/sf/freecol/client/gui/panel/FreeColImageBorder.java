@@ -57,7 +57,6 @@ public class FreeColImageBorder extends AbstractBorder implements FreeColBorder 
     public static final FreeColImageBorder menuBarBorder = new FreeColImageBorder("image.border.menu");
     public static final FreeColImageBorder woodenPanelBorder = new FreeColImageBorder("image.border.wooden");
     public static final FreeColImageBorder colonyWarehouseBorder = new FreeColImageBorder("image.border.colonyWarehouse");
-    public static final FreeColImageBorder colonyPanelBorder = new FreeColImageBorder("image.border.colony.panel");
     public static final FreeColImageBorder innerColonyPanelBorder = new FreeColImageBorder("image.border.colony.panel.inner");
     public static final FreeColImageBorder outerColonyPanelBorder = new FreeColImageBorder("image.border.colony.panel.outer");
 

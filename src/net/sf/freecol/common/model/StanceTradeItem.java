@@ -66,6 +66,22 @@ public class StanceTradeItem extends TradeItem {
     }
 
 
+    /**
+     * A native nation has one European ally at most.
+     *
+     * @param a A {@code Player}.
+     * @param b Another {@code Player}.
+     * @return True if one of them is native and allied to another
+     *     European.
+     */
+    public static boolean isTaken(Player a, Player b) {
+        final Player natives = (a.isIndian()) ? a : b, other = (a.isIndian()) ? b : a;
+        return natives.isIndian() && other.isEuropean()
+            && natives.getEuropeanAlly() != null
+            && natives.getEuropeanAlly() != other;
+    }
+
+
     // Interface TradeItem
 
     /**
@@ -75,7 +91,25 @@ public class StanceTradeItem extends TradeItem {
     public boolean isValid() {
         // A stance two players are bound to is not for negotiation.
         final Stance bound = Player.boundStance(getSource(), getDestination());
-        return stance != null && (bound == null || stance == bound);
+        return stance != null && (bound == null || stance == bound)
+            && isPossible(getSource(), getDestination(), stance)
+            && !(stance == Stance.ALLIANCE && isTaken(getSource(), getDestination()));
+    }
+
+    /**
+     * Can there be such a stance from what it is now?  There is no
+     * cease-fire without a war, as when the peace came first.
+     *
+     * @param source The {@code Player} that offers it.
+     * @param destination The other {@code Player}.
+     * @param stance The {@code Stance}.
+     * @return True if so.
+     */
+    public static boolean isPossible(Player source, Player destination,
+                                     Stance stance) {
+        if (stance != Stance.CEASE_FIRE) return true;
+        final Stance now = source.getStance(destination);
+        return now == Stance.WAR || now == Stance.CEASE_FIRE;
     }
 
     /**

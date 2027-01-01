@@ -204,6 +204,20 @@ public final class TestScreensPanel extends FreeColPanel {
         return keys;
     }
 
+    /** Preview the parchment border, which is not a registered image border. */
+    private void addParchmentBorder(TileGrid grid, String style) {
+        FreeColParchmentPanel paper = new FreeColParchmentPanel(getImageLibrary(), style,
+                new BorderLayout(), .25f);
+        JLabel text = Utility.localizedLabel("testScreens.sample");
+        text.setHorizontalAlignment(SwingConstants.CENTER);
+        text.setForeground(ResourceManager.getColor("color.palette.BrownDarkest", null));
+        paper.add(text);
+        Insets in = paper.getInsets();
+        addCard(grid, "image.border.scrolls_" + style,
+                snapshot(paper, Math.max(260, in.left + in.right + 100),
+                        Math.max(190, in.top + in.bottom + 50)));
+    }
+
     private void showExamples(TileGrid grid) {
         if (category == Category.BORDERS) {
             FreeColImageBorder.getRegisteredBorders().forEach((key, border) -> {
@@ -218,6 +232,7 @@ public final class TestScreensPanel extends FreeColPanel {
                 addCard(grid, key, snapshot(panel, Math.max(260, in.left + in.right + 140),
                         Math.max(140, in.top + in.bottom + 55)));
             });
+            addParchmentBorder(grid, "regular");
         } else if (category == Category.SCROLLS) {
             for (String key : keys(category.prefix)) {
                 if (!key.endsWith(".middle")) continue;
@@ -228,18 +243,7 @@ public final class TestScreensPanel extends FreeColPanel {
                 Dimension size = label.getPreferredSize();
                 addCard(grid, key.substring(0, key.lastIndexOf('.')), snapshot(label, size.width, size.height));
             }
-            for (String style : new String[] { "regular", "title" }) {
-                FreeColParchmentPanel paper = new FreeColParchmentPanel(getImageLibrary(), style,
-                        new BorderLayout(), .25f);
-                JLabel text = Utility.localizedLabel("testScreens.sample");
-                text.setHorizontalAlignment(SwingConstants.CENTER);
-                text.setForeground(ResourceManager.getColor("color.palette.BrownDarkest", null));
-                paper.add(text);
-                Insets in = paper.getInsets();
-                addCard(grid, "image.border.scrolls_" + style,
-                        snapshot(paper, Math.max(260, in.left + in.right + 100),
-                                Math.max(190, in.top + in.bottom + 50)));
-            }
+            for (String style : new String[] { "regular", "title" }) addParchmentBorder(grid, style);
         } else {
 
             for (String key : keys(category.prefix)) {

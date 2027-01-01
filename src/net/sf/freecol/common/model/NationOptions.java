@@ -134,6 +134,8 @@ public class NationOptions extends FreeColSpecObject {
                     } else {
                         nations.put(nation, NationState.NOT_AVAILABLE);
                     }
+                } else if (nation.getType().isIndian()) {
+                    nations.put(nation, NationState.AVAILABLE);
                 } else {
                     nations.put(nation, NationState.AI_ONLY);
                 }

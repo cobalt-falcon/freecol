@@ -154,7 +154,24 @@ public final class FeatureContainer {
      */
     public boolean hasAbility(String id, FreeColSpecObjectType fcgot,
                               Turn turn) {
-        return FeatureContainer.allAbilities(getAbilities(id, fcgot, turn));
+        if (id == null) {
+            return FeatureContainer.allAbilities(getAbilities(id, fcgot, turn));
+        }
+        // Same result as above, without the collections and the stream.
+        final Ability[] found;
+        synchronized (abilitiesLock) {
+            final Set<Ability> set = (abilities == null) ? null
+                : abilities.get(id);
+            if (set == null || set.isEmpty()) return false;
+            found = set.toArray(new Ability[0]);
+        }
+        boolean ret = false;
+        for (Ability a : found) {
+            if (!a.appliesTo(fcgot, turn)) continue;
+            if (!a.getValue()) return false;
+            ret = true;
+        }
+        return ret;
     }
 
     /**

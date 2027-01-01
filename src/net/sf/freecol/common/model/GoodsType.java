@@ -62,6 +62,9 @@ public final class GoodsType extends FreeColSpecObjectType {
     /** Is this goods type native to the New World. */
     private boolean newWorldGoods;
 
+    /** Do native settlements gather these goods without a worker? */
+    private boolean nativeGathered;
+
     /**
      * Whether this type of goods is required for building equipment
      * that grants an offence bonus or defence bonus.
@@ -194,6 +197,17 @@ public final class GoodsType extends FreeColSpecObjectType {
     }
 
     /**
+     * Do native settlements gather these goods from every tile of theirs
+     * where a worker could?  Other goods they only have from tiles that
+     * give them without a worker, as the center tile of a colony does.
+     *
+     * @return True if natives gather these goods.
+     */
+    public boolean isNativeGathered() {
+        return nativeGathered;
+    }
+
+    /**
      * Is this goods type made from a New World goods type?
      *
      * @return True if this goods type is made from New World goods.
@@ -320,7 +334,7 @@ public final class GoodsType extends FreeColSpecObjectType {
      * @return The initial sell price.
      * @see Market
      */
-    int getInitialSellPrice() {
+    public int getInitialSellPrice() {
         return initialPrice;
     }
 
@@ -568,6 +582,7 @@ public final class GoodsType extends FreeColSpecObjectType {
         this.isFood = o.isFoodType();
         this.ignoreLimit = o.limitIgnored();
         this.newWorldGoods = o.isNewWorldGoodsType();
+        this.nativeGathered = o.isNativeGathered();
         this.isMilitary = o.getMilitary();
         this.buildingMaterial = o.isBuildingMaterial();
         this.tradeGoods = o.isTradeGoods();
@@ -599,6 +614,7 @@ public final class GoodsType extends FreeColSpecObjectType {
     private static final String LOW_PRODUCTION_THRESHOLD_TAG = "low-production-threshold";
     private static final String MADE_FROM_TAG = "made-from";
     private static final String MARKET_TAG = "market";
+    private static final String NATIVE_GATHERED_TAG = "native-gathered";
     private static final String NEW_WORLD_GOODS_TAG = "new-world-goods";
     private static final String PRICE_TAG = "price";
     private static final String PRICE_DIFFERENCE_TAG = "price-difference";
@@ -625,6 +641,8 @@ public final class GoodsType extends FreeColSpecObjectType {
         xw.writeAttribute(IGNORE_LIMIT_TAG, ignoreLimit);
 
         xw.writeAttribute(NEW_WORLD_GOODS_TAG, newWorldGoods);
+
+        if (nativeGathered) xw.writeAttribute(NATIVE_GATHERED_TAG, nativeGathered);
 
         xw.writeAttribute(TRADE_GOODS_TAG, tradeGoods);
 
@@ -697,6 +715,8 @@ public final class GoodsType extends FreeColSpecObjectType {
         ignoreLimit = xr.getAttribute(IGNORE_LIMIT_TAG, false);
 
         newWorldGoods = xr.getAttribute(NEW_WORLD_GOODS_TAG, false);
+
+        nativeGathered = xr.getAttribute(NATIVE_GATHERED_TAG, false);
 
         tradeGoods = xr.getAttribute(TRADE_GOODS_TAG, false);
 

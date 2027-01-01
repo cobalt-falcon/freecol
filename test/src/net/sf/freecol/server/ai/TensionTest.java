@@ -108,7 +108,8 @@ public class TensionTest extends FreeColTestCase {
         tension = indian.getTension(european);
         stance = indian.getStance(european);
         assertNotNull(tension);
-        assertEquals(Tension.TENSION_ADD_LAND_TAKEN, tension.getValue());
+        final int taken = Tension.fromAttitude(Tension.TENSION_ADD_LAND_TAKEN);
+        assertEquals(taken, tension.getValue());
         assertEquals(Stance.PEACE, stance);
 
         // ask the AI to secure the settlement
@@ -118,7 +119,7 @@ public class TensionTest extends FreeColTestCase {
         tension = indian.getTension(european);
         stance = indian.getStance(european);
         assertNotNull(tension);
-        assertEquals(Tension.TENSION_ADD_LAND_TAKEN, tension.getValue());
+        assertEquals(taken, tension.getValue());
         assertEquals(Stance.PEACE, stance);
     }
 }

@@ -1,6 +1,6 @@
 # FreeCol - Colonization Strategy Game
 
-## About this fork: 1.3 alpha
+## About this fork: 1.3 alpha 12
 
 This branch is an unofficial development version, based on the official
 FreeCol 1.2.0. It is not a release of the FreeCol team. The main changes:
@@ -24,7 +24,45 @@ FreeCol 1.2.0. It is not a release of the FreeCol team. The main changes:
 * **Computer players:** a personality per nation and changing strategies, with
   better colony growth, naval warfare and invasions overseas.
 * **Mods and rules:** a mod selection screen, rules split into one file per
-  type, and mods for Africa, North America, Brandenburg, pirates and stone.
+  type, and mods for Africa, North America, new European nations, pirates,
+  seasons and more ways of production.
+
+### New since alpha 3
+
+* **Playable natives:** a native nation can be chosen and played. It is a
+  sandbox: there is no winning condition, surviving is enough.
+* **Native life and character:** natives work their own land, and the number of
+  people decides the size of a settlement. Nations differ in character, have a
+  chief in the capital and choose their own aims. Refugees leave fallen
+  settlements.
+* **Relations with natives:** settlements remember deeds and have moods. Angry
+  ones send raiding parties that may warn, demand or plunder.
+* **Native diplomacy and rivalry:** peace with compensation, alliances and
+  border agreements, and friendship, quarrels and wars between native nations.
+* **Trade and negotiation:** one haggling screen for native trade and a
+  matching screen for diplomacy, with layered pictures of the meeting.
+* **War of Independence:** a war score, foreign aid in steps, a royal army with
+  its own treasury, and computer players that declare independence themselves.
+* **Computer players:** better use of gold, idle colonists and full warehouses,
+  treasure fleets and hunts for them, and faster, smarter path finding.
+* **Roads, treasure and the map:** roads help workshops, trade and forts.
+  Treasures can be split and merged. Regions, settlements and forts can be
+  renamed on the map.
+* **Artwork and information:** new event and first contact pictures, advisers
+  who bring the messages, and production chains in the Colopedia.
+* **Mods:** ready-made and own combinations. Seasons is new, Stone became More
+  Production and Brandenburg became New Nations, with Courland and the Ottoman
+  Empire.
+* **Ledger (unfinished):** a menu with the world map through the years, nations
+  compared, economy, wars and treaties, and a chronicle. Also new are
+  independence odds in the forces report and trade routes on a map.
+* **Fixes:** many errors found by playing automated games, in saving, diplomacy,
+  native trade, lost city rumours and the War of the Spanish Succession.
+
+Alpha 12 is a work in progress. Known problems: in the forces report a bar can
+cover the first digit of a percentage and the first opening can take several
+seconds, and very high scores overlap the rank in the ledger. The ledger has not
+been tested with the Africa and North America mods or with a native player.
 
 The rest of this file is the README of the official project.
 

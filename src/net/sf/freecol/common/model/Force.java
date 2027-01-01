@@ -105,12 +105,12 @@ public class Force extends FreeColSpecObject {
     /**
      * Gets all units.
      *
-     * @return A copy of the list of all units.
+     * @return A deep copy of the list of all units.
      */
     public final List<AbstractUnit> getUnitList() {
         List<AbstractUnit> result = new ArrayList<>();
-        result.addAll(this.landUnits);
-        result.addAll(this.navalUnits);
+        result.addAll(getLandUnitsList());
+        result.addAll(getNavalUnitsList());
         return result;
     }
 
@@ -180,6 +180,9 @@ public class Force extends FreeColSpecObject {
     /**
      * Add abstract units to this Force.
      *
+     * The argument is copied: it often belongs to the specification, and
+     * sharing its counter would tie together every force made from it.
+     *
      * @param au The addition to this {@code Force}.
      */
     public final void add(AbstractUnit au) {
@@ -193,7 +196,8 @@ public class Force extends FreeColSpecObject {
             if (refUnit != null) {
                 refUnit.addToNumber(n);
             } else {
-                this.navalUnits.add(au);
+                this.navalUnits.add(new AbstractUnit(au.getId(),
+                        au.getRoleId(), n));
             }
             if (unitType.canCarryUnits()) {
                 this.capacity += unitType.getSpace() * n;
@@ -203,7 +207,8 @@ public class Force extends FreeColSpecObject {
             if (refUnit != null) {
                 refUnit.addToNumber(n);
             } else {
-                this.landUnits.add(au);
+                this.landUnits.add(new AbstractUnit(au.getId(),
+                        au.getRoleId(), n));
             }
             this.spaceRequired += unitType.getSpaceTaken() * n;
         }

@@ -270,4 +270,23 @@ public class SerializationTest extends FreeColTestCase {
         assertEquals(farmed1.get(0).getId(), farmed2.get(0).getId());
     }
 
+    /** Which goods natives gather goes into saves and to clients. */
+    public void testNativeGathered() throws Exception {
+        net.sf.freecol.common.io.FreeColModFile.loadMods();
+        final Specification spec1 = FreeColRules.getFreeColRulesFile("freecol").getSpecification();
+        spec1.applyDifficultyLevel("model.difficulty.medium");
+        assertFalse(spec1.getGoodsType("model.goods.furs").isNativeGathered());
+        spec1.loadMods(List.of(net.sf.freecol.common.io.FreeColModFile.getFreeColModFile("africa")));
+        StringWriter sw = new StringWriter();
+        try (FreeColXMLWriter xw = new FreeColXMLWriter(sw,
+                FreeColXMLWriter.WriteScope.toSave())) {
+            spec1.toXML(xw);
+        }
+        final Specification spec2 = new Specification(new ByteArrayInputStream(
+            sw.toString().getBytes(java.nio.charset.StandardCharsets.UTF_8)));
+        for (String id : List.of("gold", "ivory", "salt", "spices")) {
+            assertTrue(id, spec2.getGoodsType("model.goods." + id).isNativeGathered());
+        }
+        assertFalse(spec2.getGoodsType("model.goods.furs").isNativeGathered());
+    }
 }

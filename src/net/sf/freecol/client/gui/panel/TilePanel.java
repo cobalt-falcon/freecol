@@ -98,14 +98,15 @@ public final class TilePanel extends FreeColPanel {
         }
 
         if (tile.getOwner() != null) {
-            StringTemplate ownerName = tile.getOwner().getNationLabel();
+            StringTemplate ownerName = tile.getOwner().getCountryLabel();
             if (ownerName != null) {
                 add(Utility.localizedLabel("tilePanel.owner"));
                 add(Utility.localizedLabel(ownerName));
             }
         }
 
-        if (tile.getOwningSettlement() != null) {
+        if (tile.getOwningSettlement() != null
+            && tile.getOwningSettlement().isInitialized()) { // Else unknown
             StringTemplate settlementName = tile.getOwningSettlement()
                                                 .getLocationLabelFor(player);
             if (settlementName != null) {

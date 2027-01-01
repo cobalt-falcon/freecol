@@ -57,7 +57,7 @@ public abstract class Session {
      */
     protected Session(String key) {
         Session s = getSession(key);
-        if (s != null) {
+        if (s != null && !s.isComplete()) {
             throw new IllegalArgumentException("Duplicate session: " + key
                                                + " -> " + s);
         }
@@ -102,10 +102,20 @@ public abstract class Session {
      *
      * @return True if the session is complete.
      */
-    private synchronized boolean isComplete() {
+    protected synchronized boolean isComplete() {
         return this.completed;
     }
     
+    /**
+     * Should this session stay open at the end of this turn?  Called
+     * once for each turn that ends.
+     *
+     * @return True to stay open.
+     */
+    protected boolean outlivesTurn() {
+        return false;
+    }
+
     /**
      * All transaction types must implement a completion action.
      *
@@ -165,8 +175,9 @@ public abstract class Session {
     public static void completeAll(ChangeSet cs) {
         List<Session> sessions;
         synchronized (allSessions) {
-            sessions = transform(allSessions.values(), s -> !s.isComplete());
-            allSessions.clear();
+            allSessions.values().removeIf(Session::isComplete);
+            sessions = transform(allSessions.values(), s -> !s.outlivesTurn());
+            allSessions.values().removeAll(sessions);
         }
         for (Session ts : sessions) ts.complete(cs);
     }

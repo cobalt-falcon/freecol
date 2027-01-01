@@ -437,8 +437,8 @@ public class Unit extends GoodsLocation
                 // If the amount of equipment can vary an equipment
                 // label is required, so fall through into the FULL case.
             } else {
-                return Messages.getUnitLabel(getName(), type.getId(), 1,
-                                             owner.getNationId(), role.getId(),
+                return Messages.getNationalUnitLabel(getName(), type.getId(), 1,
+                                             owner.getUnitNationLabel(), role.getId(),
                                              null);
             }
             // Fall through
@@ -479,8 +479,8 @@ public class Unit extends GoodsLocation
                     }
                 }
             }
-            return Messages.getUnitLabel(getName(), type.getId(), 1,
-                                         owner.getNationId(), role.getId(),
+            return Messages.getNationalUnitLabel(getName(), type.getId(), 1,
+                                         owner.getUnitNationLabel(), role.getId(),
                                          extra);
         default: // Can not happen
             break;
@@ -1128,6 +1128,28 @@ public class Unit extends GoodsLocation
     }
 
     /**
+     * Is this unit a native on the move to (found) a settlement?  They
+     * carry its name.
+     *
+     * @return True for a migrant.
+     */
+    public boolean isMigrant() {
+        return getOwner().isIndian() && getName() != null
+            && getHomeIndianSettlement() == null
+            && getDestination() instanceof Tile;
+    }
+
+    /**
+     * Is this unit at home in a native settlement, so not outside on its
+     * tile?
+     *
+     * @return True if so.
+     */
+    public boolean isInNativeSettlement() {
+        return getLocation() instanceof IndianSettlement;
+    }
+
+    /**
      * Is this unit on a tile?
      *
      * @return True if this unit is on a tile.
@@ -1255,7 +1277,10 @@ public class Unit extends GoodsLocation
     public void changeWorkType(GoodsType type) {
         setWorkType(type);
         WorkLocation wl = getWorkLocation();
-        if (wl != null) wl.updateProductionType();
+        if (wl != null) {
+            wl.shareWork(type);
+            wl.updateProductionType();
+        }
     }
 
     /**
@@ -1859,6 +1884,59 @@ public class Unit extends GoodsLocation
             : null;
     }
 
+    /** The gold of a treasure that fits in one cargo hold of a ship. */
+    public static final int TREASURE_PER_HOLD = 1000;
+
+    /**
+     * How many cargo holds does a treasure take on a ship?
+     *
+     * @param amount The amount of gold.
+     * @return The number of holds, at least one.
+     */
+    public static int getTreasureSpace(int amount) {
+        return Math.max(1, (amount + TREASURE_PER_HOLD - 1) / TREASURE_PER_HOLD);
+    }
+
+    /**
+     * Get all the treasures of the owner of this unit at the same place:
+     * the tile, Europe, or the ship it is on.
+     *
+     * @return A list of treasure units, including this one.
+     */
+    public List<Unit> getTreasuresHere() {
+        final Location loc = getLocation();
+        return (loc == null) ? Collections.<Unit>emptyList()
+            : transform(loc.getUnits(), u -> u.canCarryTreasure()
+                && u.getTreasureAmount() > 0 && getOwner().owns(u));
+    }
+
+    /**
+     * Can this treasure be split in any way at the present place?
+     *
+     * @return True if it can be split.
+     */
+    public boolean canSplitTreasure() {
+        return canSplitTreasure(getTreasureAmount() / 2)
+            || canSplitTreasure(TREASURE_PER_HOLD);
+    }
+
+    /**
+     * Can an amount be split off this treasure?  There must be room for
+     * both parts when it is aboard a ship.
+     *
+     * @param amount The amount of gold to split off.
+     * @return True if it can be split.
+     */
+    public boolean canSplitTreasure(int amount) {
+        if (!canCarryTreasure() || getLocation() == null
+            || amount <= 0 || amount >= getTreasureAmount()) return false;
+        final Unit carrier = getCarrier();
+        return carrier == null
+            || getTreasureSpace(amount)
+                + getTreasureSpace(getTreasureAmount() - amount)
+                <= carrier.getSpaceLeft() + getSpaceTaken();
+    }
+
     /**
      * Get the current amount of treasure in this unit.
      *
@@ -2237,6 +2315,21 @@ public class Unit extends GoodsLocation
      * @return The cost of moving this unit onto the given {@code Tile}.
      */
     public int getMoveCost(Tile from, Tile target, int ml) {
+        return getMoveCost(from, target, ml, getInitialMovesLeft());
+    }
+
+    /**
+     * Gets the cost of moving this {@code Unit} from the given
+     * {@code Tile} onto the given {@code Tile}, when the initial moves of
+     * the unit are already known.
+     *
+     * @param from The {@code Tile} this {@code Unit} will move from.
+     * @param target The {@code Tile} this {@code Unit} will move onto.
+     * @param ml The amount of moves this Unit has left.
+     * @param initialMoves The moves this unit has at the start of a turn.
+     * @return The cost of moving this unit onto the given {@code Tile}.
+     */
+    public int getMoveCost(Tile from, Tile target, int ml, int initialMoves) {
         // Remember to also change map.findPath(...) if you change anything
         // here.
 
@@ -2254,7 +2347,7 @@ public class Unit extends GoodsLocation
         } else if (cost > ml) {
             // Using +2 in order to make 1/3 and 2/3 move count as
             // 3/3, only when getMovesLeft > 0
-            if ((ml + 2 >= getInitialMovesLeft() || cost <= ml + 2
+            if ((ml + 2 >= initialMoves || cost <= ml + 2
                  || target.hasSettlement()) && ml != 0) {
                 cost = ml;
             }
@@ -2510,13 +2603,21 @@ public class Unit extends GoodsLocation
                 return (allowMoveFrom(from))
                     ? MoveType.ATTACK_SETTLEMENT
                     : MoveType.MOVE_NO_ATTACK_MARINE;
+            } else if (owner.isIndian() && canCarryGoods()
+                && (settlement instanceof Colony || !owner.isAI())
+                && owner.hasContacted(settlement.getOwner())
+                && !owner.atWarWith(settlement.getOwner())) {
+                // Unarmed natives come to barter or with a gift
+                return (allowMoveFrom(from))
+                    ? MoveType.ENTER_SETTLEMENT_WITH_CARRIER_AND_GOODS
+                    : MoveType.MOVE_NO_ACCESS_WATER;
             } else {
                 return MoveType.MOVE_NO_ACCESS_SETTLEMENT;
             }
         } else { // moving to sea, check for embarkation
             return (defender == null || !getOwner().owns(defender))
                 ? MoveType.MOVE_NO_ACCESS_EMBARK
-                : (any(target.getUnits(), u -> u.canAdd(this)))
+                : (any(target.getUnits(), u -> u.canAddPart(this)))
                 ? MoveType.EMBARK
                 : MoveType.MOVE_NO_ACCESS_FULL;
         }
@@ -2845,6 +2946,7 @@ public class Unit extends GoodsLocation
             && !isAtSea()
             && !isOnCarrier()
             && !isInColony()
+            && !isInNativeSettlement() // At work there
             && getState() == UnitState.ACTIVE
             && getMovesLeft() > 0;
     }
@@ -2882,6 +2984,7 @@ public class Unit extends GoodsLocation
      */
     public boolean goingToDestination() {
         return readyAndAble()
+            && !isMigrant() // They go by themselves
             && getTradeRoute() == null
             && getDestination() != null;
     }
@@ -2976,12 +3079,17 @@ public class Unit extends GoodsLocation
      */
     public boolean shouldTakeTransportTo(Location loc) {
         PathNode path;
-        return loc != null
-            && !isNaval()
-            && !isAtLocation(loc)
-            && ((path = this.findPath(getLocation(), loc,
-                                      getCarrier())) == null
-                || path.usesCarrier());
+        if (loc == null || isNaval() || isAtLocation(loc)) return false;
+        // Aboard a ship at sea every path starts with the ship, unless
+        // the unit can step ashore.  No need to look for one.
+        final Unit ship = getCarrier();
+        if (ship != null && ship.isNaval() && loc.getTile() != null
+            && !(ship.hasTile() && (ship.getTile().isLand()
+                    || ship.getTile().isAdjacent(loc.getTile())))) {
+            return true;
+        }
+        return (path = this.findPath(getLocation(), loc, ship)) == null
+            || path.usesCarrier();
     }
 
     /**
@@ -3631,6 +3739,20 @@ public class Unit extends GoodsLocation
     }
 
     /**
+     * Can (a part of) a unit be added to this carrier now?  Of a
+     * treasure that is too large as much as fits can be taken aboard.
+     *
+     * @param u The potential cargo {@code Unit}.
+     * @return True if there is something that can be loaded.
+     */
+    public boolean canAddPart(Unit u) {
+        return canAdd(u)
+            || (u.canCarryTreasure() && u.getTreasureAmount() > 0
+                && getNoAddReason(u) == NoAddReason.CAPACITY_EXCEEDED
+                && hasSpaceLeft() && u.getLocation() != this);
+    }
+
+    /**
      * Can this unit carry goods.
      *
      * @return True if the unit can carry goods.
@@ -3862,8 +3984,12 @@ public class Unit extends GoodsLocation
         if (loc.getColony() != null) {
             // Cash in if at a colony which has connectivity to Europe
             // unless the player has a suitable carrier and no free transport.
+            // A suitable carrier is as large as a galleon (the space in the
+            // type), smaller ones take a part but that is up to the player.
+            final int space = this.type.getSpaceTaken();
             return loc.getColony().isConnectedPort()
-                && (getOwner().getCarriersForUnit(this).isEmpty()
+                && (none(getOwner().getUnits(), u -> u.canCarryUnits()
+                        && u.getCargoCapacity() >= space)
                     || getTransportFee() == 0);
         }
         // Otherwise, cash in if in Europe.
@@ -3878,7 +4004,9 @@ public class Unit extends GoodsLocation
      * @return The fee required for transport.
      */
     public int getTransportFee() {
-        if (!isInEurope() && getOwner().getEurope() != null) {
+        // Only a king asks for it, not a nation that was born independent.
+        if (!isInEurope() && getOwner().getEurope() != null
+            && getOwner().isColonial()) {
             float fee = (getSpecification()
                 .getInteger(GameOptions.TREASURE_TRANSPORT_FEE)
                 * getTreasureAmount()) / 100.0f;
@@ -4059,6 +4187,18 @@ public class Unit extends GoodsLocation
     }
 
     /**
+     * Is this unit an expert at the work it does, whatever it is made
+     * from?
+     *
+     * @return True if it is.
+     */
+    public boolean isExpertAtWork() {
+        final GoodsType work = getWorkType();
+        return work != null && (getType().getExpertProduction() == work
+            || getSpecification().getExpertForProducing(work) == getType());
+    }
+
+    /**
      * Try to swap this unit if it is an expert for another that is
      * doing its job.
      *
@@ -4068,7 +4208,14 @@ public class Unit extends GoodsLocation
     public Unit trySwapExpert(List<Unit> others) {
         final GoodsType work = getType().getExpertProduction();
         if (work == null) return null;
-        final Unit other = find(others, u -> u.nonExpertWorker(work));
+        Unit other = find(others, u -> u.nonExpertWorker(work));
+        if (other == null) { // The same trade with another raw material
+            other = find(others, u -> u.isPerson() && u.getWorkType() != null
+                && u.getWorkType().getStoredAs() == work
+                && !u.isExpertAtWork()
+                && getSpecification().getExpertForProducing(u.getWorkType())
+                    == getType());
+        }
         if (other != null) swapWork(other);
         return other;
     }
@@ -4082,7 +4229,7 @@ public class Unit extends GoodsLocation
         final Colony colony = getColony();
         final Role oldRole = getRole();
         final int oldRoleCount = getRoleCount();
-        final GoodsType work = getType().getExpertProduction();
+        final GoodsType work = other.getWorkType();
         final GoodsType oldWork = getWorkType();
         Location l1 = getLocation();
         Location l2 = other.getLocation();
@@ -4485,7 +4632,10 @@ public class Unit extends GoodsLocation
     public int getSpaceTaken() {
         // We do not have to consider what this unit is carrying
         // because carriers can not be put onto carriers.  Yet.
-        return this.type.getSpaceTaken();
+        // A treasure takes space according to its value.
+        return (this.treasureAmount > 0 && canCarryTreasure())
+            ? getTreasureSpace(this.treasureAmount)
+            : this.type.getSpaceTaken();
     }
 
     /**
@@ -4720,6 +4870,7 @@ public class Unit extends GoodsLocation
         Unit o = copyInCast(other, Unit.class);
         if (o == null || !super.copyIn(o)) return false;
         final Game game = getGame();
+        final Player oldOwner = this.owner;
         this.name = o.getName();
         this.owner = game.updateRef(o.getOwner());
         this.type = o.getType();
@@ -4741,7 +4892,7 @@ public class Unit extends GoodsLocation
         this.turnsOfTraining = o.getTurnsOfTraining();
         this.nationality = o.getNationality();
         this.ethnicity = o.getEthnicity();
-        this.indianSettlement = game.updateRef(o.getIndianSettlement());
+        this.indianSettlement = game.updateRef(o.getHomeIndianSettlement());
         this.hitPoints = o.getHitPoints();
         this.destination = game.updateLocationRef(o.getDestination());
         this.tradeRoute = game.updateRef(o.getTradeRoute());
@@ -4751,6 +4902,8 @@ public class Unit extends GoodsLocation
         this.visibleGoodsCount = o.getVisibleGoodsCount();
 
         this.owner.addUnit(this);
+        // A captured unit leaves the list of its previous owner
+        game.checkOwners(this, oldOwner);
         return true;
     }
 
@@ -4808,7 +4961,10 @@ public class Unit extends GoodsLocation
     protected void writeAttributes(FreeColXMLWriter xw) throws XMLStreamException {
         super.writeAttributes(xw);
 
-        if (name != null) xw.writeAttribute(NAME_TAG, name);
+        // Where natives go to is their own business
+        if (name != null && (xw.validFor(getOwner()) || !getOwner().isIndian())) {
+            xw.writeAttribute(NAME_TAG, name);
+        }
 
         xw.writeAttribute(UNIT_TYPE_TAG, this.type);
 

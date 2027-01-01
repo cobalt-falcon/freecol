@@ -117,8 +117,14 @@ public class DeclareIndependenceMessage extends AttributeMessage {
         // Name-only legacy callers still use the same validation/application path.
         var catalog = serverPlayer.getSpecification().getHeraldryLibrary();
         String independent = serverPlayer.getNationResourceKey() + "Indep";
-        return igc(freeColServer).declareIndependence(serverPlayer,
-            new NationalIdentity(countryName, nationName, serverPlayer.getNationColor(),
-                catalog.attribution(independent, false), catalog.attribution(independent, true)), catalog.fingerprint());
+        NationalIdentity identity = new NationalIdentity(countryName, nationName, serverPlayer.getNationColor(),
+            catalog.attribution(independent, false), catalog.attribution(independent, true));
+        if (serverPlayer.isAI() && (identity.validate(serverPlayer) != null
+                || identity.flag.equals(catalog.attribution("default", false)))) {
+            // No flag of its own for the new nation, so keep the old one.
+            identity = new NationalIdentity(countryName, nationName, serverPlayer.getNationColor(),
+                serverPlayer.getHeraldryAttribution(false), serverPlayer.getHeraldryAttribution(true));
+        }
+        return igc(freeColServer).declareIndependence(serverPlayer, identity, catalog.fingerprint());
     }
 }

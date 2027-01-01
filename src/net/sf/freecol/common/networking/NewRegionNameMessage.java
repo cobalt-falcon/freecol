@@ -89,9 +89,10 @@ public class NewRegionNameMessage extends AttributeMessage {
         final Game game = freeColServer.getGame();
         final Region region = getRegion(game);
         final Tile tile = getTile(game);
-        final Unit unit = getUnit(aiPlayer.getPlayer());
+        final Unit unit = getDiscoverer(game, aiPlayer.getPlayer());
         final String name = getNewRegionName();
 
+        if (unit == null) return;
         aiPlayer.newRegionNameHandler(region, tile, unit, name);
     }
         
@@ -102,11 +103,11 @@ public class NewRegionNameMessage extends AttributeMessage {
     public void clientHandler(FreeColClient freeColClient) {
         final Game game = freeColClient.getGame();
         final Tile tile = getTile(game);
-        final Unit unit = getUnit(freeColClient.getMyPlayer());
+        final Unit unit = getDiscoverer(game, freeColClient.getMyPlayer());
         final Region region = getRegion(game);
         final String name = getNewRegionName();
 
-        if (name == null || region == null) return;
+        if (name == null || region == null || unit == null) return;
 
         igc(freeColClient).newRegionNameHandler(region, tile, unit, name);
         clientGeneric(freeColClient);
@@ -180,6 +181,20 @@ public class NewRegionNameMessage extends AttributeMessage {
      */
     public Unit getUnit(Player player) {
         return player.getOurFreeColGameObject(getStringAttribute(UNIT_TAG), Unit.class);
+    }
+
+    /**
+     * Get the unit that can still name the region.  A missionary may
+     * be killed on arrival, in the same action as the discovery.
+     *
+     * @param game The {@code Game} to look for a unit in.
+     * @param player The {@code Player} who owns the unit.
+     * @return The {@code Unit}, or null if it was lost.
+     */
+    private Unit getDiscoverer(Game game, Player player) {
+        final Unit unit = game.getFreeColGameObject(
+            getStringAttribute(UNIT_TAG), Unit.class);
+        return (player.owns(unit)) ? unit : null;
     }
 
     /**

@@ -28,6 +28,7 @@ public class AllTests {
     public static Test suite() {
         TestSuite suite = new TestSuite("Test for net.sf.freecol.server.generator");
         //$JUnit-BEGIN$
+        suite.addTestSuite(MapNationSetupTest.class);
         suite.addTestSuite(MapGeneratorTest.class);
         suite.addTestSuite(NaturalWorldTest.class);
         suite.addTestSuite(NativeSettlementSizesTest.class);

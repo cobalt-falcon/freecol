@@ -57,7 +57,10 @@ public class SimpleCombatModel extends CombatModel {
      */
     public static final int MAXIMUM_BOMBARD_POWER = 48;
 
-    /** A defence percentage bonus that disables the fortification bonus. */
+    /**
+     * Ground with such a defence percentage bonus disables the fortification
+     * bonus.  Walls do not (alpha 12): a fort was weaker than a stockade.
+     */
     public static final int STRONG_DEFENCE_THRESHOLD = 150; // percent
 
     public static final Modifier UNKNOWN_DEFENCE_MODIFIER
@@ -81,6 +84,23 @@ public class SimpleCombatModel extends CombatModel {
     public CombatOdds calculateCombatOdds(FreeColGameObject attacker,
                                           FreeColGameObject defender) {
         return calculateCombatOdds(attacker, defender, null);
+    }
+
+    /**
+     * {@inheritDoc}
+     */
+    @Override
+    public CombatOdds calculateIndependenceOdds(Unit attacker, Unit defender) {
+        final Set<Modifier> mods = getOffensiveModifiers(attacker, defender);
+        if (!combatIsWarOfIndependence(attacker, defender)
+            && defender.getTile() != null && defender.getTile().getColony() != null) {
+            addPopularSupportBonus(defender.getTile().getColony(), attacker, mods);
+        }
+        final double attack = FeatureContainer.applyModifiers(0.0f,
+            attacker.getGame().getTurn(), mods);
+        final double defence = getDefencePower(attacker, defender);
+        return new CombatOdds((attack + defence == 0.0) ? CombatOdds.UNKNOWN_ODDS
+            : attack / (attack + defence));
     }
 
     /**
@@ -566,13 +586,6 @@ public class SimpleCombatModel extends CombatModel {
                 if (autoRole != null) {
                     result.addAll(autoRole.getDefenceModifiers());
                 }
-
-                if (settlement instanceof Colony) {
-                    Building stockade = ((Colony)settlement).getStockade();
-                    if (stockade != null) {
-                        disableFortified |= hasStrongDefenceModifier(stockade.getType());
-                    }
-                }
             }
 
             // Fortify bonus
@@ -695,6 +708,12 @@ public class SimpleCombatModel extends CombatModel {
         return new CombatResult(crs);
     }
 
+    /** Do these natives leave a colony alone when they have their loot? */
+    private static boolean comesForLoot(Unit winner, Player loser) {
+        final IndianSettlement home = winner.getHomeIndianSettlement();
+        return home != null && home.comesForLoot(loser);
+    }
+
     /**
      * Resolve all the consequences of a normal attack.
      *
@@ -745,7 +764,8 @@ public class SimpleCombatModel extends CombatModel {
                 // until the colony falls for lack of survivors.
                 // Ships in a falling colony will be damaged or sunk
                 // if they have no repair location.
-                if (autoRole == null && !loser.isDefensiveUnit()) {
+                // Not when it was the loser who came out to attack.
+                if (attackerWon && autoRole == null && !loser.isDefensiveUnit()) {
                     List<Unit> ships = colony.getTile().getNavalUnits();
                     final CombatEffectType shipResult = (ships.isEmpty()) ? null
                         : (ships.get(0).getRepairLocation() == null)
@@ -760,7 +780,8 @@ public class SimpleCombatModel extends CombatModel {
                         crs.add(CombatEffectType.CAPTURE_COLONY);
                         done = true;
 
-                    } else if (!great && colony.canBePillaged(winner)) {
+                    } else if ((!great || comesForLoot(winner, loserPlayer))
+                        && colony.canBePillaged(winner)) {
                         crs.add(CombatEffectType.PILLAGE_COLONY);
                         done = true;
 
@@ -768,6 +789,9 @@ public class SimpleCombatModel extends CombatModel {
                         || loser.getLocation() == tile) {
                         loserMustDie = true;
                         done = false; // Treat as ordinary combat
+
+                    } else if (comesForLoot(winner, loserPlayer)) {
+                        done = true; // Nothing here for them
 
                     } else {
                         crs.add(CombatEffectType.SLAUGHTER_UNIT);
@@ -782,16 +806,26 @@ public class SimpleCombatModel extends CombatModel {
                 // Attacking and defeating the defender of a native
                 // settlement with a mission may yield converts but
                 // also may provoke the burning of all missions.
-                // Native settlements fall when there are no units
-                // present either in-settlement or on the settlement
-                // tile.
-                int lose = 0;
+                // Native settlements fall when more than half of the
+                // people have been killed lately, or when there are no
+                // units present either in-settlement or on the
+                // settlement tile.
+                // Other natives who came for loot take it, and only now
+                // and then somebody dies (alpha 10).
+                int lose = 0, killed = 0;
+                if (attackerWon && winnerPlayer.isIndian()
+                    && comesForLoot(winner, loserPlayer)) {
+                    crs.add(CombatEffectType.PILLAGE_COLONY);
+                    loserMustDie = great && is.getPeople().size() > 1;
+                    done = true;
+                }
                 if (loserMustDie) {
                     // Add death of loser before any convert captures,
                     // or the RNG might randomly decide to convert the
                     // unit that is then slaughtered.
                     crs.add(CombatEffectType.SLAUGHTER_UNIT);
                     lose++;
+                    killed++;
                     // For now, no usual unit combat actions can proceed,
                     // which means we can not expect to capture equipment
                     // from settlements without untangling this dependency.
@@ -812,7 +846,9 @@ public class SimpleCombatModel extends CombatModel {
                         }
                     }
                 }
-                if (settlement.getUnitCount() + tile.getUnitCount() <= lose) {
+                if (settlement.getUnitCount() + tile.getUnitCount() <= lose
+                    || attackerWon && killed > 0
+                        && is.givesUp(killed, lose - killed)) {
                     crs.add(CombatEffectType.DESTROY_SETTLEMENT);
                     done = true;
                 }

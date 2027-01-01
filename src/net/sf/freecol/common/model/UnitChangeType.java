@@ -63,9 +63,7 @@ public class UnitChangeType extends FreeColSpecObjectType {
         = "model.unitChange.education";
 
     /**
-     * Changes when a unit begins to work in a colony.  This is not in
-     * the standard spec but in the convertUpgrade mod.  However it needs
-     * coding support to work.
+     * Changes when a unit begins to work in a colony.
      */
     public static final String ENTER_COLONY
         = "model.unitChange.enterColony";
@@ -154,14 +152,17 @@ public class UnitChangeType extends FreeColSpecObjectType {
     }
 
     /**
-     * Get the unit changes possible from a given unit type.
+     * Get the unit changes possible from a given unit type, without
+     * those that the game options switch off.
      *
      * @param from The source {@code UnitType}.
      * @return A list of {@code UnitChange}s.
      */
     public List<UnitTypeChange> getUnitChanges(UnitType from) {
         List<UnitTypeChange> ret = this.changes.get(from);
-        return (ret == null) ? Collections.<UnitTypeChange>emptyList() : ret;
+        return (ret == null) ? Collections.<UnitTypeChange>emptyList()
+            : (all(ret, UnitTypeChange::isEnabled)) ? ret
+            : transform(ret, UnitTypeChange::isEnabled);
     }
 
     /**

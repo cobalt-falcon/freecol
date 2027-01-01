@@ -20,6 +20,7 @@
 package net.sf.freecol.server.ai.mission;
 
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Set;
@@ -38,10 +39,10 @@ import net.sf.freecol.common.model.IndianSettlement;
 import net.sf.freecol.common.model.Location;
 import net.sf.freecol.common.model.Map;
 import net.sf.freecol.common.model.Market;
-import net.sf.freecol.common.model.NativeTrade;
-import net.sf.freecol.common.model.NativeTrade.NativeTradeAction;
 import net.sf.freecol.common.model.Player;
 import net.sf.freecol.common.model.Tension;
+import net.sf.freecol.common.model.TradeTalk;
+import net.sf.freecol.common.model.TradeTalk.Side;
 import net.sf.freecol.common.model.Unit;
 import net.sf.freecol.common.model.pathfinding.CostDeciders;
 import net.sf.freecol.common.util.LogBuilder;
@@ -50,6 +51,7 @@ import net.sf.freecol.server.ai.AIMain;
 import net.sf.freecol.server.ai.AIMessage;
 import net.sf.freecol.server.ai.AIUnit;
 import net.sf.freecol.server.ai.EuropeanAIPlayer;
+import net.sf.freecol.server.model.NativePrices;
 
 import static net.sf.freecol.common.util.CollectionUtils.*;
 
@@ -57,7 +59,7 @@ import static net.sf.freecol.common.util.CollectionUtils.*;
 /**
  * Mission for a wagon train that sells goods of a colony to a native
  * settlement nearby which wants them, see
- * {@link EuropeanAIPlayer#nativeTradeHandler}.
+ * {@link #answer}.
  */
 public final class NativeTradeMission extends Mission {
 
@@ -78,8 +80,8 @@ public final class NativeTradeMission extends Mission {
      */
     private static final int EUROPE_VALUE = 50;
 
-    /** Nor for less gold than this above the value in Europe. */
-    private static final int MINIMUM_PROFIT = 100;
+    /** Nor for less than this above the value in Europe. */
+    private static final int MINIMUM_PROFIT = 50;
 
     /** The native settlement to sell to. */
     private Location target;
@@ -151,8 +153,20 @@ public final class NativeTradeMission extends Mission {
                 .compareTo(Tension.Level.DISPLEASED) <= 0);
     }
 
+    /** What are goods and gold worth to a player, sold in Europe? */
+    private static int getValue(Player player, Side side, int percent) {
+        final Market market = player.getMarket();
+        return side.getGold() + sum(side.getGoods(),
+            ag -> market != null && player.canTrade(ag.getType()),
+            ag -> market.getSalePrice(ag.getType(), ag.getAmount())
+                * (100 - player.getTax()) / 100) * percent / 100;
+    }
+
     /**
-     * What do the natives pay for goods above their value in Europe?
+     * What do the natives give for goods above their value in Europe?
+     *
+     * They pay with goods and the little gold they have, so that depends
+     * on what they have in store.
      *
      * @param player The {@code Player} that sells.
      * @param is The {@code IndianSettlement} to sell to.
@@ -162,11 +176,52 @@ public final class NativeTradeMission extends Mission {
      */
     private static int getProfit(Player player, IndianSettlement is,
                                  GoodsType type, int amount) {
-        final Market market = player.getMarket();
-        final int europe = (market == null || !player.canTrade(type)) ? 0
-            : market.getSalePrice(type, amount) * (100 - player.getTax()) / 100
-                * EUROPE_VALUE / 100;
-        return is.getPriceToBuy(type, amount) - europe;
+        if (is.getPriceToBuy(type, amount) <= 0) return -1;
+        final Side[] deal = NativePrices.estimate(is, player,
+            Collections.singletonList(new AbstractGoods(type, amount)));
+        return (deal[1].isEmpty()) ? -1
+            : getValue(player, deal[1], EUROPE_VALUE)
+                - getValue(player, deal[0], EUROPE_VALUE);
+    }
+
+    /**
+     * What does our trader say in a talk about trade?  He asks what they
+     * give for all that they can use, and agrees if that is better than
+     * Europe.
+     *
+     * @param talk The {@code TradeTalk}, to update with the offer.
+     * @return The {@code TradeTalk.Action} to take.
+     */
+    public static TradeTalk.Action answer(TradeTalk talk) {
+        final Player player = talk.getTalker();
+        switch (talk.getAnswer()) {
+        case WELCOME:
+            final NativePrices prices = new NativePrices((IndianSettlement)
+                talk.getSettlement(), player, talk.getUnit());
+            for (AbstractGoods ag : talk.getOurStock().getGoods()) {
+                final int amount = Math.min(ag.getAmount(), NativePrices.MAXIMUM);
+                if (prices.getWorth(ag.getType(), amount) > 0.0) {
+                    talk.getOurs().set(ag.getType(), amount);
+                }
+            }
+            return (talk.getOurs().isEmpty()) ? TradeTalk.Action.LEAVE
+                : TradeTalk.Action.ASK;
+        case PRICE:
+            return (getValue(player, talk.getTheirs(), EUROPE_VALUE)
+                > getValue(player, talk.getOurs(), EUROPE_VALUE))
+                ? TradeTalk.Action.OFFER : TradeTalk.Action.LEAVE;
+        default:
+            return TradeTalk.Action.LEAVE;
+        }
+    }
+
+    /** What a colony does not need itself, and trade goods. */
+    static Set<GoodsType> getTypesForSale(AIColony aiColony) {
+        final Set<GoodsType> ret = transform(aiColony.getExportGoods(),
+            alwaysTrue(), aig -> aig.getGoods().getType(), Collectors.toSet());
+        ret.addAll(transform(aiColony.getColony().getSpecification()
+                .getStorableGoodsTypeList(), GoodsType::isTradeGoods));
+        return ret;
     }
 
     /**
@@ -182,11 +237,7 @@ public final class NativeTradeMission extends Mission {
         final Colony colony = aiColony.getColony();
         final Player player = colony.getOwner();
         final List<AbstractGoods> ret = new ArrayList<>();
-        final Set<GoodsType> types = transform(aiColony.getExportGoods(),
-            alwaysTrue(), aig -> aig.getGoods().getType(), Collectors.toSet());
-        types.addAll(transform(player.getSpecification().getStorableGoodsTypeList(),
-                               GoodsType::isTradeGoods));
-        for (GoodsType type : types) {
+        for (GoodsType type : getTypesForSale(aiColony)) {
             final int amount = Math.min(colony.getGoodsCount(type),
                                         GoodsContainer.CARGO_SIZE);
             if (amount >= MINIMUM_AMOUNT
@@ -255,7 +306,13 @@ public final class NativeTradeMission extends Mission {
         for (Player natives : player.getGame().getLiveNativePlayerList()) {
             for (IndianSettlement is : natives.getIndianSettlementList()) {
                 if (!isCustomer(player, is)) continue;
-                final int price = is.getPriceToBuy(type, GoodsContainer.CARGO_SIZE);
+                if (is.getPriceToBuy(type, GoodsContainer.CARGO_SIZE) <= most) continue;
+                // What they do not take is for the next one
+                final Side[] deal = NativePrices.estimate(is, player,
+                    Collections.singletonList(new AbstractGoods(type,
+                            GoodsContainer.CARGO_SIZE)));
+                final int price = getValue(player, deal[1], 100)
+                    + cost - cost * deal[0].get(type) / GoodsContainer.CARGO_SIZE;
                 if (price <= most) continue;
                 for (Colony c : player.getConnectedPortList()) {
                     if (c.getTile().getDistanceTo(is.getTile()) <= TRADE_RANGE
@@ -378,6 +435,8 @@ public final class NativeTradeMission extends Mission {
             if (lastVisit >= 0) return lbDone(lb, false, "sold out");
             return load(lb);
         }
+        // Home with what the natives gave, and what they did not want
+        if (lastVisit >= 0) return unload(lb);
 
         final IndianSettlement is = findCustomer();
         setTarget(is);
@@ -389,8 +448,8 @@ public final class NativeTradeMission extends Mission {
         case ENTER_SETTLEMENT_WITH_CARRIER_AND_GOODS: // Arrived
             lastVisit = turn;
             lbAt(lb);
-            AIMessage.askNativeTrade(getEuropeanAIPlayer(),
-                NativeTradeAction.OPEN, new NativeTrade(unit, is));
+            AIMessage.askTradeTalk(getEuropeanAIPlayer(), TradeTalk.Action.OPEN,
+                new TradeTalk(unit, is, new Side(), new Side()));
             return lbWait(lb, ", trades at ", is.getName());
         case MOVE_NO_REPAIR:
             return lbFail(lb, false, AIUNITDIED);

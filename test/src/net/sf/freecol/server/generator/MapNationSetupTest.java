@@ -149,7 +149,7 @@ public class MapNationSetupTest extends TestCase {
                 state(srv, DUTCH, NationState.AVAILABLE);
                 state(srv, ENGLISH, NationState.AVAILABLE);
                 state(srv, FRENCH, NationState.NOT_AVAILABLE);
-                state(srv, APACHE, NationState.AI_ONLY);
+                state(srv, APACHE, NationState.AVAILABLE);
                 state(srv, AZTEC, null);
                 for (String id : added) enable(srv, id, true);
                 srv.startGame();
@@ -235,7 +235,7 @@ public class MapNationSetupTest extends TestCase {
         spec.setBoolean(MapGeneratorOptions.IMPORT_SETTLEMENTS, false);
         var srv = server(spec);
         try {
-            state(srv, AZTEC, NationState.AI_ONLY);
+            state(srv, AZTEC, NationState.AVAILABLE);
             srv.startGame();
             assertTrue(srv.getGame().getNationStartingArea(spec.getNation(DUTCH)).getTiles().isEmpty());
             assertFalse(srv.getGame().getLiveNativePlayerList().isEmpty());
@@ -259,7 +259,7 @@ public class MapNationSetupTest extends TestCase {
             assertTrue(srv.updateMapNationOptions(spec.getMapGeneratorOptions()));
             state(srv, DUTCH, NationState.NOT_AVAILABLE);
             state(srv, SPANISH, NationState.AVAILABLE);
-            state(srv, ARAWAK, NationState.AI_ONLY);
+            state(srv, ARAWAK, NationState.AVAILABLE);
             state(srv, APACHE, null);
             var normal = new NationOptions(spec);
             for (File map : new File[]{withoutStarts, null}) {
@@ -267,7 +267,7 @@ public class MapNationSetupTest extends TestCase {
                 assertTrue(srv.updateMapNationOptions(spec.getMapGeneratorOptions()));
                 for (var n : spec.getEuropeanNations()) state(srv, n.getId(), normal.getNationState(n));
             }
-            state(srv, APACHE, NationState.AI_ONLY);
+            state(srv, APACHE, NationState.AVAILABLE);
         } finally { srv.shutdown(); }
     }
 
@@ -291,7 +291,7 @@ public class MapNationSetupTest extends TestCase {
                 var spec = game.getSpecification();
                 assertEquals(NationState.AVAILABLE, roster.getNationState(spec.getNation(DUTCH)));
                 assertEquals(NationState.NOT_AVAILABLE, roster.getNationState(spec.getNation(ENGLISH)));
-                assertEquals(NationState.AI_ONLY, roster.getNationState(spec.getNation(APACHE)));
+                assertEquals(NationState.AVAILABLE, roster.getNationState(spec.getNation(APACHE)));
                 assertNull(roster.getNationState(spec.getNation(AZTEC)));
             }
         } finally {
@@ -330,6 +330,97 @@ public class MapNationSetupTest extends TestCase {
             }
         } finally {
             FreeCol.setEuropeanCount(usualCount);
+        }
+    }
+
+    /** Everybody knows the way home, also where the map lets ships start close to the coast. */
+    public void testWayHomeIsKnown() throws Exception {
+        var file = new File("data/mods/africa/maps/Africa_150x200.fsm");
+        var srv = server(specification(file, FreeColModFile.getFreeColModFile("africa"),
+            FreeColModFile.getFreeColModFile("new-nations")));
+        try {
+            srv.startGame();
+            int away = 0;
+            for (var p : srv.getGame().getLiveEuropeanPlayerList()) {
+                if (p.isREF()) continue;
+                final Tile start = p.getEntryTile();
+                if (start.isLand()) continue;
+                if (!start.isDirectlyHighSeasConnected()) away++;
+                final List<Tile> way = EuropeanStartingPositionsGenerator
+                    .findWayHome(srv.getGame().getMap(), start);
+                assertTrue(way.contains(start));
+                assertTrue(p.getNationId(), way.stream().anyMatch(Tile::isDirectlyHighSeasConnected));
+                for (Tile t : way) {
+                    assertFalse(t.isLand());
+                    for (Tile n : t.getSurroundingTiles(0, 1)) assertTrue(n.isExploredBy(p));
+                }
+                for (Tile t : way) assertTrue("a gap in the strip", way.size() == 1
+                    || way.stream().anyMatch(n -> n != t && n.isAdjacent(t)));
+                final var ship = p.getUnits().filter(u -> u.isNaval() && u.hasTile()).findFirst().orElse(null);
+                assertNotNull(p.getNationId(), ship);
+                assertNotNull(p.getNationId(), ship.findPath(p.getEurope()));
+            }
+            assertTrue("this map has starts near the coast", away > 0);
+        } finally {
+            srv.shutdown();
+        }
+    }
+
+    /** Settlements in Africa have ivory, salt and spices to sell, at a fair price; they dig no gold. */
+    public void testNativesSellAfricanGoods() throws Exception {
+        var srv = server(specification(new File("data/mods/africa/maps/Africa_150x200.fsm"),
+            FreeColModFile.getFreeColModFile("africa"), FreeColModFile.getFreeColModFile("new-nations")));
+        try {
+            srv.startGame();
+            final var spec = srv.getGame().getSpecification();
+            final int[] opening = { 10, 3, 7 };
+            int i = 0;
+            for (String id : List.of("ivory", "salt", "spices")) {
+                final var type = spec.getGoodsType("model.goods." + id);
+                int makers = 0;
+                for (var p : srv.getGame().getLiveNativePlayerList()) {
+                    for (var is : p.getIndianSettlementList()) {
+                        final int made = is.getTotalProductionOf(type);
+                        if (made <= 0) continue;
+                        makers++;
+                        assertTrue(id, is.getGoodsCount(type) > 0);
+                        assertTrue(id, is.getMaximumProduction(type) > 0);
+                        is.addGoods(type, 100);
+                        assertTrue(id, is.getSellGoods(null).stream().anyMatch(g -> g.getType() == type));
+                        final int ask = net.sf.freecol.common.model.NativeCharacter.of(p).getAskPercent(type);
+                        assertTrue(id, 2 * is.getPriceToSell(type, 50) + 2 >= 50 * opening[i] * ask / 100);
+                        is.removeGoods(type, 100);
+                    }
+                }
+                assertTrue(id + " " + makers, makers >= 5);
+                i++;
+            }
+        } finally {
+            srv.shutdown();
+        }
+    }
+
+    /** Where land closes the straight line, the way goes round it. */
+    public void testWayHomeRoundLand() throws Exception {
+        var spec = specification(null);
+        var srv = server(spec);
+        try {
+            srv.startGame();
+            final Map map = srv.getGame().getMap();
+            final var ocean = spec.getTileType("model.tile.ocean");
+            final var land = spec.getTileType("model.tile.plains");
+            map.forEachTile(t -> { t.setType(ocean); t.setMoveToEurope(t.getX() == 0); });
+            final Tile sea = map.getTile(6, 40);
+            for (int y = 34; y <= 46; y++) map.getTile(3, y).setType(land); // A wall
+            for (int y = 0; y < map.getHeight(); y++) if (y < 34 || y > 47) map.getTile(3, y).setType(land);
+            map.resetHighSeasCount();
+            final List<Tile> way = EuropeanStartingPositionsGenerator.findWayHome(map, sea);
+            assertTrue(way.contains(sea));
+            assertTrue(way.stream().noneMatch(Tile::isLand));
+            assertTrue(way.stream().anyMatch(Tile::isDirectlyHighSeasConnected));
+            assertTrue(way.stream().anyMatch(t -> t.getX() == 3 && t.getY() == 47));
+        } finally {
+            srv.shutdown();
         }
     }
 }

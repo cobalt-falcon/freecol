@@ -20,7 +20,7 @@
     <modifier id="model.modifier.defence" index="30"
               type="additive" value="2"/>
     <modifier id="model.modifier.offence" index="30"
-              type="additive" value="2"/>
+              type="additive" value="3"/>
     <modifier id="model.modifier.movementBonus"
               type="additive" value="9"/>
     <role-change from="model.role.mountedBrave"

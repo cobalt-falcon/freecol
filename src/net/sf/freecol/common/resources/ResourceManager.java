@@ -40,7 +40,6 @@ import net.sf.freecol.FreeCol;
 import net.sf.freecol.common.io.FreeColDataFile;
 import net.sf.freecol.common.io.FreeColDirectories;
 import net.sf.freecol.common.io.FreeColSavegameFile;
-import net.sf.freecol.common.io.sza.SimpleZippedAnimation;
 
 
 /**
@@ -302,20 +301,6 @@ public class ResourceManager {
     }
 
     /**
-     * Get a SZA resource.
-     *
-     * @param key The resource to get.
-     * @param warn Log a warning if the resource is not found.
-     * @return The resource if there is one with the given
-     *     resource key and type, or else {@code null}.
-     */
-    public static SZAResource getSZAResource(String key, boolean warn) {
-        final SZAResource r = mergedContainer.getSZAResource(key);
-        if (warn && r == null) logger.warning("getSZAResource(" + key + ") failed");
-        return r;
-    }
-
-    /**
      * Get a video resource.
      *
      * @param key The resource to get.
@@ -462,41 +447,6 @@ public class ResourceManager {
     public static String getString(final String key, final String defaultString) {
         final StringResource r = getStringResource(key, false);
         return (r == null) ? defaultString : r.getString();
-    }
-
-    /**
-     * Returns the animation specified by the given name.
-     *
-     * As the artwork is still incomplete and animations exist only for
-     * some military units, null can still be returned in many cases.
-     * FIXME: Check using hasResource before calling this, then replace
-     *        null return with calling FreeColClient.fatal on error.
-     *
-     * @param key The name of the resource to return.
-     * @return The animation identified by {@code resource}
-     *      or {@code null} if there is no animation
-     *      identified by that name.
-     */
-    public static SimpleZippedAnimation getSZA(final String key) {
-        final SZAResource r = getSZAResource(key, true);
-        return (r != null) ? r.getSimpleZippedAnimation() : null;
-    }
-
-    /**
-     * Returns the animation specified by the given name.
-     *
-     * @param key The name of the resource to return.
-     * @param scale The size of the requested animation (with 1
-     *      being normal size, 2 twice the size, 0.5 half the
-     *      size etc). Rescaling will be performed unless using 1.
-     * @return The animation identified by {@code resource}
-     *      or {@code null} if there is no animation
-     *      identified by that name.
-     */
-    public static SimpleZippedAnimation getSZA(final String key,
-                                               final float scale) {
-        final SZAResource r = getSZAResource(key, true);
-        return (r != null) ? r.getSimpleZippedAnimation(scale) : null;
     }
 
     /**

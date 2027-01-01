@@ -39,7 +39,8 @@ public class ClassicUnitsTest extends FreeColTestCase {
         strength(game, "colonialRegular", "dragoon", "dutch", 5, 5, 4);
         strength(game, "kingsRegular", "infantry", "dutchREF", 5, 5, 1);
         strength(game, "kingsRegular", "cavalry", "dutchREF", 6, 6, 4);
-        strength(game, "brave", "default", "sioux", 1, 1, 1);
+        strength(game, "brave", "default", "sioux", 0, 1, 1);
+        strength(game, "brave", "nativeWarrior", "sioux", 1, 1, 1);
         strength(game, "brave", "armedBrave", "sioux", 2, 2, 1);
         strength(game, "brave", "mountedBrave", "sioux", 2, 2, 4);
         strength(game, "brave", "nativeDragoon", "sioux", 3, 3, 4);

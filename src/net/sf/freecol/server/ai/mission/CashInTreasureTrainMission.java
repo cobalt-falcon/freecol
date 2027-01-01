@@ -19,8 +19,6 @@
 
 package net.sf.freecol.server.ai.mission;
 
-import java.util.Comparator;
-import java.util.List;
 import java.util.logging.Logger;
 
 import javax.xml.stream.XMLStreamException;
@@ -42,6 +40,7 @@ import net.sf.freecol.common.util.LogBuilder;
 import net.sf.freecol.server.ai.AIMain;
 import net.sf.freecol.server.ai.AIMessage;
 import net.sf.freecol.server.ai.AIUnit;
+import net.sf.freecol.server.ai.EuropeanAIPlayer;
 
 
 /**
@@ -97,40 +96,100 @@ public final class CashInTreasureTrainMission extends Mission {
     }
 
     /**
-     * Assign a carrier for this treasure.
+     * Does the Crown offer to transport treasure?  It does not do that
+     * for the owner of a ship with the size of a galleon.
      *
-     * @param lb A {@code LogBuilder} to log to.
-     * @return A suitable carrier {@code AIUnit}, to which this unit
-     *     has been queued for transport.
+     * @param unit The treasure {@code Unit}.
+     * @return True if the Crown does it.
      */
-    private AIUnit assignCarrier(LogBuilder lb) {
-        final AIUnit aiUnit = getAIUnit();
-        final Unit unit = getUnit();
+    public static boolean isCrownOffering(Unit unit) {
+        return getLargestSpace(unit.getOwner()) < unit.getType().getSpaceTaken();
+    }
+
+    private static int getLargestSpace(Player player) {
+        return max(player.getUnits(), u ->
+            (u.isNaval() && u.canCarryUnits()) ? u.getCargoCapacity() : 0);
+    }
+
+    /**
+     * Does a player ship this treasure to Europe itself?
+     *
+     * @param aiUnit The {@code AIUnit} with the treasure.
+     * @return True if so, false if the Crown does it.
+     */
+    private static boolean isShipping(AIUnit aiUnit) {
+        final Unit unit = aiUnit.getUnit();
         final Player player = unit.getOwner();
-        final Europe europe = player.getEurope();
+        return player.getEurope() != null && player.canMoveToEurope()
+            && !unit.isInEurope() && unit.getTransportFee() != 0
+            && (!isCrownOffering(unit)
+                || (aiUnit.getAIOwner() instanceof EuropeanAIPlayer
+                    && ((EuropeanAIPlayer)aiUnit.getAIOwner()).isShippingTreasure()));
+    }
 
-        List<Unit> carriers = player.getCarriersForUnit(unit);
-        if (carriers.isEmpty()) return null;
+    /**
+     * Does a treasure fleet come to collect this?
+     *
+     * @return True if no other transport is needed.
+     */
+    private boolean hasFleet() {
+        return getEuropeanAIPlayer().getAIProfile() != null
+            && isShipping(getAIUnit());
+    }
 
-        // Pick the closest carrier and queue this unit.
-        final Location here = unit.getLocation();
-        final Comparator<Unit> comp = cachingIntComparator(u ->
-            u.getTurnsToReach(here));
-        Unit closest = minimize(carriers, comp);
-        final AIMain aiMain = getAIMain();
-        TransportMission tm;
-        AIUnit aiCarrier;
-        if (closest != null
-            && (aiCarrier = aiMain.getAIUnit(closest)) != null
-            && (tm = aiCarrier.getMission(TransportMission.class)) != null) {
-            setTarget(europe);
-            aiUnit.changeTransport(aiCarrier);
-            if (tm.forceCollection(aiUnit, lb)) {
-                lb.add(" forced collection on ", aiCarrier.getUnit());
-                return aiCarrier;
+    /**
+     * Is a unit where a ship to Europe can collect it?
+     *
+     * @param unit The {@code Unit} to check.
+     * @return True if it is aboard, or in a port.
+     */
+    private static boolean isAtPort(Unit unit) {
+        final Colony colony = unit.getColony();
+        return unit.isOnCarrier() || unit.getTile() == null
+            || (colony != null && colony.isConnectedPort());
+    }
+
+    /**
+     * Find where to go with a treasure to ship it to Europe.
+     *
+     * @param unit The treasure {@code Unit}.
+     * @return Europe, or first the closest port if that can be reached.
+     */
+    public static Location findShippingTarget(Unit unit) {
+        final Player player = unit.getOwner();
+        if (isAtPort(unit)) return player.getEurope();
+        Colony best = null;
+        int bestTurns = Integer.MAX_VALUE;
+        for (Colony c : player.getColonyList()) {
+            if (!c.isConnectedPort()) continue;
+            int turns = unit.getTurnsToReach(c);
+            if (turns < bestTurns) {
+                bestTurns = turns;
+                best = c;
             }
         }
-        return null;
+        return (best == null || bestTurns >= Unit.MANY_TURNS)
+            ? player.getEurope() : best;
+    }
+
+    /**
+     * Split a treasure that is too large for the largest ship.  The rest
+     * gets a mission of its own.
+     *
+     * @param lb A {@code LogBuilder} to log to.
+     */
+    private void splitForTransport(LogBuilder lb) {
+        final Unit unit = getUnit();
+        if (!(getTarget() instanceof Europe) || unit.isOnCarrier()
+            || !unit.hasTile() || !isAtPort(unit)
+            || hasFleet() || !isShipping(getAIUnit())) return;
+        final int space = getLargestSpace(unit.getOwner());
+        if (space <= 0 || space >= unit.getSpaceTaken()) return;
+        final int rest = unit.getTreasureAmount()
+            - space * Unit.TREASURE_PER_HOLD;
+        if (AIMessage.askSplitTreasure(getAIUnit(), rest)) {
+            lb.add(", split off ", rest);
+        }
     }
 
     /**
@@ -255,6 +314,10 @@ public final class CashInTreasureTrainMission extends Mission {
      */
     public static Location findMissionTarget(AIUnit aiUnit, int range, 
                                              boolean deferOK) {
+        if (invalidMissionReason(aiUnit) == null
+            && isShipping(aiUnit)) {
+            return findShippingTarget(aiUnit.getUnit());
+        }
         PathNode path = findTargetPath(aiUnit, range, deferOK);
         return (path != null) ? extractTarget(aiUnit, path)
             : Location.upLoc(findCircleTarget(aiUnit,
@@ -349,7 +412,15 @@ public final class CashInTreasureTrainMission extends Mission {
 
 
     // Implement Mission
-    //   Inherit dispose, getTransportDestination, isOneTime
+    //   Inherit dispose, isOneTime
+
+    /**
+     * {@inheritDoc}
+     */
+    @Override
+    public Location getTransportDestination() {
+        return (hasFleet()) ? null : super.getTransportDestination();
+    }
 
     /**
      * {@inheritDoc}
@@ -395,6 +466,18 @@ public final class CashInTreasureTrainMission extends Mission {
     }
 
     /**
+     * Cash in the treasure here.
+     *
+     * @param lb A {@code LogBuilder} to log to.
+     * @return Null, the mission is done.
+     */
+    private Mission cashIn(LogBuilder lb) {
+        return (AIMessage.askCashInTreasureTrain(getAIUnit()))
+            ? lbDone(lb, false, "cashed in")
+            : lbFail(lb, false, "cashin");
+    }
+
+    /**
      * {@inheritDoc}
      */
     @Override
@@ -406,6 +489,17 @@ public final class CashInTreasureTrainMission extends Mission {
         } else if (reason != null) {
             return lbFail(lb, false, reason);
         }
+        if (getTarget() instanceof Europe && getAIUnit().getTransport() == null
+            && !getUnit().isOnCarrier() && getUnit().canCashInTreasureTrain()
+            && !isShipping(getAIUnit())) {
+            // The Crown offers transport after all, the large ship is gone
+            return cashIn(lb);
+        }
+        if (getTarget() instanceof Europe && hasFleet()) {
+            if (getUnit().isOnCarrier()) return lbWait(lb, ", aboard");
+            if (isAtPort(getUnit())) return lbWait(lb, ", waits for the fleet");
+        }
+        splitForTransport(lb);
 
         for (;;) {
             // Go to the target.
@@ -429,26 +523,11 @@ public final class CashInTreasureTrainMission extends Mission {
                 return lbMove(lb, mt);
             }
 
-            // Cash in now if:
-            // - already in Europe
-            // - or can never get there
-            // - it is free to transport the treasure
-            // - or there is no potential carrier to get the treasure to there
-            // Otherwise, it is better to send to Europe.
+            // Cash in when possible: in Europe, or the Crown transports
+            // it.  Otherwise the target becomes Europe.
             lbAt(lb);
-            final AIUnit aiUnit = getAIUnit();
-            final Europe europe = getUnit().getOwner().getEurope();
-            if (unit.canCashInTreasureTrain()) {
-                AIUnit aiCarrier = null;
-                boolean cashin = europe == null || unit.isInEurope()
-                    || unit.getTransportFee() == 0;
-                if (!cashin && aiUnit.getTransport() == null) {
-                    cashin = assignCarrier(lb) == null;
-                }
-                if (cashin) return (AIMessage.askCashInTreasureTrain(aiUnit))
-                                ? lbDone(lb, false, "cashed in")
-                                : lbFail(lb, false, "cashin");
-            }
+            if (unit.canCashInTreasureTrain()
+                && !isShipping(getAIUnit())) return cashIn(lb);
             return retargetMission("transport expected", lb);
         }
     }

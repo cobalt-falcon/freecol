@@ -196,6 +196,7 @@
     <role id="model.role.missionary"/>
     <role id="model.role.infantry"/>
     <role id="model.role.cavalry"/>
+    <role id="model.role.nativeWarrior"/>
     <role id="model.role.mountedBrave"/>
     <role id="model.role.armedBrave"/>
     <role id="model.role.nativeDragoon"/>
@@ -250,6 +251,7 @@
     <unit-change-type id="model.unitChange.creation"/>
     <unit-change-type id="model.unitChange.demotion"/>
     <unit-change-type id="model.unitChange.education"/>
+    <unit-change-type id="model.unitChange.enterColony"/>
     <unit-change-type id="model.unitChange.experience"/>
     <unit-change-type id="model.unitChange.foundingFather"/>
     <unit-change-type id="model.unitChange.independence"/>
@@ -610,6 +612,18 @@
           </unitListOption>
           <integerOption id="model.option.warSupportGold"
                          value="2500"/>
+          <integerOption id="model.option.refIncome"
+                         value="10"/>
+          <integerOption id="model.option.refUnitPrice"
+                         value="1800"/>
+          <integerOption id="model.option.warLossWeight"
+                         value="45" minimumValue="0" maximumValue="100"/>
+          <integerOption id="model.option.warOccupationWeight"
+                         value="70" minimumValue="0" maximumValue="100"/>
+          <integerOption id="model.option.warVictory"
+                         value="80" minimumValue="55" maximumValue="100"/>
+          <integerOption id="model.option.warDefeat"
+                         value="10" minimumValue="0" maximumValue="45"/>
         </optionGroup>
         <optionGroup id="model.difficulty.government" editable="false">
           <integerOption id="model.option.badGovernmentLimit"
@@ -804,6 +818,18 @@
           </unitListOption>
           <integerOption id="model.option.warSupportGold"
                          value="2000"/>
+          <integerOption id="model.option.refIncome"
+                         value="18"/>
+          <integerOption id="model.option.refUnitPrice"
+                         value="1800"/>
+          <integerOption id="model.option.warLossWeight"
+                         value="45" minimumValue="0" maximumValue="100"/>
+          <integerOption id="model.option.warOccupationWeight"
+                         value="70" minimumValue="0" maximumValue="100"/>
+          <integerOption id="model.option.warVictory"
+                         value="82" minimumValue="55" maximumValue="100"/>
+          <integerOption id="model.option.warDefeat"
+                         value="10" minimumValue="0" maximumValue="45"/>
         </optionGroup>
         <optionGroup id="model.difficulty.government" editable="false">
           <integerOption id="model.option.badGovernmentLimit"
@@ -993,6 +1019,18 @@
           </unitListOption>
           <integerOption id="model.option.warSupportGold"
                          value="1500"/>
+          <integerOption id="model.option.refIncome"
+                         value="26"/>
+          <integerOption id="model.option.refUnitPrice"
+                         value="1800"/>
+          <integerOption id="model.option.warLossWeight"
+                         value="45" minimumValue="0" maximumValue="100"/>
+          <integerOption id="model.option.warOccupationWeight"
+                         value="70" minimumValue="0" maximumValue="100"/>
+          <integerOption id="model.option.warVictory"
+                         value="85" minimumValue="55" maximumValue="100"/>
+          <integerOption id="model.option.warDefeat"
+                         value="10" minimumValue="0" maximumValue="45"/>
         </optionGroup>
         <optionGroup id="model.difficulty.government" editable="false">
           <integerOption id="model.option.badGovernmentLimit"
@@ -1176,6 +1214,18 @@
           </unitListOption>
           <integerOption id="model.option.warSupportGold"
                          value="1000"/>
+          <integerOption id="model.option.refIncome"
+                         value="34"/>
+          <integerOption id="model.option.refUnitPrice"
+                         value="1800"/>
+          <integerOption id="model.option.warLossWeight"
+                         value="45" minimumValue="0" maximumValue="100"/>
+          <integerOption id="model.option.warOccupationWeight"
+                         value="70" minimumValue="0" maximumValue="100"/>
+          <integerOption id="model.option.warVictory"
+                         value="87" minimumValue="55" maximumValue="100"/>
+          <integerOption id="model.option.warDefeat"
+                         value="10" minimumValue="0" maximumValue="45"/>
         </optionGroup>
         <optionGroup id="model.difficulty.government" editable="false">
           <integerOption id="model.option.badGovernmentLimit"
@@ -1359,6 +1409,18 @@
           </unitListOption>
           <integerOption id="model.option.warSupportGold"
                          value="500"/>
+          <integerOption id="model.option.refIncome"
+                         value="42"/>
+          <integerOption id="model.option.refUnitPrice"
+                         value="1800"/>
+          <integerOption id="model.option.warLossWeight"
+                         value="45" minimumValue="0" maximumValue="100"/>
+          <integerOption id="model.option.warOccupationWeight"
+                         value="70" minimumValue="0" maximumValue="100"/>
+          <integerOption id="model.option.warVictory"
+                         value="90" minimumValue="55" maximumValue="100"/>
+          <integerOption id="model.option.warDefeat"
+                         value="10" minimumValue="0" maximumValue="45"/>
         </optionGroup>
         <optionGroup id="model.difficulty.government" editable="false">
           <integerOption id="model.option.badGovernmentLimit"
@@ -1628,6 +1690,18 @@
           </unitListOption>
           <integerOption id="model.option.warSupportGold"
                          value="500"/>
+          <integerOption id="model.option.refIncome"
+                         value="42"/>
+          <integerOption id="model.option.refUnitPrice"
+                         value="1800"/>
+          <integerOption id="model.option.warLossWeight"
+                         value="45" minimumValue="0" maximumValue="100"/>
+          <integerOption id="model.option.warOccupationWeight"
+                         value="70" minimumValue="0" maximumValue="100"/>
+          <integerOption id="model.option.warVictory"
+                         value="85" minimumValue="55" maximumValue="100"/>
+          <integerOption id="model.option.warDefeat"
+                         value="10" minimumValue="0" maximumValue="45"/>
         </optionGroup>
         <optionGroup id="model.difficulty.government">
           <integerOption id="model.option.badGovernmentLimit"
@@ -1801,6 +1875,13 @@
              materials in factories -->
         <booleanOption id="model.option.expertsHaveConnections"
                        defaultValue="true"/>
+        <!-- With de las Casas in Congress, do later converts also become
+             free colonists when they start to work in a colony? -->
+        <booleanOption id="model.option.upgradeNewConverts"
+                       defaultValue="false"/>
+        <!-- Can free colonists become masters by working in a building? -->
+        <booleanOption id="model.option.learnInBuildings"
+                       defaultValue="false"/>
         <!-- Can colonies be founded during the war of independence? -->
         <booleanOption id="model.option.foundColonyDuringRebellion"
                        defaultValue="false"/>
@@ -1845,9 +1926,15 @@
         <!-- The very first year of the game. -->
         <integerOption id="model.option.startingYear"
                        value="1492" minimumValue="1492" maximumValue="1900" />
-        <!-- The first year in which there are two turns. -->
+        <!-- The number of turns per year until the season year. -->
+        <integerOption id="model.option.earlySeasons"
+                       value="1" minimumValue="1" maximumValue="2" />
+        <!-- The first year with the other number of turns per year. -->
         <integerOption id="model.option.seasonYear"
                        value="1600" minimumValue="1492" maximumValue="1900" />
+        <!-- The number of turns per year from the season year on. -->
+        <integerOption id="model.option.seasons"
+                       value="2" minimumValue="1" maximumValue="2" />
         <!-- The year in which owning a colony becomes mandatory. -->
         <integerOption id="model.option.mandatoryColonyYear"
                        value="1600" minimumValue="1492" maximumValue="1900" />
@@ -1863,9 +1950,6 @@
                        value="468" minimumValue="308" />
         <!-- Years at which the founding father weights change. -->
         <textOption id="model.option.ages" defaultValue="1600,1700" />
-        <!-- The number of seasons in the year. -->
-        <integerOption id="model.option.seasons"
-                       value="2" minimumValue="2" maximumValue="366" />
       </optionGroup>
     </optionGroup>
 

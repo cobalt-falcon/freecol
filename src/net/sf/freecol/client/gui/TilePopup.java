@@ -315,6 +315,11 @@ public final class TilePopup extends JPopupMenu {
                     DebugUtils.summarizeSettlement(freeColClient, is);
                 });
             add(displayGoods);
+            JMenuItem town = Utility.localizedMenuItem("nativeTownPanel.show");
+            town.addActionListener((ActionEvent ae) -> {
+                    DebugUtils.showNativeTown(freeColClient, is);
+                });
+            add(town);
         }
         if (changeOwnership.getItemCount() > 0) add(changeOwnership);
         if (changeRole.getItemCount() > 0) add(changeRole);

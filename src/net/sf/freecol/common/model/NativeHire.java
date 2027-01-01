@@ -35,6 +35,9 @@ public final class NativeHire {
     /** A settlement keeps at least this many people inside. */
     public static final int KEEP_INSIDE = 2;
 
+    /** How far they come to fetch goods for their service, in tiles. */
+    public static final int RANGE = 5;
+
     /** What can be hired. */
     public static enum Kind {
         SCOUT("model.role.scout", 400),
@@ -90,6 +93,27 @@ public final class NativeHire {
      */
     public static boolean hasSpare(IndianSettlement is) {
         return is.getUnitCount() > KEEP_INSIDE;
+    }
+
+    /**
+     * Where do they fetch the goods that a player pays with?
+     *
+     * @param is The {@code IndianSettlement}.
+     * @param player The hiring {@code Player}.
+     * @return The nearest {@code Colony} of the player, or null if there
+     *     is none near enough.
+     */
+    public static Colony getSupplier(IndianSettlement is, Player player) {
+        Colony best = null;
+        int distance = RANGE + 1;
+        for (Colony c : player.getColonyList()) {
+            final int d = c.getTile().getDistanceTo(is.getTile());
+            if (d < distance && Map.isSameContiguity(c.getTile(), is.getTile())) {
+                best = c;
+                distance = d;
+            }
+        }
+        return best;
     }
 
     /**

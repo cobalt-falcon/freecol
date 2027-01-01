@@ -28,11 +28,14 @@ import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Collections;
 import java.util.List;
+import java.util.HashSet;
 import java.util.Map;
 import java.util.Map.Entry;
+import java.util.Set;
 import java.util.stream.Stream;
 
 import net.sf.freecol.common.model.Ability;
+import net.sf.freecol.common.model.Colony;
 import net.sf.freecol.common.model.FreeColGameObject;
 import net.sf.freecol.common.model.FreeColObject;
 import net.sf.freecol.common.model.Game;
@@ -592,6 +595,21 @@ public class ChangeSet {
         }
 
         /**
+         * Should the unit be sent along?  What a player sees now is not
+         * always what they saw when the unit moved: it can take several
+         * steps, or leave a settlement that packs up, in one change set.
+         * So only trust that a player knows their own units.
+         *
+         * @param player The {@code Player} to test.
+         * @return True if the player may not know the unit.
+         */
+        private boolean isUnknown(Player player) {
+            return !seeOld(player)
+                || (!player.owns(unit) && !unit.isDisposed()
+                    && !unit.isOnCarrier());
+        }
+
+        /**
          * Can a player see the new tile?
          *
          * @param player The {@code Player} to test.
@@ -636,7 +654,7 @@ public class ChangeSet {
             final Tile oldTile = oldLocation.getTile();
             final Unit u = (player.owns(unit)) ? unit
                 : unit.reduceVisibility(oldLocation.getTile(), player);
-            return new AnimateMoveMessage(u, oldTile, newTile, !seeOld(player));
+            return new AnimateMoveMessage(u, oldTile, newTile, isUnknown(player));
         }
 
 
@@ -758,6 +776,9 @@ public class ChangeSet {
 
         private final Map<String, String> map;
 
+        /** The object to update. */
+        private final T fcgo;
+
 
         /**
          * Build a new PartialObjectChange for a single object.
@@ -771,6 +792,31 @@ public class ChangeSet {
 
             this.map = map;
             this.map.put(PartialMessage.ID_TAG, fcgo.getId());
+            this.fcgo = fcgo;
+        }
+
+
+        /**
+         * Is this a change to a unit of the player that is sent in full
+         * too?  The full version follows the partial ones, and the
+         * client may not even know a new unit until then.
+         *
+         * @param player The {@code Player} to send to.
+         * @param full The identifiers of the objects sent in full.
+         * @return True if this change is superfluous.
+         */
+        public boolean isCovered(Player player, Set<String> full) {
+            if (!(this.fcgo instanceof Unit)
+                || !player.owns((Unit)this.fcgo)) return false;
+            Object o = this.fcgo;
+            while (o instanceof FreeColGameObject) {
+                if (full.contains(((FreeColGameObject)o).getId())) return true;
+                o = (o instanceof Unit) ? ((Unit)o).getLocation()
+                    : (o instanceof WorkLocation) ? ((WorkLocation)o).getColony()
+                    : (o instanceof Colony) ? ((Colony)o).getTile()
+                    : null;
+            }
+            return false;
         }
 
 
@@ -1451,8 +1497,17 @@ public class ChangeSet {
         // splitting out trivial mergeable attribute changes.
         List<Message> messages = new ArrayList<>();
         List<Message> diverted = new ArrayList<>();
+        final Set<String> full = new HashSet<>();
+        for (Change c : this.changes) {
+            if (c instanceof ObjectChange && c.isNotifiable(player)
+                && ((ObjectChange)c).fcgo != null) {
+                full.add(((ObjectChange)c).fcgo.getId());
+            }
+        }
         for (Change c : this.changes) {
             if (!c.isNotifiable(player)) continue;
+            if (c instanceof PartialObjectChange
+                && ((PartialObjectChange)c).isCovered(player, full)) continue;
             Message m = c.toMessage(player);
             List<Message> onto = (m.canMerge()) ? diverted : messages;
             onto.add(m);

@@ -245,6 +245,17 @@ public abstract class CombatModel {
                                                    FreeColGameObject defender);
 
     /**
+     * What the chances would be if there were a war of independence: the
+     * support of the people in the settlement counts, also when the war has
+     * not started yet.
+     *
+     * @param attacker A {@code Unit} of the king.
+     * @param defender The {@code Unit} that defends one of our settlements.
+     * @return The combat odds.
+     */
+    public abstract CombatOdds calculateIndependenceOdds(Unit attacker, Unit defender);
+
+    /**
      * Get the offensive power of a attacker wrt a defender.
      *
      * Null can be passed for the defender when only the attacker

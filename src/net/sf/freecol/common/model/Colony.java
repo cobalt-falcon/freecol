@@ -145,6 +145,12 @@ public class Colony extends Settlement implements TradeLocation {
     /** Map-label capital status received from the server. */
     private boolean colonialCapital;
 
+    /** Turns that a colony needs to recover after it was plundered. */
+    public static final int PLUNDER_RECOVERY = 20;
+
+    /** The number of the turn this colony was last plundered, or negative. */
+    private int plundered = -1;
+
     /** A list of items to be built. */
     protected final BuildQueue<BuildableType> buildQueue
             = new BuildQueue<>(this,
@@ -380,6 +386,22 @@ public class Colony extends Settlement implements TradeLocation {
      */
     public Turn getEstablished() {
         return this.established;
+    }
+
+    /**
+     * Was this colony plundered not long ago, so that there is no gold
+     * left to find?
+     *
+     * @return True if it did not recover yet.
+     */
+    public boolean isRecentlyPlundered() {
+        return plundered >= 0 && getGame().getTurn().getNumber()
+            < plundered + PLUNDER_RECOVERY;
+    }
+
+    /** This colony is plundered now. */
+    public void setPlundered() {
+        plundered = getGame().getTurn().getNumber();
     }
 
     public boolean isColonialCapital() {
@@ -2156,6 +2178,23 @@ public class Colony extends Settlement implements TradeLocation {
     }
 
     /**
+     * Get what a road to another colony of the owner adds to the work in
+     * the buildings.  Liberty and religion do not travel by road.
+     *
+     * @param goodsType The {@code GoodsType} to produce.
+     * @return A stream of {@code Modifier}s.
+     */
+    public Stream<Modifier> getRoadModifiers(GoodsType goodsType) {
+        if (goodsType == null || goodsType.isLibertyType()
+            || goodsType.isImmigrationType()
+            || !isLinkedToColonyOf(getOwner())) return Stream.<Modifier>empty();
+        return Stream.of(new Modifier(goodsType.getId(),
+                RoadNetwork.PRODUCTION_BONUS, Modifier.ModifierType.PERCENTAGE,
+                Specification.ROAD_LINK_SOURCE,
+                Modifier.DEFAULT_PRODUCTION_INDEX));
+    }
+
+    /**
      * Get the net production of the given goods type.
      *
      * (Also part of interface TradeLocation)
@@ -2417,7 +2456,7 @@ public class Colony extends Settlement implements TradeLocation {
                 if (!getExportData(goodsType).getExported()
                         && (waste = amount + production - getWarehouseCapacity()) > 0) {
                     result.add(StringTemplate
-                            .template("model.building.warehouseSoonFull")
+                            .template("model.colony.warehouseSoonFull")
                             .addNamed("%goods%", goodsType)
                             .addName("%colony%", getName())
                             .addAmount("%amount%", waste));
@@ -3125,6 +3164,7 @@ public class Colony extends Settlement implements TradeLocation {
         this.immigration = o.getImmigration();
         this.established = o.getEstablished();
         this.colonialCapital = o.colonialCapital;
+        this.plundered = o.plundered;
         this.setBuildQueue(o.getBuildQueue());
         this.setPopulationQueue(o.getPopulationQueue());
         this.displayUnitCount = o.getDisplayUnitCount();
@@ -3141,6 +3181,7 @@ public class Colony extends Settlement implements TradeLocation {
     private static final String BUILD_QUEUE_TAG = "buildQueueItem";
     private static final String ESTABLISHED_TAG = "established";
     private static final String COLONIAL_CAPITAL_TAG = "colonialCapital";
+    private static final String PLUNDERED_TAG = "plundered";
     private static final String IMMIGRATION_TAG = "immigration";
     private static final String LIBERTY_TAG = "liberty";
     private static final String PRODUCTION_BONUS_TAG = "productionBonus";
@@ -3165,6 +3206,7 @@ public class Colony extends Settlement implements TradeLocation {
 
         xw.writeAttribute(ESTABLISHED_TAG, established.getNumber());
         if (isColonialCapital()) xw.writeAttribute(COLONIAL_CAPITAL_TAG, true);
+        if (plundered >= 0) xw.writeAttribute(PLUNDERED_TAG, plundered);
 
         // SoL has to be visible for the popular support bonus to be
         // visible to an attacking rebel player.
@@ -3252,6 +3294,7 @@ public class Colony extends Settlement implements TradeLocation {
 
         established = new Turn(xr.getAttribute(ESTABLISHED_TAG, 0));
         colonialCapital = xr.getAttribute(COLONIAL_CAPITAL_TAG, false);
+        plundered = xr.getAttribute(PLUNDERED_TAG, -1);
 
         sonsOfLiberty = xr.getAttribute(SONS_OF_LIBERTY_TAG, 0);
 

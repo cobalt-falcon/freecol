@@ -2,7 +2,7 @@
 
 ## Reference images
 
-Use the [Brandenburg portrait](../../../mods/brandenburg/graphics/nation/monarch_europe/frederick_william.png) and the [Songhai portrait](../../../mods/africa/graphics/nation/monarch_native/songhai.png) as references for painting style, lighting and framing. If available, supply a separate historical portrait or photograph for likeness.
+Use the [Brandenburg portrait](../../../mods/new-nations/graphics/nation/monarch_europe/frederick_william.png) and the [Songhai portrait](../../../mods/africa/graphics/nation/monarch_native/songhai.png) as references for painting style, lighting and framing. If available, supply a separate historical portrait or photograph for likeness.
 
 ## Generation prompt
 

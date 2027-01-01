@@ -48,6 +48,7 @@ import net.sf.freecol.common.model.Game;
 import net.sf.freecol.common.model.Goods;
 import net.sf.freecol.common.model.GoodsContainer;
 import net.sf.freecol.common.model.GoodsType;
+import net.sf.freecol.common.model.IndianSettlement;
 import net.sf.freecol.common.model.Market;
 import net.sf.freecol.common.model.ModelMessage;
 import net.sf.freecol.common.model.ModelMessage.MessageType;
@@ -542,6 +543,7 @@ public class ServerColony extends Colony implements TurnTaker {
         if (brave == null) return;
         final Player newOwner = getOwner();
         final ServerPlayer oldOwner = (ServerPlayer)brave.getOwner();
+        final IndianSettlement from = brave.getHomeIndianSettlement();
 
         if (oldOwner.csChangeOwner(brave, newOwner, UnitChangeType.CONVERSION,
                                    getTile(), cs)) { //-vis(other)
@@ -558,6 +560,14 @@ public class ServerColony extends Colony implements TurnTaker {
                     .addStringTemplate("%nation%", nation)
                     .addName("%colony%", getName()));
             newOwner.invalidateCanSeeTiles();//+vis(other)
+            if (NativePlay.isPlayed(oldOwner)) {
+                if (from != null) cs.add(See.only(oldOwner), from.getTile());
+                cs.addMessage(oldOwner,
+                    new ModelMessage(MessageType.UNIT_LOST,
+                                     "model.nativePlay.convert", from)
+                        .addName("%settlement%", (from == null) ? "" : from.getName())
+                        .addName("%colony%", getName()));
+            }
             logger.fine("Convert at " + getName() + " for " + getName());
         }
     }
@@ -795,7 +805,11 @@ public class ServerColony extends Colony implements TurnTaker {
         boolean newUnitBorn = false;
         GoodsContainer container = getGoodsContainer();
         container.saveState();
-        
+
+        // Work can become impossible, for example when a forest is
+        // cleared.  Do not leave the worker idle.
+        for (WorkLocation wl : getCurrentWorkLocationsList()) wl.fixWork();
+
         invalidateCache();
 
         // Check for learning by experience

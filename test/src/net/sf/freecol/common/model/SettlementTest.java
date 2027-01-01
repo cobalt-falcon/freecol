@@ -192,9 +192,13 @@ public class SettlementTest extends FreeColTestCase {
             .player(arawak).initialBravesInCamp(4);
         IndianSettlement is = builder.build();
 
+        // A bow costs nothing
+        final Role warrior = spec().getRole("model.role.nativeWarrior");
         Unit brave = is.getUnitList().get(0);
+        assertEquals(warrior, is.canImproveUnitMilitaryRole(brave));
+        assertTrue(is.equipForRole(brave, warrior, 1));
         assertNull(is.canImproveUnitMilitaryRole(brave));
-        
+
         is.addGoods(horsesType, 20);
         assertNull(is.canImproveUnitMilitaryRole(brave));
 

@@ -36,6 +36,7 @@ import java.util.stream.Collectors;
 import net.sf.freecol.common.model.Ability;
 import net.sf.freecol.common.model.Location;
 import net.sf.freecol.common.model.PathNode;
+import net.sf.freecol.common.model.Player;
 import net.sf.freecol.common.model.Settlement;
 import net.sf.freecol.common.model.Tile;
 import net.sf.freecol.common.model.Unit;
@@ -44,6 +45,7 @@ import net.sf.freecol.server.ai.AIUnit;
 import net.sf.freecol.server.ai.EuropeanAIPlayer;
 import net.sf.freecol.server.ai.mission.DefendSettlementMission;
 import net.sf.freecol.server.ai.mission.EscortUnitMission;
+import net.sf.freecol.server.ai.mission.TreasureFleetMission;
 import net.sf.freecol.server.ai.mission.Mission;
 import net.sf.freecol.server.ai.mission.UnitSeekAndDestroyMission;
 import net.sf.freecol.server.ai.mission.UnitWanderHostileMission;
@@ -52,6 +54,9 @@ import net.sf.freecol.server.ai.mission.UnitWanderHostileMission;
  * Provides missions for all military (land) units.
  */
 public final class MilitaryCoordinator {
+
+    /** How far a dragoon goes to escort a treasure. */
+    private static final int TREASURE_ESCORT_RANGE = 6;
 
     private final EuropeanAIPlayer player;
     private final Set<AIUnit> unusedUnits;
@@ -125,6 +130,8 @@ public final class MilitaryCoordinator {
             placeUnitsInColonies(ourColonies, dragoonUnits, maxDefenders(garrison));
         }
 
+        escortTreasure(dragoonUnits);
+
         if (player.isOnCampaign()) {
             attackEnemySettlements(artilleryUnits, dragoonUnits);
         }
@@ -188,6 +195,39 @@ public final class MilitaryCoordinator {
             transportMilitaryUnitsFromEurope(ourColonies.get(0), unusedUnits);
         }
         assignWanderHostile();
+    }
+
+    /**
+     * Send the closest dragoon along with every treasure that travels
+     * over land.
+     */
+    private void escortTreasure(Set<AIUnit> dragoonUnits) {
+        final Player owner = player.getPlayer();
+        final List<Unit> treasures = owner.getUnits()
+            .filter(u -> TreasureFleetMission.isTreasure(u) && u.hasTile()
+                && !u.isOnCarrier() && (u.getColony() == null
+                    || !u.getColony().isConnectedPort()))
+            .sorted(Comparator.comparingInt(Unit::getTreasureAmount).reversed()
+                .thenComparing(Unit::getId))
+            .collect(Collectors.toList());
+        for (Unit treasure : treasures) {
+            final Tile tile = treasure.getTile();
+            final AIUnit escort = dragoonUnits.stream()
+                .filter(au -> au.getUnit().hasTile()
+                    && au.getUnit().getTile().getContiguity() == tile.getContiguity()
+                    && au.getUnit().getTile().getDistanceTo(tile) <= TREASURE_ESCORT_RANGE)
+                .min(Comparator.comparingInt((AIUnit au) ->
+                        au.getUnit().getTile().getDistanceTo(tile))
+                    .thenComparing(AIUnit::getId))
+                .orElse(null);
+            if (escort == null) continue;
+            final EscortUnitMission em = escort.getMission(EscortUnitMission.class);
+            if (em == null || em.getTarget() != treasure) {
+                escort.changeMission(new EscortUnitMission(escort.getAIMain(), escort, treasure));
+            }
+            dragoonUnits.remove(escort);
+            unusedUnits.remove(escort);
+        }
     }
 
     private void attackEnemySettlements(Set<AIUnit> artilleryUnits, Set<AIUnit> dragoonUnits) {
@@ -278,6 +318,11 @@ public final class MilitaryCoordinator {
         for (DefensiveZone defensiveZone : defensiveMap.getDefensiveZones()) {
             final Set<Unit> unprotectedUnarmedSoldiers = identitySet(onlyUnprotectedUnarmedSoldierUnits(defensiveZone.getEnemies()));
             final Set<Unit> enemyArtillery = identitySet(onlyArtilleryUnits(defensiveZone.getEnemies()));
+            
+            // Treasure is the best catch of all.
+            for (Unit enemy : defensiveZone.getEnemies()) {
+                if (TreasureFleetMission.isTreasure(enemy)) unprotectedUnarmedSoldiers.add(enemy);
+            }
             
             for (Unit enemy : unprotectedUnarmedSoldiers) {
                 for (AIUnit dragoon : new HashSet<>(dragoonUnits)) {

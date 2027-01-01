@@ -1108,6 +1108,14 @@ public final class NewPanel extends FreeColPanel implements ItemListener {
                 : net.sf.freecol.common.io.FreeColRules.getFreeColRulesFile(metadata.rules);
             if (rules == null) throw new java.io.IOException("Missing ruleset " + metadata.rules);
             var mods = new java.util.ArrayList<>(active.values());
+            // An overhaul the player did not choose comes first, so that the others build on it
+            for (FreeColModFile mod : archive.getRequiredMods()) {
+                if (mod.isStandaloneOverhaul() && getClientOptions().getActiveMods().stream()
+                        .noneMatch(m -> m.getId().equals(mod.getId()))) {
+                    mods.removeIf(m -> m.getId().equals(mod.getId()));
+                    mods.add(0, mod);
+                }
+            }
             if (rules.getId().equals(this.specification.getId())
                     && net.sf.freecol.common.io.ModManifest.encode(mods)
                         .equals(this.specification.getModManifest())) return this.specification;

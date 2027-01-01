@@ -29,10 +29,29 @@ public class AllTests {
         TestSuite suite = new TestSuite("Test for net.sf.freecol.server.model");
         //$JUnit-BEGIN$
         suite.addTestSuite(ServerBuildingTest.class);
+        suite.addTestSuite(RoadNetworkTest.class);
         suite.addTestSuite(ServerColonyTest.class);
         suite.addTestSuite(ServerFortTest.class);
+        suite.addTestSuite(SuccessionTest.class);
+        suite.addTestSuite(PlunderTest.class);
         suite.addTestSuite(NativeLifeTest.class);
+        suite.addTestSuite(NativeAngerTest.class);
+        suite.addTestSuite(NativeRelationsTest.class);
+        suite.addTestSuite(NativeMoodTest.class);
+        suite.addTestSuite(NativeRefugeesTest.class);
+        suite.addTestSuite(NativeCharacterTest.class);
+        suite.addTestSuite(NativeKnowledgeTest.class);
+        suite.addTestSuite(NativeDiplomacyTest.class);
+        suite.addTestSuite(NativeStrategyTest.class);
+        suite.addTestSuite(NativeRivalryTest.class);
+        suite.addTestSuite(NativePlayTest.class);
+        suite.addTestSuite(NativeTradeTest.class);
+        suite.addTestSuite(NativeQuestionTest.class);
+        suite.addTestSuite(NativeHotheadsTest.class);
+        suite.addTestSuite(NativeHelpTest.class);
+        suite.addTestSuite(TradeTalkTest.class);
         suite.addTestSuite(EventScreenTest.class);
+        suite.addTestSuite(LostCityExplorationTest.class);
         suite.addTestSuite(ServerIndianSettlementTest.class);
         suite.addTestSuite(ServerPlayerTest.class);
         suite.addTestSuite(IndependentStartTest.class);
@@ -41,6 +60,9 @@ public class AllTests {
         suite.addTestSuite(DebugBuildingTest.class);
         suite.addTestSuite(OwnerBuildingsTest.class);
         suite.addTestSuite(SettlementNamesTest.class);
+        suite.addTestSuite(TreasureTest.class);
+        suite.addTestSuite(LedgerTest.class);
+        suite.addTestSuite(IndependenceOddsTest.class);
         //$JUnit-END$
         return suite;
     }

@@ -1763,7 +1763,7 @@ public final class EuropePanel extends PortPanel {
     }
 
     private boolean canBoard(Unit ship, Unit passenger) {
-        return !passenger.isCarrier() && passenger.getLocation() == europe && ship.canAdd(passenger);
+        return !passenger.isCarrier() && passenger.getLocation() == europe && ship.canAddPart(passenger);
     }
 
     private void loadPassengersAction() {

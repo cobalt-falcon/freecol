@@ -61,6 +61,8 @@
       <xs:attribute name="nextId" type="xs:int" use="optional"/>
       <xs:attribute name="spanishSuccession" type="xs:boolean" use="optional"
 	                  default="false"/>
+      <!-- When the war can end; absent until it breaks out -->
+      <xs:attribute name="spanishSuccessionTurn" type="xs:int" use="optional"/>
       <xs:attribute name="turn" type="xs:int" use="required"/>
       <!-- Names of all colonies ever founded, separated by "|" -->
       <xs:attribute name="usedSettlementNames" type="xs:string" use="optional"/>

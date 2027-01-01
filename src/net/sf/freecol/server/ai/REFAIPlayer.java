@@ -20,6 +20,7 @@
 package net.sf.freecol.server.ai;
 
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.Comparator;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -29,6 +30,7 @@ import java.util.Map;
 import java.util.Map.Entry;
 import java.util.Random;
 import java.util.Set;
+import java.util.TreeMap;
 import java.util.function.Function;
 import java.util.function.Predicate;
 import java.util.function.ToDoubleFunction;
@@ -50,6 +52,9 @@ import net.sf.freecol.common.model.Stance;
 import net.sf.freecol.common.model.Settlement;
 import net.sf.freecol.common.model.Tile;
 import net.sf.freecol.common.model.Unit;
+import net.sf.freecol.server.model.ServerPlayer;
+import net.sf.freecol.common.model.WarStatus;
+import net.sf.freecol.common.model.AbstractUnit;
 import net.sf.freecol.common.model.pathfinding.CostDeciders;
 import net.sf.freecol.common.model.pathfinding.GoalDecider;
 import net.sf.freecol.common.model.pathfinding.GoalDeciders;
@@ -58,6 +63,7 @@ import static net.sf.freecol.common.util.CollectionUtils.*;
 import net.sf.freecol.common.util.LogBuilder;
 import static net.sf.freecol.common.util.RandomUtils.*;
 import net.sf.freecol.common.util.Utils;
+import net.sf.freecol.server.ai.military.RoyalArmy;
 import net.sf.freecol.server.ai.mission.DefendSettlementMission;
 import net.sf.freecol.server.ai.mission.Mission;
 import net.sf.freecol.server.ai.mission.TransportMission;
@@ -73,9 +79,6 @@ import net.sf.freecol.server.ai.mission.UnitSeekAndDestroyMission;
 public final class REFAIPlayer extends EuropeanAIPlayer {
 
     private static final Logger logger = Logger.getLogger(REFAIPlayer.class.getName());
-
-    /** Limit on the number of REF units chasing a single hostile unit. */
-    private static final int UNIT_USAD_THRESHOLD = 5;
 
     /** Goal decider class for the REF Navy */
     private static class REFNavyGoalDecider implements GoalDecider {
@@ -193,11 +196,6 @@ public final class REFAIPlayer extends EuropeanAIPlayer {
             return 37 * hash + Utils.hashCode(entry);
         }
     }
-
-    private static final int seekAndDestroyRange = 12;
-
-    /** Map of target to count. */
-    private final Map<Location, Integer> targetMap = new HashMap<>();
 
     /** Has the army been landed? */
     private boolean landed = false;
@@ -596,6 +594,89 @@ public final class REFAIPlayer extends EuropeanAIPlayer {
 
     /**
      * {@inheritDoc}
+     *
+     * The expeditionary force is here to retake the colonies, not to sit
+     * in them.
+     */
+    @Override
+    protected void commandArmy(Set<AIUnit> militaryUnits, LogBuilder lb) {
+        new RoyalArmy(this, lb).determineMissions(militaryUnits);
+    }
+
+    /**
+     * Send ships without work to the troops that wait in our ports for a
+     * voyage to an enemy colony.  Every ship takes on troops from one
+     * port for one target, nearest ship first.
+     *
+     * @param lb A {@code LogBuilder} to log to.
+     */
+    private void shipTroops(LogBuilder lb) {
+        final Map<String, List<AIUnit>> waiting = new TreeMap<>();
+        final List<AIUnit> ships = new ArrayList<>();
+        for (AIUnit aiu : getAIUnits()) {
+            final Unit u = aiu.getUnit();
+            final Mission m = aiu.getMission();
+            if (u.isDisposed() || !u.hasTile()) continue;
+            if (u.isNaval()) {
+                if (u.canCarryUnits() && u.isEmpty() && !u.isDamaged()
+                    && (m == null || !m.isValid()
+                        || (m instanceof TransportMission
+                            && ((TransportMission)m).isEmpty())
+                        || (m instanceof PrivateerMission
+                            && !(m.getTarget() instanceof Unit)))) {
+                    ships.add(aiu);
+                }
+            } else if (m instanceof UnitSeekAndDestroyMission && m.isValid()
+                && m.getTarget() instanceof Colony
+                && aiu.getTransport() == null
+                && u.getColony() != null && u.getColony().isConnectedPort()
+                && u.getTile().getContiguity()
+                    != m.getTarget().getTile().getContiguity()) {
+                waiting.computeIfAbsent(u.getColony().getId() + ">"
+                    + m.getTarget().getId(), k -> new ArrayList<>()).add(aiu);
+            }
+        }
+        for (List<AIUnit> troops : waiting.values()) {
+            final Tile port = troops.get(0).getUnit().getTile();
+            while (!troops.isEmpty() && !ships.isEmpty()) {
+                final AIUnit ship = Collections.min(ships,
+                    Comparator.comparingInt((AIUnit s) ->
+                            s.getUnit().getTile().getDistanceTo(port))
+                        .thenComparing(AIUnit::getId));
+                ships.remove(ship);
+                final TransportMission tm
+                    = (ship.getMission() instanceof TransportMission
+                        && ship.getMission().isValid())
+                    ? (TransportMission)ship.getMission()
+                    : (TransportMission)getTransportMission(ship);
+                if (tm == null) continue;
+                final int before = troops.size();
+                int space = ship.getUnit().getCargoCapacity();
+                for (AIUnit aiu : new ArrayList<>(troops)) {
+                    if ((space -= aiu.getUnit().getSpaceTaken()) < 0) break;
+                    if (tm.queueTransportable(aiu, false, lb)) {
+                        troops.remove(aiu);
+                    }
+                }
+                lb.add(" SHIP-TROOPS ", ship.getUnit(), " for ",
+                    before - troops.size());
+                if (troops.size() == before) break; // Cannot be reached
+            }
+        }
+    }
+
+    /**
+     * {@inheritDoc}
+     *
+     * The quarrel is with the rebels.
+     */
+    @Override
+    public boolean isLikesAttackingNatives() {
+        return false;
+    }
+
+    /**
+     * {@inheritDoc}
      */
     @Override
     protected Stance determineStance(Player other) {
@@ -617,12 +698,10 @@ public final class REFAIPlayer extends EuropeanAIPlayer {
         List<AIUnit> todo = new ArrayList<>();
         List<AIUnit> land = new ArrayList<>();
         Mission m;
-        Colony colony;
         lb.add("\n  REF mission changes:");
 
         // Collect the REF units, the privateers, the transports, the
         // unemployed navy, and the unemployed land units.
-        targetMap.clear();
         for (AIUnit aiu : getAIUnits()) {
             Unit u = aiu.getUnit();
             if (u.isDisposed() || !u.hasAbility(Ability.REF_UNIT)) continue;
@@ -634,36 +713,13 @@ public final class REFAIPlayer extends EuropeanAIPlayer {
                     transports.add(aiu);
                 } else if (mission instanceof PrivateerMission) {
                     privateers.add(aiu);
-                    Location loc = mission.getTarget();
-                    if (loc != null) incrementMapCount(targetMap, loc);
                 } else {
                     todo.add(aiu);
                 }
             } else {
-                if (mission == null) {
-                    land.add(aiu);
-                } else if (mission instanceof DefendSettlementMission) {
-                    if (mission.isValid()) {
-                        colony = (Colony)mission.getTarget();
-                        // Bleed off excessive defenders.
-                        if (u.isAtLocation(colony)
-                            && !colony.isBadlyDefended()
-                            && randomInt(logger, "REF defend " + colony.getName(), 
-                                         getAIRandom(), 3) == 0) {
-                            land.add(aiu);
-                        } else {
-                            incrementMapCount(targetMap, mission.getTarget());
-                        }                          
-                    } else {
-                        land.add(aiu);
-                    }                    
-                } else if (mission instanceof UnitSeekAndDestroyMission) {
-                    if (mission.isValid()) {
-                        incrementMapCount(targetMap, mission.getTarget());
-                        continue;
-                    }
-                    land.add(aiu);
-                } else {
+                if (mission == null || !mission.isValid()
+                    || !(mission instanceof DefendSettlementMission
+                        || mission instanceof UnitSeekAndDestroyMission)) {
                     land.add(aiu);
                 }
             }
@@ -682,75 +738,18 @@ public final class REFAIPlayer extends EuropeanAIPlayer {
         int nt = Math.max(3, privateers.size() / 10);
         requireTransports(nt, transports, privateers, lb);
 
-        // Use up the free land units:
-        // - mop up nearby hostile targets (but do not all rush after
-        //   one loose wagon!)
-        // - if idle at a well defended port, consider further attacks below
-        // - defend the closest settlement needing defence
-        // - defend the closest port
-        // - go idle in a port
-        for (AIUnit aiu : land) {
-            Location target = UnitSeekAndDestroyMission.findMissionTarget(aiu, 
-                seekAndDestroyRange, false, false);
-            if (target != null) {
-                Integer count = targetMap.get(target);
-                if (count == null) count = 0;
-                if (target instanceof Unit
-                    && count < UNIT_USAD_THRESHOLD
-                    && (m = getSeekAndDestroyMission(aiu, target)) != null) {
-                    lb.add(" NEW-SEEK-", count, " ", m);
-                    incrementMapCount(targetMap, target);
-                    continue;
-                } else if (target instanceof Settlement
-                    && (m = getSeekAndDestroyMission(aiu, target)) != null) {
-                    lb.add(" NEW-SEEK ", m);
-                    incrementMapCount(targetMap, target);
-                    continue;
-                }
-                // A saturated unit target, or a target for which this unit cannot
-                // obtain an attack mission, is not fatal. Continue with the normal
-                // port/defence fallback instead of aborting the entire REF turn.
-                lb.add(" SKIP-SEEK ", target);
-            }
-
-            // Find units idle at a port
-            final Unit u = aiu.getUnit();
-            if (u.isInEurope()) {
-                appendToMapList(idlers, player.getEurope(), aiu);
-                continue;
-            } else if ((colony = u.getColony()) != null
-                && colony.isConnectedPort()) {
-                appendToMapList(idlers, colony, aiu);
-                continue;
-            }
-
-            // Go defend the nearest colony needing defence
-            Colony best = u.getClosestColony(map(getBadlyDefended(),
-                                                 AIColony::getColony));
-            if (best != null
-                && (m = getDefendSettlementMission(aiu, best)) != null) {
-                lb.add(" GO-DEFEND-", best.getName(), " " , m);
-                incrementMapCount(targetMap, best);
-                continue;
-            }
-
-            // Just go defend the nearest port.  Once there and enough
-            // defenders are clearly allocated, some will be made available
-            // to launch new attacks.
-            PathNode path = u.findOurNearestPort();
-            colony = (path == null) ? null
-                : path.getLastNode().getTile().getColony();
-            if (colony != null
-                && (m = getDefendSettlementMission(aiu, colony)) != null) {
-                lb.add(" GOTO-", colony.getName(), " " , m);
-                incrementMapCount(targetMap, colony);
-                continue;
-            }
-
-            // Just go somewhere and idle.
-            m = getIdleAtSettlementMission(aiu);
-            lb.add(" ", m);
+        // The troops in America get their orders again, as their target may
+        // have fallen since.  Those in Europe wait for a ship.
+        if (any(land, aiu -> !aiu.getUnit().isInEurope())) {
+            new RoyalArmy(this, lb).determineMissions(getAIUnits());
         }
+        for (AIUnit aiu : land) {
+            final Unit u = aiu.getUnit();
+            if (u.isInEurope() && !u.isOnCarrier()) {
+                appendToMapList(idlers, player.getEurope(), aiu);
+            }
+        }
+        shipTroops(lb);
 
         // Try to find new attacks for units left idling at ports.
         if (!idlers.isEmpty()) {
@@ -987,6 +986,89 @@ public final class REFAIPlayer extends EuropeanAIPlayer {
             }
         }
         return value;
+    }
+
+
+    /** The state of the war from which the crown sends reinforcements. */
+    private static final int REINFORCE = 62;
+
+    /**
+     * After this many turns the crown loses its patience: every two turns
+     * more it sends reinforcements one point sooner, until it does so in
+     * an even war.  Else a war without a winner would never end.
+     */
+    private static final int LONG_SIEGE = 20;
+
+    /** The state of the war in which every man counts. */
+    private static final int LAST_STAND = 75;
+
+    /** The turns between reinforcements. */
+    private static final int REINFORCE_TURNS = 5;
+
+    /** The most soldiers to buy at a time. */
+    private static final int MAX_REINFORCEMENTS = 10;
+
+    /** With fewer ships it is time to buy another. */
+    private static final int MIN_FLEET = 2;
+
+    /**
+     * {@inheritDoc}
+     *
+     * The gold of a mother country is its war chest.  When the war turns
+     * against it, or drags on, it buys royal soldiers in its home port, and a
+     * man-of-war if it has no ships left to carry them.  Nothing else.
+     */
+    @Override
+    protected void buyUnitsInEurope(LogBuilder lb) {
+        final Player player = getPlayer();
+        final int turn = getGame().getTurn().getNumber();
+        int struggle = 0;
+        boolean needed = false;
+        for (Player rebel : player.getRebels()) {
+            final WarStatus war = rebel.getWar();
+            if (war == null) continue;
+            struggle = Math.max(struggle, war.getStruggle());
+            needed |= war.getStruggle() >= Math.max(WarStatus.NEUTRAL, REINFORCE
+                - Math.max(0, war.get(WarStatus.Field.TURNS) - LONG_SIEGE) / 2);
+            if (war.get(WarStatus.Field.REINFORCED) > 0
+                && turn < war.get(WarStatus.Field.REINFORCED)
+                    + REINFORCE_TURNS) return;
+        }
+        if (!needed || player.getEurope() == null
+            || player.getExpeditionWaves() > 0) return;
+
+        final AbstractUnit ship = player.getRoyalUnit(true, false);
+        final AbstractUnit foot = player.getRoyalUnit(false, false);
+        final AbstractUnit horse = player.getRoyalUnit(false, true);
+        if (foot == null) return;
+        int gold = player.getGold();
+        final List<AbstractUnit> units = new ArrayList<>();
+        final int fleet = count(player.getUnits(),
+                                u -> u.isNaval() && !u.isDamaged());
+        if (fleet < MIN_FLEET) {
+            if (ship != null && gold >= player.getRoyalPrice(ship)
+                + player.getRoyalPrice(foot)) {
+                units.add(ship);
+                gold -= player.getRoyalPrice(ship);
+            } else if (fleet == 0) {
+                return; // Nobody could sail
+            }
+        }
+        // A few men make no difference, unless all is about to be lost.
+        final int least = (struggle >= LAST_STAND || !units.isEmpty()) ? 1 : 3;
+        int men = 0;
+        while (men < MAX_REINFORCEMENTS) {
+            AbstractUnit au = (men % 4 == 3 && horse != null
+                && gold >= player.getRoyalPrice(horse)) ? horse : foot;
+            if (gold < player.getRoyalPrice(au)) break;
+            units.add(au);
+            gold -= player.getRoyalPrice(au);
+            men++;
+        }
+        if (men >= least && getAIMain().getFreeColServer().getInGameController()
+            .buyRoyalUnits((ServerPlayer)player, units)) {
+            lb.add("\n  Royal reinforcements: ", units);
+        }
     }
 
 

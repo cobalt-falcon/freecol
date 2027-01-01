@@ -188,9 +188,11 @@ public class LostCityRumour extends TileItem {
         // If the tile is native-owned, allow burial grounds rumour.
         final boolean allowBurial = tile.getOwner() != null
             && tile.getOwner().isIndian();
-        // Only colonial players get FoYs as immigration ends at independence
+        // The FoY needs a harbour for its colonists: Europe, or the World
+        // Market after independence.  Rebels have neither.
         final boolean allowFoY = unit != null
-            && unit.getOwner().getPlayerType() == Player.PlayerType.COLONIAL;
+            && (unit.getOwner().isColonial()
+                || unit.getOwner().hasWorldMarket());
         // Certain units can learn a skill at LCRs
         final boolean allowLearn = unit != null
             && !spec.getUnitChanges(UnitChangeType.LOST_CITY,
@@ -260,7 +262,8 @@ public class LostCityRumour extends TileItem {
                 cbad.add(new RandomChoice<>(RumourType.EXPEDITION_VANISHES,
                         75 * percentBad));
             }
-            RandomChoice.normalize(cbad, 100);
+            // Same scale as the good and neutral results.
+            RandomChoice.normalize(cbad, 100 * percentBad);
             c.addAll(cbad);
         }
 

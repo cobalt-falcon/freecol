@@ -57,6 +57,7 @@ import net.sf.freecol.common.model.Resource;
 import net.sf.freecol.common.model.Settlement;
 import net.sf.freecol.common.model.Tile;
 import net.sf.freecol.common.model.TileImprovement;
+import net.sf.freecol.client.gui.images.SnowImages;
 import net.sf.freecol.common.model.TileItem;
 import net.sf.freecol.common.model.TileType;
 import net.sf.freecol.common.model.Unit;
@@ -139,6 +140,9 @@ public final class TileViewer extends FreeColClientHolder {
      */
     private final ImageLibrary lib;
 
+    /** The snow on the land. */
+    private final SnowImages snow;
+
     /** Scaled road painter. */
     private RoadPainter rp;
 
@@ -159,6 +163,7 @@ public final class TileViewer extends FreeColClientHolder {
         super(freeColClient);
 
         this.lib = lib;
+        this.snow = new SnowImages(lib);
         updateScaledVariables();
     }
 
@@ -172,6 +177,7 @@ public final class TileViewer extends FreeColClientHolder {
         // ATTENTION: we assume that all base tiles have the same size
         Dimension tileSize = this.lib.getTileSize();
         this.rp = new RoadPainter(tileSize);
+        this.snow.clear();
         this.tileHeight = tileSize.height;
         this.tileWidth = tileSize.width;
         this.halfHeight = tileHeight/2;
@@ -203,6 +209,7 @@ public final class TileViewer extends FreeColClientHolder {
         g2d.translate(0, compoundHeight - this.tileHeight);
         displayAnimatedBaseTiles(g2d, tile, false);
         displayTileWithBeach(g2d, tile);
+        displaySnow(g2d, tile);
         displayTileItems(g2d, tile, null, overlayImage);
         g2d.dispose();
         return image;
@@ -276,6 +283,17 @@ public final class TileViewer extends FreeColClientHolder {
      */
     public void displayColonyTiles(Graphics2D g2d, Tile[][] tiles,
                                    Colony colony) {
+        displayTiles(g2d, tiles, colony.getOwner());
+    }
+
+    /**
+     * Displays a square of tiles, seen by a player.
+     *
+     * @param g2d The {@code Graphics2D} object on which to draw.
+     * @param tiles The {@code Tile}s to draw, may contain nulls.
+     * @param player The {@code Player} that sees them.
+     */
+    public void displayTiles(Graphics2D g2d, Tile[][] tiles, Player player) {
         for (int x = 0; x < tiles.length; x++) {
             for (int y = 0; y < tiles[x].length; y++) {
                 if (tiles[x][y] != null) {
@@ -284,7 +302,7 @@ public final class TileViewer extends FreeColClientHolder {
                     g2d.translate(xx, yy);
                     BufferedImage overlayImage
                         = this.lib.getScaledOverlayImage(tiles[x][y]);
-                    displayTile(g2d, tiles[x][y], colony.getOwner(), overlayImage);
+                    displayTile(g2d, tiles[x][y], player, overlayImage);
                     g2d.translate(-xx, -yy);
                 }
             }
@@ -361,6 +379,7 @@ public final class TileViewer extends FreeColClientHolder {
                 || !tile.hasRiver() && !hasRiverDelta(tile)) {
             drawBaseTileTransitions(g2d, tile);
         }
+        displaySnow(g2d, tile);
         
         RescaleOp rop = (player.canSee(tile)) ? null : standardRescale;
         displayTileItems(g2d, tile, rop, overlayImage);
@@ -484,6 +503,18 @@ public final class TileViewer extends FreeColClientHolder {
 
     }
     
+    /**
+     * Draw the snow on the ground, over the base and its transitions.
+     *
+     * @param g2d The {@code Graphics2D} to draw on.
+     * @param tile The {@code Tile} to draw.
+     */
+    void displaySnow(Graphics2D g2d, Tile tile) {
+        if (!g2d.hitClip(0, 0, tileWidth, tileHeight)) return;
+        final BufferedImage image = this.snow.getGround(tile);
+        if (image != null) g2d.drawImage(image, 0, 0, null);
+    }
+
     void drawBaseTileTransitions(Graphics2D g2d, Tile tile) {
         if (getClientOptions().getRange(ClientOptions.GRAPHICS_QUALITY) == ClientOptions.GRAPHICS_QUALITY_LOWEST) {
             return;
@@ -593,7 +624,7 @@ public final class TileViewer extends FreeColClientHolder {
             break;
         case ClientOptions.DISPLAY_TILE_TEXT_OWNERS:
             if (tile.getOwner() != null) {
-                text = Messages.message(tile.getOwner().getNationLabel());
+                text = Messages.message(tile.getOwner().getCountryLabel());
             }
             break;
         case ClientOptions.DISPLAY_TILE_TEXT_REGIONS:
@@ -700,6 +731,7 @@ public final class TileViewer extends FreeColClientHolder {
             }
         }
         // Tile Overlays (eg. hills and mountains)
+        overlayImage = this.snow.getSprite(tile, overlayImage);
         if (overlayImage != null) {
             drawRescaled(g2d, overlayImage, rop,
                 0, (this.tileHeight - overlayImage.getHeight()));
@@ -715,7 +747,8 @@ public final class TileViewer extends FreeColClientHolder {
         }
         // Forest
         if (tile.isForested()) {
-            BufferedImage forestImage = this.lib.getScaledForestImageForTile(tile);
+            BufferedImage forestImage = this.snow.getSprite(tile,
+                this.lib.getScaledForestImageForTile(tile));
             drawRescaled(g2d, forestImage, rop, 0, (this.tileHeight - forestImage.getHeight()));
         } else if (getClientOptions().getRange(ClientOptions.GRAPHICS_QUALITY) >= ClientOptions.GRAPHICS_QUALITY_HIGH) {
             drawForestCornerImages(tile, g2d);
@@ -745,7 +778,8 @@ public final class TileViewer extends FreeColClientHolder {
         }
         final Tile tile2 = tile.getNeighbourOrNull(d2);
         if (hasSameForestedTileType(tile1, tile2)) {
-            final BufferedImage forestCornerImage = lib.getForestCornerImage(tile1.getType(), d3);
+            final BufferedImage forestCornerImage = this.snow.getSprite(tile,
+                lib.getForestCornerImage(tile1.getType(), d3));
             if (forestCornerImage != null) {
                 g1.drawImage(forestCornerImage, 0, (this.tileHeight - forestCornerImage.getHeight()), null);
             }

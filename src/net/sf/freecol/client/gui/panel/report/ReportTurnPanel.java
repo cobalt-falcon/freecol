@@ -19,6 +19,7 @@
 
 package net.sf.freecol.client.gui.panel.report;
 
+import java.awt.Dimension;
 import java.awt.Font;
 import java.awt.Image;
 import java.awt.event.ActionEvent;
@@ -68,6 +69,8 @@ import net.sf.freecol.common.option.BooleanOption;
 public final class ReportTurnPanel extends ReportPanel {
 
     private static final Logger logger = Logger.getLogger(ReportTurnPanel.class.getName());
+
+    private static final int CHIEF_SIZE = 56;
 
     /** Map message identifiers to label. */
     private final Hashtable<String, List<JComponent>> labelsByMessage
@@ -145,7 +148,12 @@ public final class ReportTurnPanel extends ReportPanel {
             FreeColObject messageDisplay = game.getMessageDisplay(message);
             final ImageLibrary lib = getImageLibrary();
             if (messageDisplay != null) {
-                Image image = lib.getObjectImage(messageDisplay);
+                // A chief is hard to recognize when he is small
+                Image image = (messageDisplay instanceof Player
+                        && ((Player)messageDisplay).isIndian())
+                    ? lib.getObjectImage(messageDisplay, new Dimension(
+                            lib.scaleInt(CHIEF_SIZE), lib.scaleInt(CHIEF_SIZE)))
+                    : lib.getObjectImage(messageDisplay);
                 ImageIcon icon = (image == null) ? null : new ImageIcon(image);
                 if (messageDisplay instanceof Colony
                     || messageDisplay instanceof Europe) {

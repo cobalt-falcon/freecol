@@ -69,12 +69,46 @@ public class InciteTradeItem extends TradeItem {
     // Interface TradeItem
 
     /**
+     * Can one player offer another to declare war on a third?  Not on its
+     * own mother country: only a declaration of independence does that.
+     * Another mother country takes part in the game only while one of its
+     * colonies fights for independence, so only then.
+     *
+     * @param from The {@code Player} to declare war.
+     * @param to The {@code Player} it is done for.
+     * @param victim The {@code Player} to declare war on.
+     * @return True if that makes sense.
+     */
+    public static boolean isPossible(Player from, Player to, Player victim) {
+        return victim != null && victim != from && victim != to
+            && victim != from.getMotherCountry()
+            && (!victim.isMetropole() || victim.hasRebels());
+    }
+
+    /**
+     * Can one player offer another to declare war on a third right now,
+     * as they stand with each other?
+     *
+     * @param from The {@code Player} to declare war.
+     * @param to The {@code Player} it is done for.
+     * @param victim The {@code Player} to declare war on.
+     * @return True if so.
+     */
+    public static boolean canDeclare(Player from, Player to, Player victim) {
+        if (!isPossible(from, to, victim)
+            || Player.boundStance(from, victim) != null) return false;
+        final Stance now = from.getStance(victim);
+        // Everybody knows of a mother country, without having met its army
+        return now.isIncitable()
+            || (victim.isMetropole() && now == Stance.UNCONTACTED);
+    }
+
+    /**
      * {@inheritDoc}
      */
     @Override
     public boolean isValid() {
-        return this.victim != null && this.victim != getSource()
-            && this.victim != getDestination();
+        return isPossible(getSource(), getDestination(), this.victim);
     }
 
     /**
@@ -82,7 +116,7 @@ public class InciteTradeItem extends TradeItem {
      */
     @Override
     public boolean isUnique() {
-        return true;
+        return false; // Each side can fight somebody else
     }
 
     /**
@@ -144,6 +178,9 @@ public class InciteTradeItem extends TradeItem {
             return 0;
         case ALLIANCE: // Nobody attacks its own ally for money
             return INCITE_REFUSED;
+        case UNCONTACTED: // Nobody attacks who he does not know
+            if (!victim.isMetropole()) return INCITE_REFUSED;
+            break;
         default:
             break;
         }
@@ -186,6 +223,9 @@ public class InciteTradeItem extends TradeItem {
                 || player.getTension(asker).getLevel() == Tension.Level.HAPPY)) {
             return 0; // Gladly, for a friend
         }
+        // A native ally goes along when it is happy (alpha 8)
+        if (player.isIndian() && player.getStance(asker) == Stance.ALLIANCE
+            && player.getTension(asker).getLevel() == Tension.Level.HAPPY) return 0;
         factor = Math.max(0.0, factor);
         return (int)Math.min(INCITE_MAX_PRICE, Math.round(price * factor));
     }

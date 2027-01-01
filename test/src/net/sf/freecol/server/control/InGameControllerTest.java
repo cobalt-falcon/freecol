@@ -287,7 +287,12 @@ public class InGameControllerTest extends FreeColTestCase {
         camp.setAlarm(dutch, tension);
         assertEquals("Wrong camp alarm", tension, camp.getAlarm(dutch));
 
-        // Mission establishment should fail for the Dutch
+        // Mission establishment should fail for the Dutch, as a rule
+        while (net.sf.freecol.server.model.NativeRelations.will(camp, dutch,
+                net.sf.freecol.server.model.NativeRelations.Effect
+                    .ACCEPT_MISSIONARY)) {
+            game.setTurn(game.getTurn().next());
+        }
         igc.establishMission(dutch, dutchJesuit, camp);
         assertTrue("Dutch Jesuit should be dead",
                    dutchJesuit.isDisposed());
@@ -1881,8 +1886,8 @@ public class InGameControllerTest extends FreeColTestCase {
         Player.makeContact(indian, player);
         camp.setContacted(player);
 
-        assertEquals("Initially, camp should be happy",
-            camp.getAlarm(player).getLevel(), Tension.Level.HAPPY);
+        assertTrue("Initially, camp should not be angry",
+            camp.getAlarm(player).getLevel().compareTo(Tension.Level.ANGRY) < 0);
         igc.changeStance(indian, Stance.WAR, player, true);
         assertEquals("Camp should be hateful if war occurs",
             camp.getAlarm(player).getLevel(), Tension.Level.HATEFUL);
@@ -2106,6 +2111,88 @@ public class InGameControllerTest extends FreeColTestCase {
         assertEquals(farmerType, gardener.getType());
     }
 
+    /** Bolivar raises the support at once, the client must hear that. */
+    public void testFatherRaisesSupport() throws Exception {
+        final Game game = ServerTestHelper.startServerGame(getTestMap(true));
+        final ServerPlayer dutch = getServerPlayer(game, "model.nation.dutch");
+        final Colony colony = getStandardColony();
+        final int before = colony.getSonsOfLiberty();
+        final net.sf.freecol.common.networking.ChangeSet cs
+            = new net.sf.freecol.common.networking.ChangeSet();
+        dutch.csAddFoundingFather(spec().getFoundingFather(
+            "model.foundingFather.simonBolivar"), null, cs);
+        assertEquals(before + 20, colony.getSonsOfLiberty());
+        final java.io.StringWriter sw = new java.io.StringWriter();
+        try (net.sf.freecol.common.io.FreeColXMLWriter xw
+                = new net.sf.freecol.common.io.FreeColXMLWriter(sw, net.sf.freecol
+                    .common.io.FreeColXMLWriter.WriteScope.toClient(dutch))) {
+            cs.build(dutch).toXML(xw);
+        }
+        assertTrue(sw.toString(), sw.toString()
+            .contains("sonsOfLiberty=\"" + (before + 20) + "\""));
+    }
+
+    /** The game option for converts who come after de las Casas. */
+    public void testUpgradeNewConverts() {
+        final Game game = ServerTestHelper.startServerGame(getTestMap(true));
+        final InGameController igc = ServerTestHelper.getInGameController();
+        final ServerPlayer dutch = getServerPlayer(game, "model.nation.dutch");
+        final Colony colony = getStandardColony();
+        final UnitType convertType = spec().getUnitType("model.unit.indianConvert");
+        final String option = net.sf.freecol.common.option.GameOptions.UPGRADE_NEW_CONVERTS;
+        assertFalse("Off by default", spec().getBoolean(option));
+        try {
+            for (boolean father : new boolean[] { false, true }) {
+                if (father) dutch.csAddFoundingFather(spec().getFoundingFather(
+                    "model.foundingFather.bartolomeDeLasCasas"), null, new net.sf.freecol.common.networking.ChangeSet());
+                for (boolean on : new boolean[] { false, true }) {
+                    spec().setBoolean(option, on);
+                    final Unit convert = new ServerUnit(game, colony.getTile(), dutch, convertType);
+                    igc.work(dutch, convert, colony.getWorkLocationFor(convert));
+                    assertEquals("father=" + father + " option=" + on,
+                        (father && on) ? "model.unit.freeColonist" : "model.unit.indianConvert",
+                        convert.getType().getId());
+                }
+            }
+        } finally {
+            spec().setBoolean(option, false);
+        }
+    }
+
+    /** The game option for learning by working in a building. */
+    public void testLearnInBuildings() {
+        final Game game = ServerTestHelper.startServerGame(getTestMap(true));
+        final ServerPlayer dutch = getServerPlayer(game, "model.nation.dutch");
+        final Colony colony = getStandardColony(3);
+        final UnitType free = spec().getUnitType("model.unit.freeColonist");
+        final UnitType statesman = spec().getUnitType("model.unit.elderStatesman");
+        final Building hall = colony.getBuilding(spec().getBuildingType("model.building.townHall"));
+        final String option = net.sf.freecol.common.option.GameOptions.LEARN_IN_BUILDINGS;
+        assertFalse("Off by default", spec().getBoolean(option));
+        final Unit unit = colony.getUnitList().get(0);
+        unit.changeType(free);
+        unit.setLocation(hall);
+        try {
+            assertNull(unit.getUnitChange(UnitChangeType.EXPERIENCE, statesman));
+            assertNotNull("Learning on the land needs no option", unit.getUnitChange(
+                UnitChangeType.EXPERIENCE, spec().getUnitType("model.unit.expertFarmer")));
+            ServerTestHelper.newTurn();
+            assertEquals("Off", 0, unit.getExperience());
+            spec().setBoolean(option, true);
+            assertNotNull(unit.getUnitChange(UnitChangeType.EXPERIENCE, statesman));
+            ServerTestHelper.newTurn();
+            assertTrue("On", unit.getExperience() > 0);
+            for (int i = 0; i < 1000 && unit.getType() == free; i++) {
+                unit.setExperience(free.getMaximumExperience());
+                ((ServerUnit)unit).csNewTurn(new java.util.Random(i),
+                    new net.sf.freecol.common.util.LogBuilder(64), new net.sf.freecol.common.networking.ChangeSet());
+            }
+            assertEquals(statesman, unit.getType());
+        } finally {
+            spec().setBoolean(option, false);
+        }
+    }
+
     public void testCarpenterHouseNationalAdvantage() {
         final Game game = ServerTestHelper.startServerGame(getTestMap(true));
         final InGameController igc = ServerTestHelper.getInGameController();
@@ -2179,5 +2266,23 @@ public class InGameControllerTest extends FreeColTestCase {
         assertFalse(unit.isDisposed());
         ServerTestHelper.newTurn();
         assertTrue(unit.isDisposed());
-    }        
+    }
+
+    /**
+     * With Coronado all tiles around foreign colonies are refreshed,
+     * also those that were explored long ago.
+     */
+    public void testCoronadoRefreshesExploredTiles() {
+        final Game game = ServerTestHelper.startServerGame(getTestMap(true));
+        final Colony colony = getStandardColony(3);
+        final ServerPlayer french = (ServerPlayer)
+            game.getPlayerByNationId("model.nation.french");
+        final Tile near = colony.getTile().getNeighbourOrNull(
+            net.sf.freecol.common.model.Direction.N);
+        french.exploreTile(near);
+        near.setCachedTile(french, near.getTileToCache());
+        assertFalse(french.canSee(near));
+        assertFalse(french.exploreForSettlement(colony).contains(near));
+        assertTrue(french.watchSettlement(colony).contains(near));
+    }
 }

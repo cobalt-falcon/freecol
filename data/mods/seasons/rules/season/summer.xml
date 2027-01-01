@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<seasons>
+  <season id="model.season.summer" minimum-latitude="25">
+    <modifier id="model.goods.grain" index="100" type="percentage" value="25"/>
+  </season>
+</seasons>

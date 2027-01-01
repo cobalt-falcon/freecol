@@ -105,6 +105,7 @@ public final class ColopediaPanel extends FreeColPanel
                                              JScrollPane.VERTICAL_SCROLLBAR_AS_NEEDED,
                                              JScrollPane.HORIZONTAL_SCROLLBAR_AS_NEEDED);
         detail.getVerticalScrollBar().setUnitIncrement(16);
+        detail.getHorizontalScrollBar().setUnitIncrement(32);
         detail.getViewport().setOpaque(false);
         
         select(id);
@@ -114,6 +115,8 @@ public final class ColopediaPanel extends FreeColPanel
         getGUI().restoreSavedSize(this, new Dimension(width, height));
         
         final JSplitPane splitPane = new JSplitPane(JSplitPane.HORIZONTAL_SPLIT, sl, detail);
+        // Wide pages scroll, they do not push the list aside.
+        splitPane.setDividerLocation(sl.getPreferredSize().width);
 
         add(splitPane, "grow");
         add(okButton, "newline, span, tag ok");
@@ -155,6 +158,7 @@ public final class ColopediaPanel extends FreeColPanel
         new GoodsDetailPanel(fcc, this).addSubTrees(root);
         new UnitDetailPanel(fcc, this).addSubTrees(root);
         new BuildingDetailPanel(fcc, this).addSubTrees(root);
+        new ProductionChainsDetailPanel(fcc, this).addSubTrees(root);
         new FatherDetailPanel(fcc, this).addSubTrees(root);
         new NationDetailPanel(fcc, this).addSubTrees(root);
         new NationTypeDetailPanel(fcc, this).addSubTrees(root);

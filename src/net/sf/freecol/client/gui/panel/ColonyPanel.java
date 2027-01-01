@@ -114,6 +114,7 @@ import net.sf.freecol.common.model.ModelMessage;
 import net.sf.freecol.common.model.Player;
 import net.sf.freecol.common.model.Player.NoClaimReason;
 import net.sf.freecol.common.model.ProductionInfo;
+import net.sf.freecol.common.model.RoadNetwork;
 import net.sf.freecol.common.model.Specification;
 import net.sf.freecol.common.model.StringTemplate;
 import net.sf.freecol.common.model.Tile;
@@ -396,10 +397,13 @@ public final class ColonyPanel extends PortPanel
         this.nameBox.setBorder(BorderFactory.createEmptyBorder());
         this.nameBox.setSelectedItem(colony);
         // Settlement, village or town, by its number of colonists.
-        this.nameBox.setToolTipText(Messages.message(StringTemplate
+        String sizeText = Messages.message(StringTemplate
             .template("colonyPanel.settlementSize")
             .add("%size%", colony.getSizeNameKey())
-            .addAmount("%count%", colony.getApparentUnitCount())));
+            .addAmount("%count%", colony.getApparentUnitCount()));
+        sizeText += " - " + Messages.message("roadNetwork.linkedTo") + " "
+            + RoadNetwork.getLinkedNames(colony, player);
+        this.nameBox.setToolTipText(sizeText);
         this.nameBox.getInputMap().put(KeyStroke.getKeyStroke("LEFT"),
                                        "selectPrevious2");
         this.nameBox.getInputMap().put(KeyStroke.getKeyStroke("RIGHT"),

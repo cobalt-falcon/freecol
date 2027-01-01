@@ -51,6 +51,14 @@
         <xs:attribute name="always-allowed-to-trade" type="xs:boolean" default="false"/>
         <xs:attribute name="survives-without-map-units" type="xs:boolean" default="false"/>
         <xs:attribute name="starting-gold" type="xs:nonNegativeInteger" default="0"/>
+        <xs:attribute name="plunder-colonies" default="10">
+          <xs:simpleType>
+            <xs:restriction base="xs:integer">
+              <xs:minInclusive value="0"/>
+              <xs:maxInclusive value="100"/>
+            </xs:restriction>
+          </xs:simpleType>
+        </xs:attribute>
         <xs:attribute name="birth-food" type="xs:nonNegativeInteger" default="0"/>
         <xs:attribute name="birth-units" type="xs:string"/>
         <xs:attribute name="preferred-ship" type="xs:string"/>
@@ -62,9 +70,11 @@
       <xs:attribute name="ai-naval" type="AIPreference" use="optional"/>
       <xs:attribute name="ai-aggression" type="AIPreference" use="optional"/>
       <xs:attribute name="ai-cooperation" type="AIPreference" use="optional"/>
-      <!-- native nations: fewerLarger or moreSmaller settlements -->
+      <!-- native nations: furTrader, nomad, expansionist, warrior,
+           cityBuilder or peacemaker -->
+      <xs:attribute name="native-character" type="xs:string" use="optional"/>
+      <!-- native nations, before the characters -->
       <xs:attribute name="settlement-pattern" type="xs:string" use="optional"/>
-      <!-- native nations: settlements move now and then -->
       <xs:attribute name="nomadic" type="xs:boolean" use="optional"/>
       <xs:attribute name="starts-on-east-coast" type="xs:boolean"/>
       <!-- @compat 0.11.3 -->

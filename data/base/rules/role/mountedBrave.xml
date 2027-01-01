@@ -18,11 +18,14 @@
     <modifier id="model.modifier.defence" index="30"
               type="additive" value="1"/>
     <modifier id="model.modifier.offence" index="30"
-              type="additive" value="1"/>
+              type="additive" value="2"/>
     <modifier id="model.modifier.movementBonus"
               type="additive" value="9"/>
     <role-change from="model.role.default" capture="model.role.scout"/>
     <role-change from="model.role.default" capture="model.role.dragoon"/>
     <role-change from="model.role.default" capture="model.role.cavalry"/>
+    <role-change from="model.role.nativeWarrior" capture="model.role.scout"/>
+    <role-change from="model.role.nativeWarrior" capture="model.role.dragoon"/>
+    <role-change from="model.role.nativeWarrior" capture="model.role.cavalry"/>
   </role>
 </roles>

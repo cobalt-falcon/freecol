@@ -150,6 +150,7 @@ public class RoleTest extends FreeColTestCase {
         expectedRoles.add(nativeDragoon);
         expectedRoles.add(armedBrave);
         expectedRoles.add(mountedBrave);
+        expectedRoles.add(game.getSpecification().getRole("model.role.nativeWarrior"));
         List<Role> nativeRoles
             = Role.getAvailableRoles(game.getPlayerByNationId("model.nation.inca"),
                                      braveType, military);

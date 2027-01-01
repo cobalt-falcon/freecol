@@ -13,11 +13,25 @@ import net.sf.freecol.common.model.production.WorkerAssignment;
 public final class BuildingProductionPreview {
     private BuildingProductionPreview() {}
 
+    /** What the workers do now, or would do in an empty building. */
+    private static ProductionType recipe(Building building) {
+        return building.isEmpty() || building.getProductionType() == null
+            ? building.getBestProductionType(false, null) : building.getProductionType();
+    }
+
+    /** All that is made here.  Of several ways to make the same goods, only the one in use. */
     public static List<GoodsType> outputTypes(Building building) {
         Set<GoodsType> types = new LinkedHashSet<>();
+        ProductionType recipe = recipe(building);
         for (boolean unattended : new boolean[] {true, false})
             for (ProductionType type : building.getAvailableProductionTypes(unattended))
-                for (AbstractGoods goods : type.getOutputList()) types.add(goods.getType());
+                for (AbstractGoods goods : type.getOutputList())
+                    // By goods: in a loaded game the recipe of a building is a copy
+                    if (unattended || recipe == null
+                        || recipe.getOutputList().stream().anyMatch(o -> o.getType() == goods.getType())
+                        || recipe.getOutputList().stream().noneMatch(o ->
+                            o.getType().getStoredAs() == goods.getType().getStoredAs()))
+                        types.add(goods.getType());
         return new ArrayList<>(types);
     }
 
@@ -29,7 +43,7 @@ public final class BuildingProductionPreview {
     public static ProductionInfo forecast(Building building, UnitType worker, int count) {
         if (count < 0 || count > building.getUnitCapacity()) throw new IllegalArgumentException("Worker count");
         List<WorkerAssignment> assignments = new ArrayList<>();
-        ProductionType production = building.getBestProductionType(false, null);
+        ProductionType production = recipe(building);
         for (int i = 0; i < count; i++) assignments.add(new WorkerAssignment(worker, production));
         List<AbstractGoods> inputs = new ArrayList<>();
         List<AbstractGoods> stocks = new ArrayList<>();
@@ -38,7 +52,8 @@ public final class BuildingProductionPreview {
             stocks.add(new AbstractGoods(type, building.getColony().getGoodsCount(type)));
         }
         return new BuildingProductionCalculator(building.getOwner(), building.getColony().getFeatureContainer(),
-            building.getColony().getProductionBonus()).getAdjustedProductionInfo(building.getType(),
+            building.getColony().getProductionBonus())
+            .withRoads(building.getColony()::getRoadModifiers).getAdjustedProductionInfo(building.getType(),
                 building.getGame().getTurn(), assignments, inputs, stocks, 1_000_000);
     }
 }

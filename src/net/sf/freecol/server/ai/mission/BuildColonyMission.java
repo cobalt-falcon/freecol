@@ -48,6 +48,7 @@ import net.sf.freecol.server.ai.AIMessage;
 import net.sf.freecol.server.ai.AIUnit;
 import net.sf.freecol.server.ai.AIPlayer;
 import net.sf.freecol.server.ai.EuropeanAIPlayer;
+import net.sf.freecol.server.model.NativeQuestion;
 
 
 /**
@@ -285,6 +286,11 @@ public final class BuildColonyMission extends Mission {
      */
     private static String invalidTileReason(AIUnit aiUnit, Tile tile) {
         Player owner = aiUnit.getUnit().getOwner();
+        final AIPlayer aip = aiUnit.getAIOwner();
+        if (aip instanceof EuropeanAIPlayer
+            && ((EuropeanAIPlayer)aip).keepsOff(tile, true)) {
+            return "target-border-agreement";
+        }
         Player.NoClaimReason reason
             = owner.canClaimToFoundSettlementReason(tile);
         switch (reason) {
@@ -461,14 +467,16 @@ public final class BuildColonyMission extends Mission {
                     return lbRetarget(lb);
                 }
 
-                // Go to the nearest smaller colony?
+                // Go to the nearest smaller colony, if there is a way?
+                // Nobody waits for a ship just to join another one.
                 final Predicate<Colony> smallPred = c ->
                     c != colony && c.getUnitCount() < colony.getUnitCount();
                 final Comparator<Colony> closeComp = cachingIntComparator(c ->
                     unit.getTurnsToReach(c));
                 Colony best = minimize(player.getColonies(), smallPred,
                                        closeComp);
-                if (best != null) {
+                if (best != null
+                    && unit.getTurnsToReach(best) < Unit.MANY_TURNS) {
                     lb.add(", going to smaller ", best.getUnitCount(), "<",
                         colony.getUnitCount(), " colony");
                     setTarget(best);
@@ -510,11 +518,29 @@ public final class BuildColonyMission extends Mission {
                         lb.add(" to buy ", tile);
                     }
                 }
-                if (price >= 0) {
+                final Player owner = tile.getOwner();
+                if (price > 0 && NativeQuestion.isRefused(player,
+                        NativeQuestion.Kind.LAND, tile)) {
+                    // They did not want to sell
+                    if (!euaip.takesAnyway(tile)) {
+                        return retargetMission("not-for-sale-" + tile, lb);
+                    }
+                    fail = !AIMessage.askClaimLand(tile, aiUnit,
+                                                   Constants.STEAL_LAND)
+                        || !player.owns(tile);
+                } else if (price >= 0) {
+                    if (NativeQuestion.mustWait(player, owner,
+                            NativeQuestion.Kind.LAND, tile)) {
+                        return lbWait(lb, ", waiting for an answer about ", tile);
+                    }
                     fail = !AIMessage.askClaimLand(tile, aiUnit,
                         ((price == 0) ? 0 : (player.checkGold(price)) ? price
                             : Constants.STEAL_LAND))
                         || !player.owns(tile);
+                    if (fail && NativeQuestion.mustWait(player, owner,
+                            NativeQuestion.Kind.LAND, tile)) {
+                        return lbWait(lb, ", asked for ", tile);
+                    }
                 }
                 if (fail) return retargetMission("tile-claim-at-" + tile, lb);
                 lb.add(", claimed colony tile");

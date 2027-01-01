@@ -18,8 +18,10 @@
     <modifier id="model.modifier.defence" index="30"
               type="additive" value="1"/>
     <modifier id="model.modifier.offence" index="30"
-              type="additive" value="1"/>
+              type="additive" value="2"/>
     <role-change from="model.role.default" capture="model.role.soldier"/>
     <role-change from="model.role.default" capture="model.role.infantry"/>
+    <role-change from="model.role.nativeWarrior" capture="model.role.soldier"/>
+    <role-change from="model.role.nativeWarrior" capture="model.role.infantry"/>
   </role>
 </roles>

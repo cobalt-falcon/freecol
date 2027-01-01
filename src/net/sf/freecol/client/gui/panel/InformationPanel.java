@@ -40,6 +40,7 @@ import javax.swing.border.Border;
 
 import net.miginfocom.swing.MigLayout;
 import net.sf.freecol.client.FreeColClient;
+import net.sf.freecol.client.gui.Adviser;
 import net.sf.freecol.client.gui.ImageLibrary;
 import net.sf.freecol.common.model.FreeColObject;
 import net.sf.freecol.common.model.Location;
@@ -52,11 +53,18 @@ import net.sf.freecol.common.util.ImageUtils;
 
 
 /**
- * Information on the shared title parchment, with a separate adviser
- * overlapping its top edge. Only the messages scroll; the adviser and OK stay put.
+ * Information on the shared title parchment, on a framed wooden panel.  An
+ * adviser stands behind the parchment with his arms and hands over it, and the
+ * button is on the wood below it.  Only the messages scroll.
  */
 public class InformationPanel extends FreeColPanel {
-    
+
+    /** How far the parchment hides an adviser without separate hands. */
+    private static final int EDGE = 12;
+
+    /** The height to keep for the messages, however small the window. */
+    private static final int MINIMUM_TEXT = 40;
+
     /**
      * Creates an information panel that shows the given
      * texts and images, and an "OK" button.
@@ -65,41 +73,65 @@ public class InformationPanel extends FreeColPanel {
      * @param texts The texts to be displayed in the panel.
      * @param fcos The source {@code FreeColObject}s for the text.
      * @param images The images to be displayed in the panel.
+     * @param who The {@code Adviser} who brings the messages.
      */
     public InformationPanel(FreeColClient freeColClient, String[] texts,
-                            FreeColObject[] fcos, ImageIcon[] images) {
+                            FreeColObject[] fcos, ImageIcon[] images,
+                            Adviser who) {
         super(freeColClient, null, new MigLayout(
             "fill, wrap 1, insets 0, gap 0", "[grow,fill]", "[grow,fill][]"));
-        setOpaque(false);
-        setBorder(null);
         final ImageLibrary lib = getGUI().getFixedImageLibrary();
         final float scale = lib.getScaleFactor();
         final Color ink = ResourceManager.getColor("color.parchment.ink", new Color(0x1d130d));
         Dimension view = getGUI().getMapViewDimension();
         if (view == null || view.width <= 0 || view.height <= 0) view = new Dimension(1280, 800);
-        final int width = Math.min(Math.round(620 * scale), Math.max(240, view.width - 50));
-        final int heightLimit = Math.max(200, view.height - 60);
+        // The wood around it all, within the frame
         final int gap = Math.max(6, Math.round(10 * scale));
+        final int margin = Math.max(8, Math.round(14 * scale));
+        final Insets frame = getFrameBorder().getBorderInsets(this);
+        setBorder(BorderFactory.createEmptyBorder(margin, margin, margin, margin));
+        final int width = Math.min(Math.round(620 * scale), Math.max(240,
+                view.width - 50 - 2 * margin - frame.left - frame.right));
+        final int heightLimit = Math.max(200,
+            view.height - 40 - 2 * margin - frame.top - frame.bottom);
 
-        BufferedImage portrait = lib.getInformationPanelPortrait(getMyPlayer());
+        FreeColParchmentPanel paper = new FreeColParchmentPanel(lib, "title",
+            new MigLayout("fill, insets 0", "[grow,fill]", "[grow,fill]"), 0.35f);
+        paper.setName("informationParchment");
+        final int room = heightLimit - gap - okButton.getPreferredSize().height
+            - paper.getInsets().top - paper.getInsets().bottom - MINIMUM_TEXT;
+
+        BufferedImage portrait = lib.getAdviserImage(who, getMyPlayer());
+        BufferedImage hands = lib.getAdviserHands(who, getMyPlayer());
+        final Rectangle figure = getFigure(portrait);
+        // The part of the figure above the parchment
+        double above = 1.0;
+        if (hands != null && hands.getWidth() == portrait.getWidth()
+            && hands.getHeight() == portrait.getHeight()) {
+            hands = hands.getSubimage(figure.x, figure.y, figure.width, figure.height);
+            above = (double)getFirstRow(hands) / figure.height;
+        } else {
+            hands = null;
+        }
+        portrait = portrait.getSubimage(figure.x, figure.y, figure.width, figure.height);
         double portraitScale = Math.min(
             Math.min(360 * scale, width * 0.68) / portrait.getWidth(),
-            Math.min(230 * scale, heightLimit * 0.36) / portrait.getHeight());
+            Math.min(Math.min(230 * scale, heightLimit * 0.36),
+                Math.max(40, room) / above) / portrait.getHeight());
         final Dimension portraitSize = new Dimension(
             Math.max(1, (int)Math.round(portrait.getWidth() * portraitScale)),
             Math.max(1, (int)Math.round(portrait.getHeight() * portraitScale)));
         JLabel adviser = new JLabel(new ImageIcon(ImageUtils.createResizedImage(
             portrait, portraitSize.width, portraitSize.height)));
         adviser.setName("informationAdviser");
+        final JLabel front = (hands == null) ? null
+            : new JLabel(new ImageIcon(ImageUtils.createResizedImage(
+                hands, portraitSize.width, portraitSize.height)));
 
-        FreeColParchmentPanel paper = new FreeColParchmentPanel(lib, "title",
-            new MigLayout("fill, insets 0", "[grow,fill]", "[grow,fill]"), 0.35f);
-        paper.setName("informationParchment");
-        final int overlap = Math.min(portraitSize.height / 3, Math.round(65 * scale));
-        final int protrusion = portraitSize.height - overlap;
-        Insets insets = paper.getInsets();
-        paper.setBorder(BorderFactory.createEmptyBorder(
-            Math.max(insets.top, overlap + gap), insets.left, insets.bottom, insets.right));
+        final int protrusion = Math.max(0, (int)Math.round(above * portraitSize.height)
+            - paper.getShadowPadding()
+            - ((front == null) ? Math.round(EDGE * scale) : 0));
+        final Insets insets = paper.getInsets();
         final int contentWidth = Math.max(80, width - insets.left - insets.right);
         final JPanel textPanel = createPanelWithAllContent(texts, fcos, images, gap, ink);
         textPanel.setSize(contentWidth, 1);
@@ -112,7 +144,7 @@ public class InformationPanel extends FreeColPanel {
         scrollPane.getViewport().setScrollMode(javax.swing.JViewport.SIMPLE_SCROLL_MODE);
         scrollPane.setBorder(null);
         scrollPane.getVerticalScrollBar().setUnitIncrement(Math.max(16, Math.round(20 * scale)));
-        final int bodyLimit = Math.max(40, heightLimit - protrusion
+        final int bodyLimit = Math.max(MINIMUM_TEXT, heightLimit - protrusion
             - paper.getInsets().top - paper.getInsets().bottom - okButton.getPreferredSize().height - gap);
         scrollPane.setPreferredSize(new Dimension(contentWidth,
             Math.min(Math.max(Math.round(65 * scale), textPanel.getPreferredSize().height), bodyLimit)));
@@ -130,13 +162,18 @@ public class InformationPanel extends FreeColPanel {
                 paper.setBounds(0, protrusion, getWidth(), Math.max(0, getHeight() - protrusion));
                 adviser.setBounds((getWidth() - portraitSize.width) / 2, 0,
                     portraitSize.width, portraitSize.height);
+                if (front != null) front.setBounds(adviser.getBounds());
             }
         };
         composition.setOpaque(false);
-        composition.add(paper, JLayeredPane.DEFAULT_LAYER);
-        composition.add(adviser, JLayeredPane.PALETTE_LAYER);
+        composition.add(adviser, JLayeredPane.DEFAULT_LAYER);
+        composition.add(paper, JLayeredPane.PALETTE_LAYER);
+        if (front != null) {
+            front.setName("informationHands");
+            composition.add(front, JLayeredPane.MODAL_LAYER);
+        }
         add(composition, "grow, wmin 0, hmin 0");
-        add(okButton, "alignx center, w pref!, gapbottom " + gap + ", h pref!, shrinky 0");
+        add(okButton, "alignx center, w pref!, gaptop " + gap / 2 + ", h pref!, shrinky 0");
         
         setEscapeAction(new AbstractAction() {
             @Override
@@ -144,6 +181,51 @@ public class InformationPanel extends FreeColPanel {
                 okButton.doClick();
             }
         });
+    }
+
+    /**
+     * Put another button next to the one to close this.
+     *
+     * @param key The message key for the text, with a tooltip.
+     * @param action What to do.
+     */
+    public void addButton(String key, Runnable action) {
+        final int at = getComponentZOrder(okButton);
+        final Object place = ((MigLayout)getLayout()).getComponentConstraints(okButton);
+        final JButton button = Utility.localizedButton(key);
+        Utility.localizeToolTip(button, key + ".tooltip");
+        button.setName(key);
+        button.addActionListener(ae -> action.run());
+        remove(okButton);
+        final JPanel row = new JPanel(new MigLayout("insets 0"));
+        row.setOpaque(false);
+        row.add(button);
+        row.add(okButton);
+        add(row, place, at);
+    }
+
+    /** Get the part of a picture with the figure, without transparent space. */
+    private static Rectangle getFigure(BufferedImage image) {
+        final Rectangle box = new Rectangle(-1, -1);
+        for (int y = 0; y < image.getHeight(); y++) {
+            for (int x = 0; x < image.getWidth(); x++) {
+                if ((image.getRGB(x, y) >>> 24) > 128) {
+                    box.add(new Rectangle(x, y, 1, 1));
+                }
+            }
+        }
+        return (box.isEmpty()) ? new Rectangle(image.getWidth(), image.getHeight())
+            : box;
+    }
+
+    /** Get the first row of a picture with a fully opaque pixel. */
+    private static int getFirstRow(BufferedImage image) {
+        for (int y = 0; y < image.getHeight(); y++) {
+            for (int x = 0; x < image.getWidth(); x++) {
+                if ((image.getRGB(x, y) >>> 24) >= 250) return y;
+            }
+        }
+        return image.getHeight();
     }
 
     private JPanel createPanelWithAllContent(String[] texts, FreeColObject[] fcos,
@@ -216,6 +298,7 @@ public class InformationPanel extends FreeColPanel {
         @Override public boolean getScrollableTracksViewportHeight() { return false; }
     }
 
-    /** Keep the silhouette and parchment shadow free of a rectangular frame. */
-    @Override public Border getFrameBorder() { return BorderFactory.createEmptyBorder(); }
+    /** {@inheritDoc} */
+    @Override
+    public Border getFrameBorder() { return FreeColImageBorder.mainMenuBorder; }
 }

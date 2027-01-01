@@ -215,6 +215,19 @@ public abstract class FreeColSpecObjectType extends FreeColSpecObject
 
     /**
      * {@inheritDoc}
+     *
+     * All abilities of a type are in its own container.  Path searches
+     * ask this very often.
+     */
+    @Override
+    protected final boolean checkAbility(String id,
+                                         FreeColSpecObjectType fcgot,
+                                         Turn turn) {
+        return getFeatureContainer().hasAbility(id, fcgot, turn);
+    }
+
+    /**
+     * {@inheritDoc}
      */
     @Override
     public <T extends FreeColObject> boolean copyIn(T other) {

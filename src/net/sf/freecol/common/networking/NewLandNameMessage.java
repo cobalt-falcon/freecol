@@ -27,6 +27,7 @@ import net.sf.freecol.common.model.Game;
 import net.sf.freecol.common.model.Player;
 import net.sf.freecol.common.model.Tile;
 import net.sf.freecol.common.model.Unit;
+import net.sf.freecol.common.model.heraldry.NationalIdentity;
 import net.sf.freecol.server.FreeColServer;
 import net.sf.freecol.server.ai.AIPlayer;
 import net.sf.freecol.server.model.ServerPlayer;
@@ -39,6 +40,7 @@ public class NewLandNameMessage extends AttributeMessage {
 
     public static final String TAG = "newLandName";
     private static final String NEW_LAND_NAME_TAG = "newLandName";
+    private static final String ADJECTIVE_TAG = "adjective";
     private static final String UNIT_TAG = "unit";
 
 
@@ -54,6 +56,20 @@ public class NewLandNameMessage extends AttributeMessage {
     }
 
     /**
+     * Create a new {@code NewLandNameMessage} with the
+     * supplied name and adjective.
+     *
+     * @param unit The {@code Unit} that has come ashore.
+     * @param newLandName The new land name.
+     * @param adjective Its adjective, or null for the usual one.
+     */
+    public NewLandNameMessage(Unit unit, String newLandName, String adjective) {
+        this(unit, newLandName);
+
+        if (adjective != null) setStringAttribute(ADJECTIVE_TAG, adjective);
+    }
+
+    /**
      * Create a new {@code NewLandNameMessage} from a stream.
      *
      * @param game The {@code Game} to read within.
@@ -62,7 +78,7 @@ public class NewLandNameMessage extends AttributeMessage {
      */
     public NewLandNameMessage(Game game, FreeColXMLReader xr)
         throws XMLStreamException {
-        super(TAG, xr, UNIT_TAG, NEW_LAND_NAME_TAG);
+        super(TAG, xr, UNIT_TAG, NEW_LAND_NAME_TAG, ADJECTIVE_TAG);
     }
 
 
@@ -125,10 +141,14 @@ public class NewLandNameMessage extends AttributeMessage {
         if (newLandName == null || newLandName.isEmpty()) {
             return serverPlayer.clientError("Empty new land name");
         }
+        final String adjective = getStringAttribute(ADJECTIVE_TAG);
+        if (adjective != null && !NationalIdentity.validName(adjective)) {
+            return serverPlayer.clientError("Bad adjective: " + adjective);
+        }
 
         // Set name.
         return igc(freeColServer)
-            .setNewLandName(serverPlayer, unit, newLandName);
+            .setNewLandName(serverPlayer, unit, newLandName, adjective);
     }
 
 

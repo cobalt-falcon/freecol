@@ -195,6 +195,13 @@ public class AIEconomyTest extends FreeColTestCase {
             .settlementTile(game.getMap().getTile(7, 4)).initialBravesInCamp(5).build();
         Player.makeContact(dutch, camp.getOwner());
         camp.getTile().setExplored(dutch, true);
+        final GoodsType furs = spec().getGoodsType("model.goods.furs");
+        colony.addGoods(wares, 100);
+        assertNull("They have nothing to pay with",
+            NativeTradeMission.findTrip(ai, colony.getTile()));
+        colony.removeGoods(wares, 100);
+        camp.addGoods(furs, 200);
+        camp.addGoods(spec().getGoodsType("model.goods.silver"), 200);
         assertEquals(colony, NativeTradeMission.findMarket(ai, wares));
         colony.addGoods(wares, 100);
         ai.getAIColony(colony).update(new LogBuilder(64));
@@ -226,15 +233,15 @@ public class AIEconomyTest extends FreeColTestCase {
             assertTrue(read.isValid());
         }
 
-        final int gold = dutch.getGold();
-        for (int i = 0; i < 10 && dutch.getGold() == gold; i++) {
+        // They pay with what they have
+        for (int i = 0; i < 10 && camp.getGoodsCount(wares) == 0; i++) {
             unit.setMovesLeft(unit.getInitialMovesLeft());
             mission.doMission(new LogBuilder(64));
-            for (int j = 0; j < 20 && dutch.getGold() == gold; j++) Thread.sleep(20);
+            for (int j = 0; j < 20 && camp.getGoodsCount(wares) == 0; j++) Thread.sleep(20);
         }
-        assertTrue(dutch.getGold() > gold);
-        assertEquals(0, unit.getGoodsCount(wares));
         assertTrue(camp.getGoodsCount(wares) > 0);
+        assertTrue(unit.getGoodsCount(furs) + unit.getGoodsCount(
+                spec().getGoodsType("model.goods.silver")) > 0);
 
         // War is bad for trade
         colony.addGoods(wares, 100);

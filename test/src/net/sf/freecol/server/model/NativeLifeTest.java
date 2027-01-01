@@ -28,9 +28,11 @@ import net.sf.freecol.common.model.GoodsType;
 import net.sf.freecol.common.model.IndianSettlement;
 import net.sf.freecol.common.model.Map;
 import net.sf.freecol.common.model.NativeHire;
+import net.sf.freecol.common.model.Player;
 import net.sf.freecol.common.model.Stance;
 import net.sf.freecol.common.model.Tension;
 import net.sf.freecol.common.model.Tile;
+import net.sf.freecol.common.model.TradeTalk;
 import net.sf.freecol.common.model.Unit;
 import net.sf.freecol.common.model.WorkLocation;
 import net.sf.freecol.common.networking.ChangeSet;
@@ -58,6 +60,41 @@ public class NativeLifeTest extends FreeColTestCase {
         return is;
     }
 
+    /**
+     * A new settlement starts with the feelings of its nation, but keeps
+     * them for itself: they are not the same object (2026-12-28).
+     */
+    public void testNewSettlementHasItsOwnAlarm() {
+        Game game = ServerTestHelper.startServerGame(getTestMap(
+                spec().getTileType("model.tile.plains")));
+        IndianSettlement old = camp(game, 5, 5, 4);
+        ServerPlayer owner = (ServerPlayer)old.getOwner();
+        ServerPlayer dutch = getServerPlayer(game, "model.nation.dutch");
+        ServerPlayer french = getServerPlayer(game, "model.nation.french");
+        Player.makeContact(owner, dutch);
+        assertFalse(owner.hasContacted(french));
+        IndianSettlement[] made = new IndianSettlement[2];
+        for (Player p : new Player[] { dutch, french }) {
+            owner.setTension(p, new Tension(300));
+        }
+        made[0] = NativeLife.csFound(owner, game.getMap().getTile(11, 11),
+            "New", IndianSettlement.SMALL, false, new Random(1),
+            new ChangeSet());
+        Tile site = game.getMap().getTile(14, 4);
+        Unit brave = new ServerUnit(game, site, owner,
+                                    spec().getDefaultUnitType(owner));
+        ServerTestHelper.getServer().getInGameController()
+            .buildSettlement(owner, brave, "Built");
+        made[1] = site.getIndianSettlement();
+        for (IndianSettlement is : made) {
+            for (Player p : new Player[] { dutch, french }) {
+                final String what = is.getName() + " and " + p.getNationId();
+                assertEquals(what, 300, is.getAlarm(p).getValue());
+                assertNotSame(what, owner.getTension(p), is.getAlarm(p));
+            }
+        }
+    }
+
     public void testNomadFlag() {
         assertTrue(spec().getNation("model.nation.sioux").isNomadic());
         assertTrue(spec().getNation("model.nation.apache").isNomadic());
@@ -65,32 +102,108 @@ public class NativeLifeTest extends FreeColTestCase {
         assertFalse(spec().getNation("model.nation.aztec").isNomadic());
     }
 
-    public void testGrowAndShrinkButNeverVanish() {
-        final Game game = ServerTestHelper.startServerGame(getTestMap(true));
-        IndianSettlement is = camp(game, 5, 8, 6);
-        ServerPlayer natives = (ServerPlayer)is.getOwner();
-        final GoodsType food = spec().getPrimaryFoodType();
-
-        // Thriving: people at the maximum, food, tribal gold.
-        is.addGoods(food, 600);
-        natives.setGold(2000);
-        is.setProsperity(NativeLife.PROSPERITY_TOP - 1);
-        NativeLife.csTurn(natives, new Random(5), new ChangeSet());
-        assertEquals(IndianSettlement.MEDIUM, is.getSettlementSize());
-        assertEquals(2, is.getRadius());
-        assertEquals(0, is.getProsperity());
-
-        // Long hunger without gold: back to a camp, and no further.
-        is.removeGoods(food);
-        natives.setGold(0);
-        for (int i = 0; i < 3 * -NativeLife.PROSPERITY_BOTTOM; i++) {
-            is.removeGoods(food);
-            NativeLife.csTurn(natives, new Random(i), new ChangeSet());
+    private void people(IndianSettlement is, int number) {
+        while (is.getUnitCount() > number) {
+            ((ServerUnit)is.getFirstUnit()).dispose();
         }
-        assertFalse(is.isDisposed());
-        assertEquals(IndianSettlement.SMALL, is.getSettlementSize());
-        for (Tile t : is.getOwnedTiles()) {
-            assertTrue(is.getTile().getDistanceTo(t) <= 1);
+        while (is.getUnitCount() < number) {
+            Unit u = new ServerUnit(is.getGame(), is, is.getOwner(),
+                spec().getDefaultUnitType(is.getOwner()));
+            is.addOwnedUnit(u);
+            u.setHomeIndianSettlement(is);
+        }
+        assertEquals(number, is.getOwnedUnitList().size());
+    }
+
+    /**
+     * The number of people makes it a camp, a village or a city.
+     */
+    public void testSizeFollowsPeople() {
+        final Game game = ServerTestHelper.startServerGame(getTestMap(true));
+        IndianSettlement is = camp(game, 5, 8, 4);
+        ServerPlayer natives = (ServerPlayer)is.getOwner();
+        final Random never = new Random(1) {
+                @Override public int nextInt(int n) { return n - 1; }
+            };
+        final String small = IndianSettlement.SMALL,
+            medium = IndianSettlement.MEDIUM, large = IndianSettlement.LARGE;
+        final int[] people = { 5, 6, 8, 9, 12, 8, 7, 5, 4, 5, 1 };
+        final String[] sizes = { small, medium, medium, large, large, large,
+            medium, medium, small, small, small };
+        for (int i = 0; i < people.length; i++) {
+            people(is, people[i]);
+            NativeLife.csTurn(natives, never, new ChangeSet());
+            assertEquals("With " + people[i], sizes[i], is.getSettlementSize());
+            assertEquals(IndianSettlement.radiusOf(sizes[i]), is.getRadius());
+            for (Tile t : is.getOwnedTiles()) {
+                assertTrue(is.getTile().getDistanceTo(t) <= is.getRadius());
+            }
+            assertFalse(is.isDisposed());
+        }
+    }
+
+    /**
+     * Food to spare brings people, and they stay to work.
+     */
+    public void testBornToWork() {
+        final Game game = ServerTestHelper.startServerGame(getTestMap(true));
+        IndianSettlement is = camp(game, 5, 8, 5);
+        is.addGoods(spec().getPrimaryFoodType(), 300);
+        ((ServerIndianSettlement)is).csNewTurn(new Random(1),
+            new net.sf.freecol.common.util.LogBuilder(64), new ChangeSet());
+        assertEquals(6, is.getUnitCount());
+        assertEquals(6, is.getOwnedUnitList().size());
+        NativeLife.csTurn((ServerPlayer)is.getOwner(), new Random(5),
+                          new ChangeSet());
+        assertEquals(IndianSettlement.MEDIUM, is.getSettlementSize());
+    }
+
+    /**
+     * People settle where there is food.
+     */
+    public void testSiteWithFood() {
+        final Game game = ServerTestHelper.startServerGame(
+            getTestMap(spec().getTileType("model.tile.desert"), true));
+        IndianSettlement is = camp(game, 5, 8, 4);
+        final Tile good = game.getMap().getTile(10, 8);
+        assertTrue(is.getTile().getDistanceTo(good) <= NativeLife.CAMP_MAX);
+        for (Tile t : good.getSurroundingTiles(0, 1)) {
+            t.changeType(spec().getTileType("model.tile.plains"));
+        }
+        for (int seed = 0; seed < 5; seed++) {
+            assertSame(good, NativeLife.findSite((ServerPlayer)is.getOwner(),
+                    is.getTile(), NativeLife.CAMP_MIN, NativeLife.CAMP_MAX,
+                    null, new Random(seed)));
+        }
+    }
+
+    /**
+     * A full city sends the people it has no room for to found a camp.
+     */
+    public void testCitySplits() {
+        final Game game = ServerTestHelper.startServerGame(getTestMap(true));
+        IndianSettlement is = camp(game, 5, 8, 13);
+        is.setSettlementSize(IndianSettlement.LARGE);
+        ServerPlayer natives = (ServerPlayer)is.getOwner();
+        // Enough land to feed them
+        for (Tile t : is.getTile().getSurroundingTiles(1, 2)) {
+            t.changeOwnership(natives, is);
+        }
+        for (int turn = 0; turn < 50 && is.getUnitCount() == 13; turn++) {
+            NativeLife.csTurn(natives, new Random(turn), new ChangeSet());
+        }
+        assertEquals(IndianSettlement.LARGE, is.getSettlementSize());
+        assertEquals(13 - 2, is.getUnitCount());
+
+        for (int turn = 0; turn < 15; turn++) {
+            for (Unit u : natives.getUnitSet()) u.setMovesLeft(u.getInitialMovesLeft());
+            NativeLife.csMoveMigrants(natives, new Random(turn), new ChangeSet());
+        }
+        assertEquals(2, natives.getIndianSettlementList().size());
+        for (IndianSettlement i : natives.getIndianSettlementList()) {
+            if (i == is) continue;
+            assertEquals(IndianSettlement.SMALL, i.getSettlementSize());
+            assertEquals(2, i.getUnitCount());
         }
     }
 
@@ -144,7 +257,9 @@ public class NativeLifeTest extends FreeColTestCase {
         is.setAlarm(dutch, new Tension(Tension.Level.HAPPY.getLimit()));
         dutch.setGold(5000);
         int before = is.getUnitCount();
-        dutch.csHireNative(scout, is, NativeHire.Kind.WARRIOR, happy);
+        final TradeTalk.Side pay = new TradeTalk.Side();
+        pay.setGold(happy);
+        dutch.csHireNative(scout, is, NativeHire.Kind.WARRIOR, happy, pay, null);
         assertEquals(before - 1, is.getUnitCount());
         assertEquals(5000 - happy, dutch.getGold());
         Unit hired = null;
@@ -179,7 +294,7 @@ public class NativeLifeTest extends FreeColTestCase {
         french.setStance(dutch, Stance.PEACE);
         ChangeSet cs = new ChangeSet();
         final boolean wasAI = dutch.isAI();
-        dutch.setAI(false); // Only human players are asked.
+        dutch.setAI(false); // Computer players: see NativeHelpTest
         try {
         NativeHelp.csMaybeAsk(natives, ALWAYS, cs);
         assertTrue("the Dutch are asked", NativeHelp.isPending(dutch, natives));

@@ -120,6 +120,7 @@ public class UnitTest extends FreeColTestCase {
         Unit wagonTrain = new ServerUnit(game, null, dutch, wagonType);
         Unit treasureTrain = new ServerUnit(game, null, dutch, 
                                             treasureTrainType);
+        treasureTrain.setTreasureAmount(6000);
 
         // tests according to standard rules
         assertTrue(galleon.canAdd(colonist));
@@ -133,6 +134,12 @@ public class UnitTest extends FreeColTestCase {
 
         assertFalse(caravel.canAdd(wagonTrain));
         assertFalse(caravel.canAdd(treasureTrain));
+        // Every 1000 gold takes a hold, two fit on a caravel
+        treasureTrain.setTreasureAmount(2001);
+        assertEquals(3, treasureTrain.getSpaceTaken());
+        assertFalse(caravel.canAdd(treasureTrain));
+        treasureTrain.setTreasureAmount(2000);
+        assertTrue(caravel.canAdd(treasureTrain));
         assertFalse(caravel.canAdd(caravel));
         assertFalse(caravel.canAdd(galleon));
 

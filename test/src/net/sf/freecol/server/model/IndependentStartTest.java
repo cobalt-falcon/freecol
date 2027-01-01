@@ -55,6 +55,15 @@ public class IndependentStartTest extends TestCase {
         assertNull(game.checkForWinner());
     }
 
+    public void testComputerPlayerDoesNotEndTheGame() {
+        ServerPlayer computer = new ServerPlayer(game, false, spec.getNation("model.nation.english"));
+        computer.setAI(true);
+        game.addPlayer(computer);
+        computer.changePlayerType(Player.PlayerType.REBEL);
+        computer.changePlayerType(Player.PlayerType.INDEPENDENT);
+        assertNull(game.checkForWinner());
+    }
+
     public void testAbsentFlagsDefaultFalseAndRefFlagsTrue() {
         Nation dutch = spec.getNation("model.nation.dutch");
         assertFalse(dutch.isIndependentAtStart());

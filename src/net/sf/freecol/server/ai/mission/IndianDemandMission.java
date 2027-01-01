@@ -51,6 +51,7 @@ import net.sf.freecol.server.ai.AIMain;
 import net.sf.freecol.server.ai.AIMessage;
 import net.sf.freecol.server.ai.AIPlayer;
 import net.sf.freecol.server.ai.AIUnit;
+import net.sf.freecol.server.model.NativeRelations;
 
 
 /**
@@ -150,11 +151,12 @@ public final class IndianDemandMission extends Mission {
     /**
      * Selects the most desirable goods from the colony.
      *
+     * @param aiUnit The {@code AIUnit} that asks.
      * @param target The target {@code Colony}.
      * @return The goods to demand.
      */
-    private Goods selectGoods(Colony target) {
-        final Specification spec = getSpecification();
+    static Goods selectGoods(AIUnit aiUnit, Colony target) {
+        final Specification spec = target.getSpecification();
         final List<GoodsType> goodsTypes = transform(spec.getGoodsTypeList(),
             gt -> target.getGoodsCount(gt) > 0);
         final int dx = spec.getInteger(GameOptions.NATIVE_DEMANDS) + 1;
@@ -164,8 +166,11 @@ public final class IndianDemandMission extends Mission {
             = Comparator.comparingInt(g -> market.getSalePrice(g));
         final Function<Goods, Goods> makeGoods = g ->
             new Goods(game, target, g.getType(), capAmount(g.getAmount(), dx));
-        final Tension.Level tension = getUnit().getOwner()
-            .getTension(target.getOwner()).getLevel();
+        final IndianSettlement home = getHome(aiUnit);
+        final Tension alarm = (home == null) ? null
+            : home.getAlarm(target.getOwner());
+        final Tension.Level tension = (alarm == null) ? Tension.Level.CONTENT
+            : alarm.getLevel();
         final GoodsType food = spec.getPrimaryFoodType();
         final int cutoff = capAmount(target.getGoodsCount(food), dx);
         Goods goods = null;
@@ -173,7 +178,7 @@ public final class IndianDemandMission extends Mission {
         // When content ask for food at cutoff
         if (tension.compareTo(Tension.Level.CONTENT) <= 0
             && target.getGoodsCount(food) >= cutoff) {
-            goods = new Goods(getGame(), target, food, cutoff);
+            goods = new Goods(game, target, food, cutoff);
         }
 
         // When displeased, ask for expensive non-food or military
@@ -190,7 +195,7 @@ public final class IndianDemandMission extends Mission {
             GoodsType goodsType = first(flatten(selectPredicates,
                     pred -> transform(goodsTypes, gt -> pred.test(gt)).stream()));
             if (goodsType != null) {
-                goods = new Goods(getGame(), target, goodsType,
+                goods = new Goods(game, target, goodsType,
                     capAmount(target.getGoodsCount(goodsType), dx));
             }
         }
@@ -204,7 +209,7 @@ public final class IndianDemandMission extends Mission {
         return goods;
     }
 
-    private int capAmount(int amount, int difficulty) {
+    public static int capAmount(int amount, int difficulty) {
         return Math.min(Math.max(amount * difficulty / 6, GOODS_DEMAND_MIN),
                         GoodsContainer.CARGO_SIZE); // One load of goods max
     }
@@ -246,14 +251,11 @@ public final class IndianDemandMission extends Mission {
         final Player owner = unit.getOwner();
         Player targetPlayer = colony.getOwner();
         switch (owner.getStance(targetPlayer)) {
-        case UNCONTACTED: case PEACE: case ALLIANCE:
-            return "bad-stance";
-        case WAR: case CEASE_FIRE:
-            Tension tension = unit.getHomeIndianSettlement()
-                .getAlarm(targetPlayer);
-            if (tension != null && tension.getLevel()
-                .compareTo(Tension.Level.CONTENT) <= 0) return "happy";
+        case PEACE: case WAR: case CEASE_FIRE:
+            // Their mood decided when they left, see NativeAIPlayer
             break;
+        default:
+            return "bad-stance";
         }
         return null;
     }
@@ -383,7 +385,7 @@ public final class IndianDemandMission extends Mission {
             AIPlayer aiPlayer = getAIPlayer();
             Colony colony = (Colony)getTarget();
             Player enemy = colony.getOwner();
-            Goods goods = selectGoods(colony);
+            Goods goods = selectGoods(aiUnit, colony);
             GoodsType type = (goods == null) ? null : goods.getType();
             int amount = (goods == null) ? 0 : goods.getAmount();
             if (goods == null) {
@@ -399,14 +401,12 @@ public final class IndianDemandMission extends Mission {
                    "successfully");
             return lbWait(lb);
 
-        } else if (!this.succeeded) { // Consider attacking if not content.
+        } else if (!this.succeeded) { // Attack when angry.
             Colony colony = (Colony)getTarget();
             Player enemy = colony.getOwner();
-            int unitTension = (is == null) ? 0 : is.getAlarm(enemy).getValue();
-            int tension = Math.max(unitTension,
-                unit.getOwner().getTension(enemy).getValue());
             d = unit.getTile().getDirection(colony.getTile());
-            if (d != null && tension >= Tension.Level.CONTENT.getLimit()) {
+            if (d != null && NativeRelations.isHostile(unit, enemy,
+                                                       colony.getTile())) {
                 if (AIMessage.askAttack(aiUnit, d)) lbAttack(lb, colony);
             }
             return lbDone(lb, false, "refused at ", colony);

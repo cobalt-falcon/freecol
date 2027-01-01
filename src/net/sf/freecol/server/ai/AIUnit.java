@@ -39,6 +39,7 @@ import net.sf.freecol.common.model.Locatable;
 import net.sf.freecol.common.model.Location;
 import net.sf.freecol.common.model.Map;
 import net.sf.freecol.common.model.PathNode;
+import net.sf.freecol.common.model.NativeHire;
 import net.sf.freecol.common.model.Player;
 import net.sf.freecol.common.model.Role;
 import net.sf.freecol.common.model.Settlement;
@@ -51,9 +52,12 @@ import net.sf.freecol.server.ai.mission.BuildColonyMission;
 import net.sf.freecol.server.ai.mission.CashInTreasureTrainMission;
 import net.sf.freecol.server.ai.mission.DefendSettlementMission;
 import net.sf.freecol.server.ai.mission.EscortUnitMission;
+import net.sf.freecol.server.ai.mission.HireNativesMission;
 import net.sf.freecol.server.ai.mission.IdleAtSettlementMission;
 import net.sf.freecol.server.ai.mission.IndianBringGiftMission;
 import net.sf.freecol.server.ai.mission.IndianDemandMission;
+import net.sf.freecol.server.ai.mission.IndianRaidMission;
+import net.sf.freecol.server.ai.mission.IndianTradeMission;
 import net.sf.freecol.server.ai.mission.InvasionMission;
 import net.sf.freecol.server.ai.mission.Mission;
 import net.sf.freecol.server.ai.mission.MissionaryMission;
@@ -64,6 +68,7 @@ import net.sf.freecol.server.ai.mission.PrivateerMission;
 import net.sf.freecol.server.ai.mission.ScoutingMission;
 import net.sf.freecol.server.ai.mission.SmugglingMission;
 import net.sf.freecol.server.ai.mission.TransportMission;
+import net.sf.freecol.server.ai.mission.TreasureFleetMission;
 import net.sf.freecol.server.ai.mission.UnitSeekAndDestroyMission;
 import net.sf.freecol.server.ai.mission.UnitWanderHostileMission;
 import net.sf.freecol.server.ai.mission.UnitWanderMission;
@@ -372,6 +377,16 @@ public final class AIUnit extends TransportableAIObject {
 
     public boolean isAvailableForWork(Colony colony) {
         Mission m = getMission();
+        // A native was hired to fight.
+        if (getUnit().isArmed() && NativeHire.AUXILIARY.equals(getUnit()
+                .getType().getId())) return false;
+        // The defenders of a rebellion do not lay down their arms, nor
+        // does the militia that gets ready for it.
+        if (m instanceof DefendSettlementMission && getUnit().isArmed()
+            && (getUnit().getOwner().isRebel()
+                || (getAIOwner() instanceof EuropeanAIPlayer
+                    && ((EuropeanAIPlayer)getAIOwner()).isPreparingRebellion()))
+            && colony.getUnitCount() > 0) return false;
         return (m == null
             || (m instanceof BuildColonyMission
                 && (Map.isSameLocation(m.getTarget(), colony.getTile())
@@ -889,6 +904,9 @@ public final class AIUnit extends TransportableAIObject {
         } else if (EscortUnitMission.TAG.equals(tag)) {
             mission = new EscortUnitMission(aiMain, this, xr);
 
+        } else if (HireNativesMission.TAG.equals(tag)) {
+            mission = new HireNativesMission(aiMain, this, xr);
+
         } else if (IdleAtSettlementMission.TAG.equals(tag)) {
             mission = new IdleAtSettlementMission(aiMain, this, xr);
 
@@ -897,6 +915,12 @@ public final class AIUnit extends TransportableAIObject {
 
         } else if (IndianDemandMission.TAG.equals(tag)) {
             mission = new IndianDemandMission(aiMain, this, xr);
+
+        } else if (IndianRaidMission.TAG.equals(tag)) {
+            mission = new IndianRaidMission(aiMain, this, xr);
+
+        } else if (IndianTradeMission.TAG.equals(tag)) {
+            mission = new IndianTradeMission(aiMain, this, xr);
 
         } else if (InvasionMission.TAG.equals(tag)) {
             mission = new InvasionMission(aiMain, this, xr);
@@ -924,6 +948,9 @@ public final class AIUnit extends TransportableAIObject {
 
         } else if (TransportMission.TAG.equals(tag)) {
             mission = new TransportMission(aiMain, this, xr);
+
+        } else if (TreasureFleetMission.TAG.equals(tag)) {
+            mission = new TreasureFleetMission(aiMain, this, xr);
 
         } else if (UnitSeekAndDestroyMission.TAG.equals(tag)) {
             mission = new UnitSeekAndDestroyMission(aiMain, this, xr);

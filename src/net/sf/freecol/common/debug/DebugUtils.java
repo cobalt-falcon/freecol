@@ -83,6 +83,7 @@ import net.sf.freecol.server.FreeColServer;
 import net.sf.freecol.server.ai.AIColony;
 import net.sf.freecol.server.ai.AIMain;
 import net.sf.freecol.server.ai.AIUnit;
+import net.sf.freecol.server.ai.NativeAIPlayer;
 import net.sf.freecol.server.ai.mission.Mission;
 import net.sf.freecol.server.ai.mission.TransportMission;
 import net.sf.freecol.server.model.ServerBuilding;
@@ -138,6 +139,10 @@ public class DebugUtils {
         for (Player p : game.getLiveEuropeanPlayerList()) {
             if (!p.isREF() && !p.isUnknownEnemy() && p != me
                 && (me == null || !p.getId().equals(me.getId()))) result.add(p);
+        }
+        // Native nations can be played as well (2026-12-31)
+        for (Player p : game.getLiveNativePlayerList(me)) {
+            if (me == null || !p.getId().equals(me.getId())) result.add(p);
         }
         return result;
     }
@@ -1320,6 +1325,37 @@ public class DebugUtils {
     }
         
     /**
+     * Can the town screen of a native settlement be shown?  Only in the
+     * debug mode, and in a game that runs here.
+     *
+     * @param freeColClient The {@code FreeColClient} for the game.
+     * @return True if it can.
+     */
+    public static boolean canShowNativeTown(FreeColClient freeColClient) {
+        return FreeColDebugger.isInDebugMode(FreeColDebugger.DebugMode.MENUS)
+            && freeColClient.getFreeColServer() != null;
+    }
+
+    /**
+     * Debug action to show the town screen of a native settlement.
+     *
+     * Called from the tile popup and the native settlement panel.
+     *
+     * @param freeColClient The {@code FreeColClient} for the game.
+     * @param is The {@code IndianSettlement} to show.
+     */
+    public static void showNativeTown(FreeColClient freeColClient,
+                                      IndianSettlement is) {
+        if (is == null || !canShowNativeTown(freeColClient)) return;
+        // Its people and goods are only known to the server
+        is = freeColClient.getFreeColServer().getGame()
+            .getFreeColGameObject(is.getId(), IndianSettlement.class);
+        if (is != null) {
+            freeColClient.getGUI().showNativeTownPanel(is, is.getAwayUnits());
+        }
+    }
+
+    /**
      * Debug action to skip turns.
      *
      * Called from the debug menu.
@@ -1419,6 +1455,15 @@ public class DebugUtils {
                    ((mostHated == p) ? " (most hated)" : ""),
                    " ", Messages.message(sis.getAlarmLevelKey(p)),
                    " ", sis.getContactLevel(p), "\n");
+            for (String why : NativeAIPlayer.explain(aiMain, sis, p)) {
+                lb.add("    ", why, "\n");
+            }
+        }
+
+        for (Player p : sGame.getLiveNativePlayerList(sis.getOwner())) {
+            for (String why : NativeAIPlayer.explain(aiMain, sis, p)) {
+                lb.add(why, "\n");
+            }
         }
 
         lb.add("\nGoods\n");

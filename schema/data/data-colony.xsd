@@ -64,6 +64,8 @@
       <xs:attribute name="oldTories" type="xs:int" use="optional"
                     default="0"/>
       <xs:attribute name="owner" type="PlayerId" use="required"/>
+      <!-- The turn the colony was last plundered, absent if never. -->
+      <xs:attribute name="plundered" type="xs:int" use="optional"/>
       <xs:attribute name="productionBonus" type="xs:int" use="optional"
                     default="0"/>
       <xs:attribute name="settlementType" type="xs:string"/>

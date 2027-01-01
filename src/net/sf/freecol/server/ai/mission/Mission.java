@@ -45,7 +45,6 @@ import net.sf.freecol.common.model.PathNode;
 import net.sf.freecol.common.model.Player;
 import net.sf.freecol.common.model.Settlement;
 import net.sf.freecol.common.model.Stance;
-import net.sf.freecol.common.model.Tension;
 import net.sf.freecol.common.model.Tile;
 import net.sf.freecol.common.model.Unit;
 import net.sf.freecol.common.model.Unit.MoveType;
@@ -59,6 +58,7 @@ import net.sf.freecol.server.ai.AIUnit;
 import net.sf.freecol.server.ai.EuropeanAIPlayer;
 import net.sf.freecol.server.ai.MissionAIPlayer;
 import net.sf.freecol.server.ai.TransportableAIObject;
+import net.sf.freecol.server.model.NativeRelations;
 
 
 /**
@@ -326,13 +326,26 @@ public abstract class Mission extends AIObject {
      * @return A reason why the attack would be invalid, or null if none found.
      */
     public static String invalidAttackReason(AIUnit aiUnit, Player other) {
+        return invalidAttackReason(aiUnit, other, null);
+    }
+
+    /**
+     * Is there a reason not to attack a player at some place?
+     *
+     * @param aiUnit The {@code AIUnit} that attacks.
+     * @param other The {@code Player} to attack.
+     * @param tile The {@code Tile} to attack, if known.
+     * @return A reason not to, or null if none found.
+     */
+    protected static String invalidAttackReason(AIUnit aiUnit, Player other,
+                                                Tile tile) {
         final Unit unit = aiUnit.getUnit();
         final Player player = unit.getOwner();
         return (player == other)
             ? Mission.TARGETOWNERSHIP
-            : (player.isIndian()
-                && player.getTension(other).getLevel()
-                .compareTo(Tension.Level.CONTENT) <= 0)
+            : (player.isIndian() && !((tile == null)
+                    ? NativeRelations.isHostile(unit, other)
+                    : NativeRelations.isHostile(unit, other, tile)))
             ? "target-native-tension-too-low"
             : (player.isEuropean()
                 && !(player.getStance(other) == Stance.WAR
@@ -894,6 +907,37 @@ public abstract class Mission extends AIObject {
             }
         }
         return MoveType.MOVE; // Must have completed path normally, no log.
+    }
+
+    /** Wait for an escort from within this range. */
+    private static final int ESCORT_RANGE = 16;
+
+    /** The turns that a ship waits for its escort. */
+    private static final int ESCORT_TURNS = 4;
+
+    /**
+     * Is there a warship on its way to escort this ship?  A warship only
+     * protects the ships on its own tile, so they have to keep together.
+     * A ship from Europe meets its escort where it enters the map.
+     *
+     * @param waited The turns that the ship waited already.
+     * @return True if it is better to wait.
+     */
+    protected boolean isEscortComing(int waited) {
+        final Unit unit = getUnit();
+        final Tile here = unit.getTile();
+        if (here == null || waited >= ESCORT_TURNS) return false;
+        boolean coming = false;
+        for (Unit u : unit.getOwner().getUnitSet()) {
+            final AIUnit au = (u.isNaval()) ? getAIMain().getAIUnit(u) : null;
+            final NavalMission nm = (au == null) ? null
+                : au.getMission(NavalMission.class);
+            if (nm == null || nm.getTarget() != unit || !nm.isValid()) continue;
+            final Tile tile = u.getTile();
+            if (tile == here) return false;
+            coming |= tile != null && tile.getDistanceTo(here) <= ESCORT_RANGE;
+        }
+        return coming;
     }
 
     /**

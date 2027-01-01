@@ -25,6 +25,7 @@ import net.sf.freecol.common.io.FreeColXMLReader;
 import net.sf.freecol.common.model.FreeColGameObject;
 import net.sf.freecol.common.model.Game;
 import net.sf.freecol.common.model.Nameable;
+import net.sf.freecol.common.model.Region;
 import net.sf.freecol.server.FreeColServer;
 import net.sf.freecol.server.model.ServerPlayer;
 
@@ -89,7 +90,11 @@ public class RenameMessage extends AttributeMessage {
         
         FreeColGameObject fcgo;
         try {
-            fcgo = serverPlayer.getOurFreeColGameObject(nameableId, FreeColGameObject.class);
+            // Nobody owns a region, renameObject checks who may name it.
+            fcgo = freeColServer.getGame().getFreeColGameObject(nameableId, Region.class);
+            if (fcgo == null) {
+                fcgo = serverPlayer.getOurFreeColGameObject(nameableId, FreeColGameObject.class);
+            }
         } catch (Exception e) {
             return serverPlayer.clientError(e.getMessage());
         }

@@ -382,6 +382,71 @@ public final class Tile extends UnitLocation implements Named, Ownable {
      */
     public void setSettlement(Settlement settlement) {
         this.settlement = settlement;
+        roadsChanged();
+    }
+
+    /**
+     * A road or settlement came or went here: the places linked by road
+     * have to be looked up again.
+     */
+    void roadsChanged() {
+        final Game game = getGame();
+        final Map map = (game == null) ? null : game.getMap();
+        if (map == null) return;
+        map.getRoadNetwork().invalidate();
+        game.invalidateProduction();
+    }
+
+    /**
+     * Get the rules for the present time of the year here, which is the
+     * opposite one south of the equator.
+     *
+     * @return The {@code Season}, or null if there is none.
+     */
+    public Season getSeason() {
+        final Game game = getGame();
+        final Map map = (game == null) ? null : game.getMap();
+        if (map == null || game.getTurn() == null) return null;
+        final Season.Half half = game.getTurn().getHalf();
+        return (half == null) ? null
+            : getSpecification().getSeason((map.getLatitude(getY()) > 0)
+                ? half.opposite() : half);
+    }
+
+    /**
+     * Does snow lie here?
+     *
+     * @return True if this is land with snow.
+     */
+    public boolean hasSnow() {
+        return getSnow() > 0f;
+    }
+
+    /**
+     * How deep is the snow here, for the time of the year, the latitude,
+     * the terrain and the kind of winter?
+     *
+     * @return A depth from 0 (none) to 1.
+     */
+    public float getSnow() {
+        if (!isLand()) return 0f;
+        final Season season = getSeason();
+        return (season == null) ? 0f
+            : season.getSnow(getMap().getExactLatitude(getY()),
+                season.getTerrainSnow(getType()) + season.getYearSnow(getGame()));
+    }
+
+    /**
+     * Get what the time of the year does to the yield here.
+     *
+     * @param goodsType The {@code GoodsType} to produce.
+     * @return A stream of {@code Modifier}s.
+     */
+    public Stream<Modifier> getSeasonModifiers(GoodsType goodsType) {
+        final Season season = getSeason();
+        return (season == null || Math.abs(getMap().getLatitude(getY()))
+            < season.getMinimumLatitude()) ? Stream.<Modifier>empty()
+            : season.getModifiers(goodsType.getId(), getType(), getGame().getTurn());
     }
 
     /**
@@ -811,6 +876,16 @@ public final class Tile extends UnitLocation implements Named, Ownable {
      */
     public boolean hasRoad() {
         return getRoad() != null;
+    }
+
+    /**
+     * Is there a finished road on this tile?
+     *
+     * @return True if there is a completed road.
+     */
+    public boolean hasCompleteRoad() {
+        final TileImprovement road = getRoad();
+        return road != null && road.isComplete();
     }
 
     /**
@@ -1989,9 +2064,32 @@ public final class Tile extends UnitLocation implements Named, Ownable {
      * @return The view of this {@code Tile}.
      */
     private Tile getCachedTile(Player player) {
-        return (cachedTiles == null) ? null
-            : (player.isEuropean()) ? cachedTiles.get(player)
-            : this;
+        return (cachedTiles == null) ? null : cachedTiles.get(player);
+    }
+
+    /**
+     * Get this tile as far as a player knows it, which may be out of
+     * date.  Only for reading.
+     *
+     * @param player The {@code Player} to ask for.
+     * @return The view of this {@code Tile}, or null if the player never
+     *     saw it.
+     */
+    public Tile getKnownTile(Player player) {
+        return (!isExploredBy(player)) ? null
+            : (cachedTiles == null) ? this : getCachedTile(player);
+    }
+
+    /**
+     * Get the settlement here as far as a player knows, which may be
+     * out of date.  The same on the server as on the client of the player.
+     *
+     * @param player The {@code Player} to ask for.
+     * @return The {@code Settlement} the player knows of, or null.
+     */
+    public Settlement getKnownSettlement(Player player) {
+        final Tile view = getKnownTile(player);
+        return (view == null) ? null : view.getSettlement();
     }
 
     /**
@@ -2019,7 +2117,7 @@ public final class Tile extends UnitLocation implements Named, Ownable {
     }
 
     public void setCachedTile(Player player, Tile tile) {
-        if (cachedTiles == null || !player.isEuropean()) return;
+        if (cachedTiles == null) return;
         cachedTiles.put(player, tile);
     }
 
@@ -2029,7 +2127,7 @@ public final class Tile extends UnitLocation implements Named, Ownable {
      * forcibly such as when a native settlement is removed.
      */
     public void seeTile() {
-        for (Player p : transform(getGame().getLiveEuropeanPlayers(),
+        for (Player p : transform(getGame().getLivePlayers(),
                                   p -> p.canSee(this))) {
             seeTile(p);
         }
@@ -2042,6 +2140,29 @@ public final class Tile extends UnitLocation implements Named, Ownable {
      */
     public void seeTile(Player player) {
         setCachedTile(player, this);
+        final IndianSettlement is = getIndianSettlement();
+        if (is != null && player.isEuropean() && getGame().getTurn() != null) {
+            is.setAlarmTurn(player, getGame().getTurn().getNumber());
+        }
+    }
+
+    /**
+     * Tell a player what the natives here think of it, though it does
+     * not see them.  Only their attitude: the rest stays as it was seen.
+     * To be followed by an update of this tile for the player.
+     *
+     * @param player The {@code Player}.
+     */
+    public void tellAlarm(Player player) {
+        final IndianSettlement is = getIndianSettlement();
+        if (is == null || is.getAlarm(player) == null) return;
+        final int turn = getGame().getTurn().getNumber();
+        final Settlement known = getKnownSettlement(player);
+        is.setAlarmTurn(player, turn);
+        if (known == is || !(known instanceof IndianSettlement)) return;
+        final IndianSettlement copy = (IndianSettlement)known;
+        copy.setAlarm(player, new Tension(is.getAlarm(player).getValue()));
+        copy.setAlarmTurn(player, turn);
     }
 
     /**
@@ -2104,7 +2225,7 @@ public final class Tile extends UnitLocation implements Named, Ownable {
      */
     private void cacheUnseen(Player player, Tile copied) {
         if (cachedTiles == null) return;
-        for (Player p : transform(getGame().getLiveEuropeanPlayers(player),
+        for (Player p : transform(getGame().getLivePlayers(player),
                 p -> !p.canSee(this) && getCachedTile(p) == this)) {
             if (copied == null) copied = getTileToCache();
             setCachedTile(p, copied);
@@ -2180,18 +2301,11 @@ public final class Tile extends UnitLocation implements Named, Ownable {
      *     by the given {@code Player}.
      */
     public boolean isExploredBy(Player player) {
-        return (!player.isEuropean()) ? true
-            : (!isExplored()) ? false
+        return (!isExplored()) ? false
             : (cachedTiles == null) ? true
             : getCachedTile(player) != null;
     }
 
-    /**
-     * Explore/unexplore a tile for a player.
-     *
-     * @param player The {@code Player} that is exploring.
-     * @param reveal The exploration state.
-     */
     /**
      * Pass what one player knows of this tile to another that never
      * explored it, as by a map: the tile as the first last saw it,
@@ -2205,16 +2319,21 @@ public final class Tile extends UnitLocation implements Named, Ownable {
      * @return True if the second player learnt of the tile.
      */
     public boolean shareKnowledge(Player from, Player to) {
-        if (cachedTiles == null || !to.isEuropean()
-            || !isExplored() || isExploredBy(to)) return false;
+        if (cachedTiles == null || !isExplored() || isExploredBy(to)) return false;
         final Tile known = getCachedTile(from);
         if (known == null) return false;
         setCachedTile(to, known);
         return true;
     }
 
+    /**
+     * Explore/unexplore a tile for a player.
+     *
+     * @param player The {@code Player} that is exploring.
+     * @param reveal The exploration state.
+     */
     public void setExplored(Player player, boolean reveal) {
-        if (cachedTiles == null || !player.isEuropean()) return;
+        if (cachedTiles == null) return;
         if (reveal) {
             seeTile(player);
         } else {
@@ -2622,6 +2741,8 @@ public final class Tile extends UnitLocation implements Named, Ownable {
         Tile o = copyInCast(other, Tile.class);
         if (o == null || !super.copyIn(o)) return false;
         final Game game = getGame();
+        final boolean hadRoad = hasCompleteRoad();
+        final Settlement oldSettlement = this.settlement;
         this.type = o.getType();
         this.x = o.getX();
         this.y = o.getY();
@@ -2652,6 +2773,9 @@ public final class Tile extends UnitLocation implements Named, Ownable {
         this.contiguity = o.getContiguity();
         // Do not need to update the cached tiles, they live server-side
         this.setCachedTiles(o.getCachedTiles());
+        if (hadRoad != hasCompleteRoad() || oldSettlement != this.settlement) {
+            roadsChanged();
+        }
         return true;
     }
 
@@ -2696,6 +2820,11 @@ public final class Tile extends UnitLocation implements Named, Ownable {
         // the tile caching.
         final Player player = xw.getClientPlayer();
         Tile tile;
+
+        // What a player sees is worked out only when it is asked for,
+        // and that renews the cached tiles.  Ask before looking there,
+        // or the first tile sent after a move may be out of date.
+        if (player != null && cachedTiles != null) player.canSee(this);
 
         if (player == null) { // 1. Not writing to a player, just write tile.
             this.internalToXML(xw, tag);
@@ -2814,11 +2943,12 @@ public final class Tile extends UnitLocation implements Named, Ownable {
 
         // Save the cached tiles to saved games.
         if (cachedTiles != null && xw.validForSave()) {
-            for (Player p : getGame().getLiveEuropeanPlayerList()) {
+            for (Player p : getGame().getLivePlayerList()) {
                 Tile t = getCachedTile(p);
                 if (t == null) continue;
 
-                if (t == this && getIndianSettlement() != null) {
+                if (t == this && getIndianSettlement() != null
+                    && p.isEuropean()) {
                     // Always save client view of native settlements
                     // because of the hidden information.
                     t = getTileToCache();

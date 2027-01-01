@@ -441,9 +441,62 @@ public class ImageUtils {
         return result;
     }
     
+    /**
+     * Creates a copy of an image with a black line around its shape, solid
+     * against the shape and more transparent towards the outside.
+     *
+     * @param image The image, transparent around the shape.
+     * @param width The width of the line, which the result is larger on
+     *     all sides.
+     * @return A new image.
+     */
+    public static BufferedImage createOutlinedImage(BufferedImage image, int width) {
+        final int w = image.getWidth();
+        final int h = image.getHeight();
+        final BufferedImage result = createBufferedImage(w + 2 * width, h + 2 * width);
+        for (int y = 0; y < result.getHeight(); y++) {
+            for (int x = 0; x < result.getWidth(); x++) {
+                double alpha = 0;
+                for (int dy = -width; dy <= width; dy++) {
+                    for (int dx = -width; dx <= width; dx++) {
+                        final int sx = x + dx - width;
+                        final int sy = y + dy - width;
+                        final double distance = Math.sqrt(dx * dx + dy * dy);
+                        if (sx < 0 || sy < 0 || sx >= w || sy >= h
+                            || distance > width) continue;
+                        final double strength = Math.min(1, 1 - (distance - 1) / width);
+                        alpha = Math.max(alpha, (image.getRGB(sx, sy) >>> 24) * strength);
+                    }
+                }
+                result.setRGB(x, y, (int)Math.round(alpha) << 24);
+            }
+        }
+        final Graphics2D g = result.createGraphics();
+        g.drawImage(image, width, width, null);
+        g.dispose();
+        return result;
+    }
+
     public static BufferedImage createShadowedImage(BufferedImage image, int radius, float opacity) {
 
         if (radius <= 0) return image;
+
+        final BufferedImage result = createShadow(image, radius, opacity);
+        final Graphics2D g = result.createGraphics();
+        g.drawImage(image, radius + 1, radius + 1, null);
+        g.dispose();
+        return result;
+    }
+
+    /**
+     * Make only the soft shadow of an image.
+     *
+     * @param image The {@code BufferedImage} that casts it.
+     * @param radius How far it reaches, at least 1.
+     * @param opacity How dark it is, up to 1.
+     * @return The shadow, with radius + 1 pixels more at each side.
+     */
+    public static BufferedImage createShadow(BufferedImage image, int radius, float opacity) {
 
         int padding = radius + 1;
         int width = image.getWidth() + 2 * padding;
@@ -478,14 +531,8 @@ public class ImageUtils {
             weights[i] /= sum;
         }
 
-        BufferedImage result = new ConvolveOp(
+        return new ConvolveOp(
                 new Kernel(size, size, weights)).filter(shadow, null);
-
-        g = result.createGraphics();
-        g.drawImage(image, padding, padding, null);
-        g.dispose();
-
-        return result;
     }
 
 }

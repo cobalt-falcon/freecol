@@ -251,6 +251,9 @@ public class MovementTest extends FreeColTestCase {
                      colonist.getMoveType(tile1));
 
         Unit brave = new ServerUnit(game, tile3, iroquois, braveType);
+        assertEquals(Unit.MoveType.MOVE_NO_ACCESS_SETTLEMENT,
+                     brave.getMoveType(tile1)); // Unarmed
+        brave.setRole(spec().getRole("model.role.nativeWarrior"));
         assertEquals(Unit.MoveType.ATTACK_SETTLEMENT, brave.getMoveType(tile1));
         brave.setRole(mountedBraveRole);
         assertEquals(Unit.MoveType.ATTACK_SETTLEMENT, brave.getMoveType(tile1));
@@ -304,6 +307,9 @@ public class MovementTest extends FreeColTestCase {
                      colonist.getMoveType(tile1));
 
         Unit brave = new ServerUnit(game, tile3, iroquois, braveType);
+        assertEquals(Unit.MoveType.MOVE_NO_ACCESS_SETTLEMENT,
+                     brave.getMoveType(tile1)); // Unarmed
+        brave.setRole(spec().getRole("model.role.nativeWarrior"));
         assertEquals(Unit.MoveType.ATTACK_SETTLEMENT, brave.getMoveType(tile1));
         brave.setRole(spec().getRole("model.role.mountedBrave"));
         assertEquals(Unit.MoveType.ATTACK_SETTLEMENT, brave.getMoveType(tile1));

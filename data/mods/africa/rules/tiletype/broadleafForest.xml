@@ -15,7 +15,6 @@
     <production>
       <output goods-type="model.goods.lumber" value="4" />
     </production>
-    <resource type="model.resource.game" probability="100" />
     <ability id="model.ability.ambushTerrain" value="true" />
   </tile-type>
 </tile-types>

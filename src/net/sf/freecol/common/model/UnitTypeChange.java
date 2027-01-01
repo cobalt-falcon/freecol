@@ -25,6 +25,7 @@ import javax.xml.stream.XMLStreamException;
 
 import net.sf.freecol.common.io.FreeColXMLReader;
 import net.sf.freecol.common.io.FreeColXMLWriter;
+import net.sf.freecol.common.option.BooleanOption;
 
 
 /**
@@ -45,6 +46,9 @@ public class UnitTypeChange extends FreeColSpecObjectType {
 
     /** The number of turns for the change to take, if not immediate. */
     public int turns;
+
+    /** The boolean game option that switches this change on, if any. */
+    private String requiredOption = null;
 
     // @compat 0.11.6
     private static AtomicInteger fakeIdIndex = new AtomicInteger(0);
@@ -89,6 +93,21 @@ public class UnitTypeChange extends FreeColSpecObjectType {
     }
 
 
+    /**
+     * Is this change part of the present game?
+     *
+     * @return True if it needs no game option, or that option is on.
+     *     An unknown option counts as off.
+     */
+    public boolean isEnabled() {
+        if (this.requiredOption == null) return true;
+        final Specification spec = getSpecification();
+        return spec != null
+            && spec.hasOption(this.requiredOption, BooleanOption.class)
+            && spec.getBoolean(this.requiredOption);
+    }
+
+
     // Override FreeColObject
 
     /**
@@ -102,6 +121,7 @@ public class UnitTypeChange extends FreeColSpecObjectType {
         this.to = o.to;
         this.probability = o.probability;
         this.turns = o.turns;
+        this.requiredOption = o.requiredOption;
         return true;
     }
 
@@ -110,6 +130,7 @@ public class UnitTypeChange extends FreeColSpecObjectType {
 
     private static final String FROM_TAG = "from";
     private static final String PROBABILITY_TAG = "probability";
+    private static final String REQUIRED_OPTION_TAG = "required-option";
     private static final String TO_TAG = "to";
     private static final String TURNS_TAG = "turns";
 
@@ -128,6 +149,10 @@ public class UnitTypeChange extends FreeColSpecObjectType {
         xw.writeAttribute(PROBABILITY_TAG, this.probability);
 
         if (this.turns > 0) xw.writeAttribute(TURNS_TAG, this.turns);
+
+        if (this.requiredOption != null) {
+            xw.writeAttribute(REQUIRED_OPTION_TAG, this.requiredOption);
+        }
     }
 
     /**
@@ -146,6 +171,8 @@ public class UnitTypeChange extends FreeColSpecObjectType {
         this.probability = xr.getAttribute(PROBABILITY_TAG, 0);
 
         this.turns = xr.getAttribute(TURNS_TAG, -1);
+
+        this.requiredOption = xr.getAttribute(REQUIRED_OPTION_TAG, (String)null);
 
         // @compat 0.11.6
 

@@ -94,6 +94,34 @@ public class Nation extends FreeColSpecObjectType {
 
     public boolean isAlwaysAllowedToTrade() { return alwaysAllowedToTrade; }
 
+    /** How likely a nation is to plunder a colony, unless set. */
+    private static final int DEFAULT_PLUNDER_COLONIES = 10;
+
+    /**
+     * How often, in percent, an AI player of this nation plunders a
+     * colony that falls, rather than take it over.
+     */
+    private int plunderColonies = DEFAULT_PLUNDER_COLONIES;
+
+    /**
+     * How likely is an AI player of this nation to plunder a fallen
+     * colony and leave it to its owner?
+     *
+     * @return The chance in percent.
+     */
+    public int getPlunderColonies() { return plunderColonies; }
+
+    /**
+     * Set how likely this nation is to plunder a fallen colony.
+     *
+     * @param percent The chance in percent.
+     */
+    public void setPlunderColonies(int percent) {
+        if (percent < 0 || percent > 100) throw new IllegalArgumentException(
+            "plunderColonies is not a percentage for " + getId());
+        this.plunderColonies = percent;
+    }
+
     /**
      * The food for a new colonist in the colonies of this nation, or
      * zero for what the unit type asks for.
@@ -149,20 +177,18 @@ public class Nation extends FreeColSpecObjectType {
     private int preferredLatitude = 0;
 
     /**
-     * How a native nation lives: in fewer, larger settlements (some
-     * medium, one or two large) or in more, smaller ones (several small,
-     * one or two medium).  Null for Europeans, or in an older save until
-     * filled from the nation settings.
+     * How the settlements of a native nation start: fewer, larger (some
+     * medium, one or two large) or more, smaller ones (several small,
+     * one or two medium).
      */
     public static final String FEWER_LARGER = "fewerLarger",
                                MORE_SMALLER = "moreSmaller";
-    private String settlementPattern = null;
 
     /**
-     * Is this native nation nomadic: do its settlements move now and
-     * then (2026-12-13)?  Null when not set (an older save).
+     * The national character of a native nation.  Null for Europeans, or
+     * in an older save until filled from the nation settings.
      */
-    private Boolean nomadic = null;
+    private NativeCharacter nativeCharacter = null;
 
     /** Whether this nation starts on the East coast by default. */
     private boolean startsOnEastCoast = true;
@@ -322,61 +348,38 @@ public class Nation extends FreeColSpecObjectType {
 
     // Override FreeColObject
 
+    /** @return The national character of this native nation. */
+    public NativeCharacter getNativeCharacter() {
+        return (nativeCharacter == null) ? NativeCharacter.PEACEMAKER
+            : nativeCharacter;
+    }
+
+    /** @return True if the character was set, by the rules or a save. */
+    public boolean hasNativeCharacter() {
+        return nativeCharacter != null;
+    }
+
     /**
-     * How this native nation lives: {@link #FEWER_LARGER} or
-     * {@link #MORE_SMALLER}.  Defaults to more, smaller settlements.
+     * Set the national character.
      *
-     * @return The settlement pattern.
+     * @param nativeCharacter The new {@code NativeCharacter}.
+     */
+    public void setNativeCharacter(NativeCharacter nativeCharacter) {
+        this.nativeCharacter = nativeCharacter;
+    }
+
+    /**
+     * How the settlements of this native nation start.
+     *
+     * @return {@link #FEWER_LARGER} or {@link #MORE_SMALLER}.
      */
     public String getSettlementPattern() {
-        return (settlementPattern == null) ? MORE_SMALLER : settlementPattern;
+        return (getNativeCharacter().startsLarge()) ? FEWER_LARGER : MORE_SMALLER;
     }
 
-    /**
-     * Has the settlement pattern been set (from the rules or a save)?
-     *
-     * @return True if set.
-     */
-    public boolean hasSettlementPattern() {
-        return settlementPattern != null;
-    }
-
-    /**
-     * Set the settlement pattern.
-     *
-     * @param pattern {@link #FEWER_LARGER} or {@link #MORE_SMALLER}.
-     */
-    public void setSettlementPattern(String pattern) {
-        this.settlementPattern = (FEWER_LARGER.equals(pattern)
-            || MORE_SMALLER.equals(pattern)) ? pattern : null;
-    }
-
-    /**
-     * Is this a nomadic native nation, whose settlements move now and
-     * then to a new place a few tiles away?
-     *
-     * @return True if nomadic.
-     */
+    /** @return True if the settlements of this native nation move about. */
     public boolean isNomadic() {
-        return nomadic != null && nomadic;
-    }
-
-    /**
-     * Has the nomadic flag been set (from the rules or a save)?
-     *
-     * @return True if set.
-     */
-    public boolean hasNomadic() {
-        return nomadic != null;
-    }
-
-    /**
-     * Set the nomadic flag.
-     *
-     * @param nomadic True for a nomadic nation.
-     */
-    public void setNomadic(boolean nomadic) {
-        this.nomadic = nomadic;
+        return nativeCharacter == NativeCharacter.NOMAD;
     }
 
     /**
@@ -393,14 +396,14 @@ public class Nation extends FreeColSpecObjectType {
         this.alwaysAtWar = o.alwaysAtWar;
         this.alwaysAllowedToTrade = o.alwaysAllowedToTrade;
         this.startingGold = o.startingGold;
+        this.plunderColonies = o.plunderColonies;
         this.birthFood = o.birthFood;
         this.birthUnits = o.birthUnits;
         this.preferredShip = o.preferredShip;
         this.aiProfile = o.aiProfile;
         this.refNation = o.getREFNation();
         this.preferredLatitude = o.getPreferredLatitude();
-        this.settlementPattern = o.settlementPattern;
-        this.nomadic = o.nomadic;
+        this.nativeCharacter = o.nativeCharacter;
         this.startsOnEastCoast = o.getStartsOnEastCoast();
         this.color = o.getColor();
         return true;
@@ -414,7 +417,8 @@ public class Nation extends FreeColSpecObjectType {
     private static final String PREFERRED_LATITUDE_TAG = "preferred-latitude";
     private static final String REF_TAG = "ref";
     private static final String SELECTABLE_TAG = "selectable";
-    private static final String SETTLEMENT_PATTERN_TAG = "settlement-pattern";
+    private static final String NATIVE_CHARACTER_TAG = "native-character";
+    /** Of a save before the characters. */
     private static final String NOMADIC_TAG = "nomadic";
     private static final String STARTS_ON_EAST_COAST_TAG = "starts-on-east-coast";
     // @compat 0.11.3
@@ -438,6 +442,7 @@ public class Nation extends FreeColSpecObjectType {
         if (alwaysAtWar) xw.writeAttribute("always-at-war", true);
         if (alwaysAllowedToTrade) xw.writeAttribute("always-allowed-to-trade", true);
         if (startingGold != 0) xw.writeAttribute("starting-gold", startingGold);
+        if (plunderColonies != DEFAULT_PLUNDER_COLONIES) xw.writeAttribute("plunder-colonies", plunderColonies);
         if (birthFood != 0) xw.writeAttribute("birth-food", birthFood);
         if (birthUnits != null) xw.writeAttribute("birth-units", birthUnits);
         if (preferredShip != null) xw.writeAttribute("preferred-ship", preferredShip);
@@ -448,11 +453,9 @@ public class Nation extends FreeColSpecObjectType {
 
         xw.writeAttribute(STARTS_ON_EAST_COAST_TAG, startsOnEastCoast);
 
-        if (settlementPattern != null) {
-            xw.writeAttribute(SETTLEMENT_PATTERN_TAG, settlementPattern);
+        if (nativeCharacter != null) {
+            xw.writeAttribute(NATIVE_CHARACTER_TAG, nativeCharacter.getKey());
         }
-
-        if (nomadic != null) xw.writeAttribute(NOMADIC_TAG, nomadic.booleanValue());
 
         if (refNation != null) xw.writeAttribute(REF_TAG, refNation);
 
@@ -478,6 +481,11 @@ public class Nation extends FreeColSpecObjectType {
         alwaysAllowedToTrade = xr.getAttribute("always-allowed-to-trade", false);
         startingGold = xr.getAttribute("starting-gold", 0);
         if (startingGold < 0) throw new XMLStreamException("Negative starting gold");
+        try {
+            setPlunderColonies(xr.getAttribute("plunder-colonies", DEFAULT_PLUNDER_COLONIES));
+        } catch (IllegalArgumentException e) {
+            throw new XMLStreamException(e.getMessage());
+        }
         birthFood = xr.getAttribute("birth-food", 0);
         if (birthFood < 0) throw new XMLStreamException("Negative birth food");
         birthUnits = xr.getAttribute("birth-units", (String)null);
@@ -499,10 +507,11 @@ public class Nation extends FreeColSpecObjectType {
         // end @compat 0.11.3
             startsOnEastCoast = xr.getAttribute(STARTS_ON_EAST_COAST_TAG, true);
 
-        setSettlementPattern(xr.getAttribute(SETTLEMENT_PATTERN_TAG, (String)null));
-
-        nomadic = (xr.hasAttribute(NOMADIC_TAG))
-            ? xr.getAttribute(NOMADIC_TAG, false) : null;
+        nativeCharacter = NativeCharacter.byKey(
+            xr.getAttribute(NATIVE_CHARACTER_TAG, (String)null));
+        if (nativeCharacter == null && xr.getAttribute(NOMADIC_TAG, false)) {
+            nativeCharacter = NativeCharacter.NOMAD;
+        }
 
         refNation = xr.getType(spec, REF_TAG, Nation.class, (Nation)null);
         if (independentAtStart) refNation = null;
@@ -532,6 +541,7 @@ public class Nation extends FreeColSpecObjectType {
             startingGold = Integer.parseInt(v.trim());
             if (startingGold < 0) throw new IllegalArgumentException("Negative startingGold for " + getId());
         }
+        if ((v = p.getProperty("plunderColonies")) != null) setPlunderColonies(Integer.parseInt(v.trim()));
         if ((v = p.getProperty("birthFood")) != null) {
             birthFood = Integer.parseInt(v.trim());
             if (birthFood < 0) throw new IllegalArgumentException("Negative birthFood for " + getId());
@@ -555,8 +565,10 @@ public class Nation extends FreeColSpecObjectType {
         }
         if (independentAtStart) refNation = null;
         if ((v = p.getProperty("preferredLatitude")) != null) preferredLatitude = Integer.parseInt(v.trim());
-        if ((v = p.getProperty("settlementPattern")) != null) setSettlementPattern(v.trim());
-        if ((v = p.getProperty("nomadic")) != null) nomadic = Boolean.parseBoolean(v.trim());
+        if ((v = p.getProperty("character")) != null) {
+            nativeCharacter = NativeCharacter.byKey(v);
+            if (nativeCharacter == null) throw new IllegalArgumentException("Unknown character for " + getId() + ": " + v);
+        }
         if ((v = p.getProperty("startsOnEastCoast")) != null) startsOnEastCoast = Boolean.parseBoolean(v.trim());
         if ((v = p.getProperty("color")) != null) setColor(Color.decode(v.trim()));
     }

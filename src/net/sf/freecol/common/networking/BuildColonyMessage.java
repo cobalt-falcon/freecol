@@ -24,6 +24,7 @@ import javax.xml.stream.XMLStreamException;
 import net.sf.freecol.common.io.FreeColXMLReader;
 import net.sf.freecol.common.model.Fort;
 import net.sf.freecol.common.model.Game;
+import net.sf.freecol.common.model.IndianSettlement;
 import net.sf.freecol.common.model.Player;
 import net.sf.freecol.common.model.Tile;
 import net.sf.freecol.common.model.Unit;
@@ -120,7 +121,12 @@ public class BuildColonyMessage extends AttributeMessage {
         }
 
         Tile tile = unit.getTile();
-        if (!serverPlayer.canClaimToFoundSettlement(tile)) {
+        if (serverPlayer.isIndian()) {
+            if (!IndianSettlement.canFoundAt(serverPlayer, tile, null)) {
+                return serverPlayer.clientError("Not a place for a settlement: "
+                    + tile);
+            }
+        } else if (!serverPlayer.canClaimToFoundSettlement(tile)) {
             return serverPlayer.clientError("Can not build colony on tile "
                 + tile + ": " + serverPlayer.canClaimToFoundSettlementReason(tile));
         }

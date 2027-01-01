@@ -44,6 +44,7 @@ import net.sf.freecol.server.ai.military.NavalCoordinator;
 import net.sf.freecol.server.ai.mission.InvasionMission;
 import net.sf.freecol.server.ai.mission.Mission;
 import net.sf.freecol.server.ai.mission.NavalMission;
+import net.sf.freecol.server.ai.mission.TreasureFleetMission;
 import net.sf.freecol.server.ai.mission.UnitSeekAndDestroyMission;
 import net.sf.freecol.server.model.ServerUnit;
 import net.sf.freecol.util.test.FreeColTestCase;
@@ -363,5 +364,281 @@ public class NavalCoordinatorTest extends FreeColTestCase {
 
     private static long count(Tile tile) {
         return tile.getUnits().filter(u -> !u.isNaval() && u.isOffensiveUnit()).count();
+    }
+
+    private Unit treasure(Location loc, int amount) {
+        final Unit u = unit(dutch, loc, spec().getUnitType("model.unit.treasureTrain"));
+        u.setTreasureAmount(amount);
+        return u;
+    }
+
+    private int galleons() {
+        return (int)dutch.getUnits().filter(u ->
+            u.getType() == spec().getUnitType("model.unit.galleon")).count();
+    }
+
+    private int treasureLeft() {
+        return dutch.getUnits().mapToInt(Unit::getTreasureAmount).sum();
+    }
+
+    private boolean plan() {
+        ai.clearAIUnits();
+        final LogBuilder lb = new LogBuilder(64);
+        final TreasurePlanner planner = new TreasurePlanner(ai);
+        final boolean ret = planner.raiseFleet(lb);
+        planner.assignShips(ai.getAIUnits(), ret, lb);
+        return ret;
+    }
+
+    /** A ship is bought when that is cheaper than the Crown. */
+    public void testBuyTreasureShip() {
+        start();
+        final int price = ai.getTreasureShipPrice(6);
+        assertTrue(price > 0);
+        dutch.modifyGold(price + 100 - dutch.getGold());
+
+        // Not for a small one
+        final Unit small = treasure(ours.getTile(), 500);
+        assertFalse(plan());
+        assertEquals(0, galleons());
+        small.dispose();
+
+        treasure(ours.getTile(), 9500);
+        assertTrue(plan());
+        assertEquals(1, galleons());
+        assertEquals(100, dutch.getGold());
+        assertEquals(9500, treasureLeft());
+        final Unit ship = dutch.getUnits().filter(Unit::isNaval).findFirst().get();
+        assertEquals(ours, ai(ship).getMission(TreasureFleetMission.class).getTarget());
+    }
+
+    /** Without money a part of the treasure pays for the ship. */
+    public void testTreasurePaysForShip() {
+        start();
+        dutch.modifyGold(-dutch.getGold());
+        treasure(ours.getTile(), 40000);
+        assertTrue(plan());
+        assertEquals(1, galleons());
+        assertTrue("" + treasureLeft(), treasureLeft() > 20000
+            && treasureLeft() < 40000);
+        assertTrue("" + dutch.getGold(), dutch.getGold() < 200);
+
+        // It is not worth it when little is left after that
+        for (Unit u : dutch.getUnits().collect(java.util.stream.Collectors.toList())) {
+            if (u.isNaval() || u.getTreasureAmount() > 0) u.dispose();
+        }
+        dutch.modifyGold(-dutch.getGold());
+        treasure(ours.getTile(), 6000);
+        assertFalse(plan());
+        assertEquals(0, galleons());
+        assertEquals(6000, treasureLeft());
+    }
+
+    /** Load, sail with an escort, and be paid without a fee. */
+    public void testTreasureFleet() {
+        start();
+        stance(Stance.PEACE);
+        dutch.modifyGold(-dutch.getGold());
+        final Unit ship = unit(dutch, ours.getTile(), spec().getUnitType("model.unit.galleon"));
+        final Unit guard = unit(dutch, game.getMap().getTile(9, 8), frigate);
+        treasure(ours.getTile(), 3500);
+        treasure(ours.getTile(), 1200);
+        treasure(ours.getTile(), 4000);
+        assertTrue(plan());
+        assertEquals(ours, ai(ship).getMission(TreasureFleetMission.class).getTarget());
+
+        // The escort comes first
+        new NavalCoordinator(ai, ai.getAIUnits()).determineMissions();
+        assertEquals(ship, targetOf(guard));
+        execute(ship);
+        assertEquals(6000, TreasureFleetMission.getGold(ship));
+        assertEquals(ours.getTile(), ship.getTile());
+        execute(guard);
+        assertEquals(ours.getTile(), guard.getTile());
+        assertEquals(dutch.getEurope(), ai(ship).getMission().getTarget());
+        execute(ship);
+        assertNotSame(ours.getTile(), ship.getTile());
+
+        ship.setLocation(dutch.getEurope());
+        execute(ship);
+        assertEquals(6000 * (100 - dutch.getTax()) / 100, dutch.getGold());
+        assertEquals(2700, treasureLeft());
+        assertNull(ai(ship).getMission());
+    }
+
+    private Unit treasureShip(Tile tile) {
+        final Unit ship = unit(french, tile, spec().getUnitType("model.unit.galleon"));
+        unit(french, ship, spec().getUnitType("model.unit.treasureTrain"))
+            .setTreasureAmount(6000);
+        return ship;
+    }
+
+    /** Privateers go for a treasure fleet in peace, warships in war. */
+    public void testHuntTreasure() {
+        start();
+        stance(Stance.PEACE);
+        profile(3, 3, 2, 2, 3, 3); // No taste for piracy
+        unit(dutch, ours.getTile(), merchantman);
+        final Map map = game.getMap();
+        final Unit one = unit(dutch, map.getTile(10, 8), privateer);
+        final Unit big = unit(dutch, map.getTile(9, 8), frigate);
+        final Unit prey = treasureShip(map.getTile(12, 8));
+        coordinate();
+        assertEquals(prey, targetOf(one));
+        assertNotSame(prey, targetOf(big));
+
+        // Alone it leaves an escorted ship, two attack
+        final Unit guard = unit(french, prey.getTile(), frigate);
+        coordinate();
+        assertNotSame(prey, targetOf(one));
+        final Unit two = unit(dutch, map.getTile(10, 10), privateer);
+        coordinate();
+        assertEquals(prey, targetOf(one));
+        assertEquals(prey, targetOf(two));
+        guard.dispose();
+
+        // In war the frigate joins, allies are safe
+        stance(Stance.WAR);
+        coordinate();
+        assertEquals(prey, targetOf(big));
+        stance(Stance.ALLIANCE);
+        coordinate();
+        for (Unit u : new Unit[] { one, two, big }) {
+            assertNotSame(prey, targetOf(u));
+        }
+    }
+
+    /** The treasure that is taken goes to our own king. */
+    public void testTakeTreasure() {
+        start();
+        stance(Stance.PEACE);
+        unit(dutch, ours.getTile(), merchantman);
+        final Tile sea = game.getMap().getTile(12, 8);
+        Unit pirate = null;
+        for (int i = 0; i < 60; i++) {
+            pirate = unit(dutch, sea, privateer);
+            final Unit prey = treasureShip(game.getMap().getTile(14, 8));
+            coordinate();
+            assertEquals(prey, targetOf(pirate));
+            execute(pirate);
+            if (!prey.isDisposed()) prey.dispose();
+            if (!pirate.isDisposed() && pirate.getUnitCount() > 0) break;
+            if (!pirate.isDisposed()) pirate.dispose();
+        }
+        assertTrue(TreasureFleetMission.getGold(pirate) > 0);
+        assertTrue(TreasureFleetMission.getGold(pirate) <= 2000);
+        plan();
+        assertEquals(dutch.getEurope(), ai(pirate)
+            .getMission(TreasureFleetMission.class).getTarget());
+    }
+
+    /** Lie in wait where treasure is, and go after a fleet that slips by. */
+    public void testAmbush() {
+        start();
+        stance(Stance.PEACE);
+        profile(3, 3, 2, 2, 3, 3);
+        unit(dutch, ours.getTile(), merchantman);
+        final Map map = game.getMap();
+        final Unit one = unit(dutch, map.getTile(16, 8), privateer);
+        coordinate();
+        assertNull(targetOf(one)); // Nothing to get
+
+        final Unit gold = unit(french, theirs.getTile(), spec().getUnitType("model.unit.treasureTrain"));
+        gold.setTreasureAmount(5000);
+        coordinate();
+        assertEquals(theirs, targetOf(one));
+        gold.dispose();
+
+        final Unit prey = treasureShip(map.getTile(16, 14));
+        coordinate();
+        assertFalse(dutch.canSee(prey.getTile()));
+        assertEquals(prey, targetOf(one));
+        assertNull(ai(one).getMission().invalidReason());
+
+        // After some turns it gives up
+        prey.setLocation(map.getTile(34, 18));
+        int n = 0;
+        while (n < 10 && ai(one).getMission(NavalMission.class) != null
+               && ai(one).getMission().invalidReason() == null) {
+            one.setLocation(map.getTile(16, 2));
+            execute(one);
+            n++;
+        }
+        assertEquals(4, n);
+    }
+
+    /** Those without a king are paid in their own port. */
+    public void testIndependentTreasure() {
+        start();
+        stance(Stance.PEACE);
+        dutch.changePlayerType(Player.PlayerType.INDEPENDENT);
+        assertNotNull(dutch.getEurope());
+        dutch.modifyGold(20000 - dutch.getGold());
+        final Unit ashore = treasure(ours.getTile(), 14000);
+        assertEquals(0, ashore.getTransportFee());
+        assertFalse(plan()); // No ship needed
+        assertEquals(20000, dutch.getGold());
+        assertEquals(0, galleons());
+        ashore.dispose();
+
+        final Unit pirate = unit(dutch, game.getMap().getTile(9, 8), privateer);
+        treasure(ours.getTile(), 2000).setLocation(pirate);
+        plan();
+        assertEquals(ours, ai(pirate).getMission(TreasureFleetMission.class).getTarget());
+        for (int i = 0; i < 3 && treasureLeft() > 0; i++) execute(pirate);
+        assertEquals(0, treasureLeft());
+        assertEquals(22000, dutch.getGold());
+    }
+
+    /** A port that is only known by name is found first. */
+    public void testFindTreasurePort() {
+        start();
+        stance(Stance.PEACE);
+        unit(dutch, ours.getTile(), merchantman);
+        final Unit ship = unit(dutch, game.getMap().getTile(9, 8), privateer);
+        unit(french, theirs.getTile(), spec().getUnitType("model.unit.treasureTrain"))
+            .setTreasureAmount(5000);
+        for (Tile t : game.getMap().getTileList(t -> t.getX() > 12)) {
+            t.setExplored(dutch, false);
+        }
+        assertFalse(theirs.getTile().isExploredBy(dutch));
+        for (int i = 0; i < 12 && !theirs.getTile().isExploredBy(dutch); i++) {
+            coordinate();
+            assertEquals(theirs, targetOf(ship));
+            execute(ship);
+        }
+        assertTrue(theirs.getTile().isExploredBy(dutch));
+    }
+
+    /** For gold a pirate drops his trade, and fears no escort. */
+    @SuppressWarnings("unchecked")
+    public void testGreedyPirate() throws Exception {
+        start();
+        final java.lang.reflect.Field field = net.sf.freecol.common.model
+            .EuropeanNationType.class.getDeclaredField("aiPreferences");
+        field.setAccessible(true);
+        final java.util.Map<String, String> prefs
+            = (java.util.Map<String, String>)field.get(dutch.getNationType());
+        final java.util.Map<String, String> old = new java.util.HashMap<>(prefs);
+        final GoodsType furs = spec().getGoodsType("model.goods.furs");
+        try {
+            unit(dutch, ours.getTile(), merchantman);
+            final Unit ship = unit(dutch, game.getMap().getTile(9, 8), privateer);
+            ship.getGoodsContainer().addGoods(furs, 100);
+            final Unit prey = treasureShip(game.getMap().getTile(18, 8));
+            unit(french, prey.getTile(), frigate);
+            coordinate();
+            assertEquals(100, ship.getGoodsCount(furs)); // An ordinary captain
+            assertNotSame(prey, targetOf(ship));
+
+            prefs.put("piracy", "2");
+            assertTrue(ai.isPirate());
+            coordinate();
+            assertEquals(0, ship.getGoodsCount(furs));
+            assertEquals(prey, targetOf(ship));
+        } finally {
+            prefs.clear();
+            prefs.putAll(old);
+        }
     }
 }

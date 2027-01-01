@@ -29,7 +29,9 @@ import java.util.Random;
 
 import net.sf.freecol.common.FreeColException;
 import net.sf.freecol.common.io.FreeColSavegameFile;
+import net.sf.freecol.common.model.Game;
 import net.sf.freecol.common.model.Map;
+import net.sf.freecol.common.model.Player;
 import net.sf.freecol.common.model.Specification;
 import net.sf.freecol.common.networking.ChangeSet;
 import net.sf.freecol.common.util.LogBuilder;
@@ -182,6 +184,11 @@ public final class ServerTestHelper {
      */
     public static ServerGame startServerGame(Map map, Specification spec) {
         stopServerGame();
+        // Did the test want a map that everybody knows?
+        final Game old = map.getGame();
+        final boolean explored = !old.getLivePlayerList().isEmpty()
+            && old.getLivePlayers().allMatch(p ->
+                map.getTile(0, 0).isExploredBy(p));
         FreeColServer serv = startServer(false, true, spec);
         serv.setMapGenerator(new MockMapGenerator(map));
         try {
@@ -192,6 +199,13 @@ public final class ServerTestHelper {
 
         ServerGame game = serv.getGame();
         FreeColTestCase.setGame(game);
+        if (explored) { // The players are not those of the old game
+            map.forEachTile(t -> {
+                    for (Player p : game.getLiveNativePlayerList()) {
+                        t.setExplored(p, true);
+                    }
+                });
+        }
         if (game.getCurrentPlayer() == null) {
             game.setCurrentPlayer(game.getFirstPlayer());
         }

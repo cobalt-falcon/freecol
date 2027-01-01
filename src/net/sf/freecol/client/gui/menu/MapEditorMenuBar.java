@@ -35,6 +35,7 @@ import net.sf.freecol.client.gui.action.DisplayTileTextAction.DisplayText;
 import net.sf.freecol.client.gui.action.MapControlsAction;
 import net.sf.freecol.client.gui.action.MapEditorToolboxPanelAction;
 import net.sf.freecol.client.gui.action.MapEditorTransformPanelAction;
+import net.sf.freecol.client.gui.action.MapLatitudeAction;
 import net.sf.freecol.client.gui.action.NewAction;
 import net.sf.freecol.client.gui.action.NewEmptyMapAction;
 import net.sf.freecol.client.gui.action.OpenAction;
@@ -156,6 +157,7 @@ public class MapEditorMenuBar extends FreeColMenuBar {
         menu.setMnemonic(KeyEvent.VK_T);
 
         menu.add(getMenuItem(ScaleMapAction.id));
+        menu.add(getMenuItem(MapLatitudeAction.id));
         menu.add(getMenuItem(DetermineHighSeasAction.id));
 
         add(menu);

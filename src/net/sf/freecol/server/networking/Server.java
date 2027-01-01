@@ -89,7 +89,8 @@ public final class Server extends Thread {
      *
      * @param freeColServer The owner of this {@code Server}.
      * @param host The name of the host for the public socket.
-     * @param port The TCP port to use for the public socket.
+     * @param port The TCP port to use for the public socket, or zero for
+     *     any free one.
      * @throws IOException if the public socket cannot be created.
      */
     public Server(FreeColServer freeColServer, String host, int port)
@@ -98,9 +99,9 @@ public final class Server extends Thread {
 
         this.freeColServer = freeColServer;
         this.host = host;
-        this.port = port;
         this.serverSocket = new ServerSocket(port, BACKLOG_DEFAULT,
                                              InetAddress.getByName(host));
+        this.port = this.serverSocket.getLocalPort();
         this.serverSocket.setReuseAddress(true);
     }
 

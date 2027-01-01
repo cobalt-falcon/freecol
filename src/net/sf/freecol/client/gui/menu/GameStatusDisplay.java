@@ -55,7 +55,8 @@ import net.sf.freecol.common.util.ImageUtils;
  */
 final class GameStatusDisplay extends JPanel {
 
-    private static final String[] ICONS = { "score", "gold", "tax", "year" };
+    private static final String[] ICONS = { "score", "gold", "tax", "year" },
+        NATIVE_ICONS = { "score", "gold", "year" };
     private static final Color BRASS_LIGHT = new Color(195, 153, 89);
     private static final Color BRASS_DARK = new Color(111, 73, 37);
     private static final Color INLAY_EDGE = new Color(75, 43, 25);
@@ -74,7 +75,7 @@ final class GameStatusDisplay extends JPanel {
             public void mouseClicked(MouseEvent event) {
                 if (!SwingUtilities.isLeftMouseButton(event)
                         || event.getClickCount() != 1
-                        || groupAt(event.getX()) != ICONS.length - 1) return;
+                        || groupAt(event.getX()) != icons().length - 1) return;
                 final Action action = client.getActionManager().getFreeColAction(EndTurnAction.id);
                 if (action.isEnabled()) {
                     action.actionPerformed(new ActionEvent(GameStatusDisplay.this,
@@ -98,15 +99,25 @@ final class GameStatusDisplay extends JPanel {
         return font.deriveFont(Math.max(scale(20), font.getSize2D()));
     }
 
+    /** Natives pay no tax. */
+    private String[] icons() {
+        final Player player = this.client.getMyPlayer();
+        return (player != null && player.isIndian()) ? NATIVE_ICONS : ICONS;
+    }
+
     private String[] values() {
         final Player player = this.client.getMyPlayer();
         final NumberFormat numbers = NumberFormat.getIntegerInstance(FreeCol.getLocale());
         final NumberFormat percent = NumberFormat.getPercentInstance(FreeCol.getLocale());
+        final String turn = Messages.message(this.client.getGame().getTurn().getLabel());
+        if (player.isIndian()) return new String[] {
+                numbers.format(player.getScore()),
+                numbers.format(player.getGold()), turn };
         return new String[] {
             numbers.format(player.getScore()),
             numbers.format(player.getGold()),
             percent.format(player.getTax() / 100.0),
-            Messages.message(this.client.getGame().getTurn().getLabel())
+            turn
         };
     }
 
@@ -132,7 +143,7 @@ final class GameStatusDisplay extends JPanel {
     }
 
     private int[] dividers(String[] values, FontMetrics metrics) {
-        final int[] edges = new int[ICONS.length + 1];
+        final int[] edges = new int[icons().length + 1];
         final int inset = scale(4);
         final int available = getWidth() - 2 * inset;
         int content = 0;
@@ -149,18 +160,18 @@ final class GameStatusDisplay extends JPanel {
     private int groupAt(int x) {
         if (!isActive() || x < 0 || x >= getWidth()) return -1;
         final int[] edges = dividers(values(), getFontMetrics(valueFont()));
-        for (int i = 0; i < ICONS.length - 1; i++) {
+        for (int i = 0; i < icons().length - 1; i++) {
             if (x < edges[i + 1]) return i;
         }
-        return ICONS.length - 1;
+        return icons().length - 1;
     }
 
     @Override
     public String getToolTipText(MouseEvent event) {
         final int group = groupAt(event.getX());
         if (group < 0) return null;
-        final String label = Messages.message("menuBar.status." + ICONS[group]);
-        return group == ICONS.length - 1
+        final String label = Messages.message("menuBar.status." + icons()[group]);
+        return group == icons().length - 1
                 ? label + "\n" + Messages.message("menuBar.status.endTurn")
                 : label;
     }
@@ -196,7 +207,7 @@ final class GameStatusDisplay extends JPanel {
                 final int gap = scale(7);
                 final int contentWidth = iconSize + gap + metrics.stringWidth(value);
                 final int x = left + Math.max(scale(4), (edges[i + 1] - left - contentWidth) / 2);
-                final BufferedImage icon = ResourceManager.getImage("image.icon.status." + ICONS[i],
+                final BufferedImage icon = ResourceManager.getImage("image.icon.status." + icons()[i],
                                                                     iconBounds, false);
                 if (icon != null) {
                     art.drawImage(icon, x + (iconSize - icon.getWidth()) / 2,

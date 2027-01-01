@@ -11,7 +11,7 @@ try {
     }
     $javaPath = Join-Path $env:JAVA_HOME 'bin\java.exe'
     Write-Host 'FreeCol 1.3 - JAR bouwen...' -ForegroundColor Cyan
-    & $antPath '-DFreeCol.Revision=1.3.0alpha3' package
+    & $antPath '-DFreeCol.Revision=1.3.0alpha12' package
     if ($LASTEXITCODE -ne 0) { throw "Bouwen mislukt (code $LASTEXITCODE)." }
     if (-not (Test-Path -LiteralPath 'jar\FreeCol.jar')) { throw 'FreeCol.jar ontbreekt na de build.' }
     if ($AlleenBouwen) { exit 0 }

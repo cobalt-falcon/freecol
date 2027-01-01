@@ -30,6 +30,7 @@ import net.sf.freecol.common.model.Game;
 import net.sf.freecol.common.model.Nation;
 import net.sf.freecol.common.model.NationOptions.NationState;
 import net.sf.freecol.common.model.NationType;
+import net.sf.freecol.common.model.NativeCharacter;
 import net.sf.freecol.common.model.Player;
 import net.sf.freecol.common.model.Specification;
 import net.sf.freecol.common.model.StringTemplate;
@@ -39,6 +40,7 @@ import net.sf.freecol.common.networking.SetAvailableMessage;
 import net.sf.freecol.common.networking.SetColorMessage;
 import net.sf.freecol.common.networking.SetNationMessage;
 import net.sf.freecol.common.networking.SetNationTypeMessage;
+import net.sf.freecol.common.networking.SetNativeCharacterMessage;
 import net.sf.freecol.common.networking.UpdateGameOptionsMessage;
 import net.sf.freecol.common.networking.UpdateMapGeneratorOptionsMessage;
 import net.sf.freecol.common.networking.VacantPlayersMessage;
@@ -161,11 +163,9 @@ public final class PreGameController extends Controller {
                 || getGame().getPlayerByNation(nation) != null) {
             return serverPlayer.clientError("Cannot change nation availability: " + nation);
         }
-        NationState availability = nation.getType().isIndian() && state == NationState.AVAILABLE
-            ? NationState.AI_ONLY : state;
-        roster.setNationState(nation, availability);
-        getFreeColServer().sendToAll(new SetAvailableMessage(nation, availability),
-                                     availability == state ? serverPlayer : null);
+        roster.setNationState(nation, state);
+        getFreeColServer().sendToAll(new SetAvailableMessage(nation, state),
+                                     serverPlayer);
         return null;
     }
 
@@ -194,18 +194,35 @@ public final class PreGameController extends Controller {
      */
     public ChangeSet setNation(ServerPlayer serverPlayer, Nation nation) {
         if (getGame().getNationOptions().getNationState(nation) != NationState.AVAILABLE
-                || !nation.getType().isEuropean() || nation.getType().isREF()
+                || nation.getType().isREF()
                 || getGame().getPlayerByNation(nation) != null) {
             return serverPlayer.clientError("Nation is not vacant: " + nation.getId());
         }
         serverPlayer.setNation(nation);
         serverPlayer.changeNationType(getGame().getNationOptions().getNationType(nation));
+        serverPlayer.changeWorld();
         serverPlayer.initializeStartingGovernment();
         getFreeColServer().sendToAll(new SetNationMessage(serverPlayer, nation),
                                      serverPlayer);
         ChangeSet cs = new ChangeSet().add(net.sf.freecol.common.networking.ChangeSet.See.all(), serverPlayer);
         getFreeColServer().getGame().sendToOthers(serverPlayer, cs);
         return cs;
+    }
+
+    /**
+     * Handle a player changing the character of a native nation.
+     *
+     * @param serverPlayer The {@code ServerPlayer} that changed it.
+     * @param nation The native {@code Nation}.
+     * @param character The new {@code NativeCharacter}.
+     * @return A {@code ChangeSet} encapsulating this action.
+     */
+    public ChangeSet setNativeCharacter(ServerPlayer serverPlayer, Nation nation,
+                                        NativeCharacter character) {
+        nation.setNativeCharacter(character);
+        getFreeColServer().sendToAll(new SetNativeCharacterMessage(nation, character),
+                                     serverPlayer);
+        return null;
     }
 
     /**

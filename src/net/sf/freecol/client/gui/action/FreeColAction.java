@@ -47,6 +47,7 @@ import net.sf.freecol.common.model.FreeColObject;
 import net.sf.freecol.common.model.Game;
 import net.sf.freecol.common.model.Map;
 import net.sf.freecol.common.option.Option;
+import net.sf.freecol.common.model.Player;
 
 
 /**
@@ -363,12 +364,37 @@ public abstract class FreeColAction extends AbstractAction
         return !getGUI().isClientOptionsDialogShowing();
     }
 
+    /** What there is no use for in a nation without Europe. */
+    private static final java.util.Set<String> EUROPEAN = java.util.Set.of(
+        AssignTradeRouteAction.id, ClaimLandAction.id,
+        DeclareIndependenceAction.id, DestroyFortAction.id, EuropeAction.id,
+        LedgerAction.ECONOMY,
+        ManageColonyAction.id, MergeTreasureAction.id,
+        NationalIdentityAction.id, ReportCargoAction.id,
+        ReportColonyAction.id, ReportContinentalCongressAction.id,
+        ReportEducationAction.id, ReportForcesAction.id,
+        ReportLabourAction.id, ReportMilitaryAction.id, ReportNavalAction.id,
+        ReportProductionAction.id, ReportReligionAction.id,
+        ReportRequirementsAction.id, ReportTradeAction.id, RetireAction.id,
+        SplitTreasureAction.id, TradeRouteAction.id);
+
+    /**
+     * Can the player of a native nation do something with an action?
+     *
+     * @return True if so.
+     */
+    public final boolean isForNatives() {
+        return !EUROPEAN.contains(getId()) && !(this instanceof ImprovementAction);
+    }
+
     /**
      * Updates the "enabled"-status with the value returned by
      * {@link #shouldBeEnabled}.
      */
     public void update() {
-        this.setEnabled(this.shouldBeEnabled());
+        final Player player = getFreeColClient().getMyPlayer();
+        this.setEnabled(this.shouldBeEnabled()
+            && (player == null || !player.isIndian() || isForNatives()));
     }
 
 

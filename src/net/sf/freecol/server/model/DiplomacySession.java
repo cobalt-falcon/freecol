@@ -66,6 +66,9 @@ public class DiplomacySession extends TimedSession {
      */
     private final ServerPlayer remoteOwner, remoteOther;
 
+    /** Has a turn ended since the start? */
+    private boolean turnEnded = false;
+
 
     /**
      * Start a new diplomacy session with our unit and another player
@@ -286,13 +289,18 @@ public class DiplomacySession extends TimedSession {
                 (destination == this.remoteOwner) ? this.remoteOther
                     : this.remoteOwner, this.agreement);
         }
-        return (destination.owns(this.unit))
+        final DiplomacyMessage message = (destination.owns(this.unit))
             ? ((this.otherUnit == null)
                 ? new DiplomacyMessage(this.unit, this.settlement, this.agreement)
                 : new DiplomacyMessage(this.unit, this.otherUnit, this.agreement))
             : ((this.otherUnit == null)
                 ? new DiplomacyMessage(this.settlement, this.unit, this.agreement)
                 : new DiplomacyMessage(this.otherUnit, this.unit, this.agreement));
+        // The other side does not know who is aboard a ship
+        if (!destination.owns(this.unit) && this.unit.isOnCarrier()) {
+            message.addUnit(this.unit);
+        }
+        return message;
     }
 
     /**
@@ -361,6 +369,52 @@ public class DiplomacySession extends TimedSession {
     }
 
     /**
+     * Has one of the negotiators disappeared?
+     *
+     * @return True if the unit or settlement is no more.
+     */
+    private boolean isGone() {
+        return !isRemote() && (this.unit.isDisposed()
+            || this.unit.getOwner() == null
+            || (this.settlement != null && this.settlement.isDisposed())
+            || (this.otherUnit != null && (this.otherUnit.isDisposed()
+                    || this.otherUnit.getOwner() == null)));
+    }
+
+    /**
+     * Can the agreement still be carried out?  An answer may come in the
+     * next turn, when the visitor can have left, or the colony can have
+     * another owner.
+     *
+     * @return True if the parties are still in place.
+     */
+    private boolean isInPlace() {
+        if (this.settlement == null) return true;
+        final Player sender = this.agreement.getSender(),
+            recipient = this.agreement.getRecipient(),
+            visitor = this.unit.getOwner(), host = this.settlement.getOwner();
+        return this.unit.hasTile()
+            && (this.unit.getTile() == this.settlement.getTile()
+                || this.unit.getTile().isAdjacent(this.settlement.getTile()))
+            && ((sender == visitor && recipient == host)
+                || (sender == host && recipient == visitor));
+    }
+
+    /**
+     * Close the dialog of whoever is still thinking about an offer.
+     *
+     * @param cs A {@code ChangeSet} to update.
+     */
+    private void csCloseDialogs(ChangeSet cs) {
+        if (this.agreement == null) return;
+        final String dialogName = "net.sf.freecol.client.gui.dialog.NegotiationDialog";
+        cs.add(See.only(this.agreement.getSender()),
+               new CloseMessage(dialogName));
+        cs.add(See.only(this.agreement.getRecipient()),
+               new CloseMessage(dialogName));
+    }
+
+    /**
      * Primitive level to finishing the session with the given result.
      *
      * @param result The result of the session.
@@ -368,9 +422,10 @@ public class DiplomacySession extends TimedSession {
      */
     private void completeInternal(boolean result, ChangeSet cs) {
         logger.info("Completing diplomacy session: " + this);
+        if (isGone()) return;
         if (this.agreement != null) { // Agreement is null in first contact
             if (result) {
-                result = getGame().csAcceptTrade(this.agreement, this.unit,
+                result = isInPlace() && getGame().csAcceptTrade(this.agreement, this.unit,
                                                  this.settlement, cs);
             }
             this.agreement.setStatus((result) ? TradeStatus.ACCEPT_TRADE
@@ -380,7 +435,8 @@ public class DiplomacySession extends TimedSession {
             Player rp = this.agreement.getRecipient();
             cs.add(See.only(rp), getMessage(rp));
         }
-        if (this.unit != null) {
+        // In a later turn the unit has paid already.
+        if (this.unit != null && !this.turnEnded && !this.unit.isDisposed()) {
             this.unit.setMovesLeft(0);
             cs.add(See.only(getOwner()), this.unit);
         }
@@ -424,15 +480,8 @@ public class DiplomacySession extends TimedSession {
      */
     @Override
     protected boolean complete(boolean result) {
-        final String dialogName = "net.sf.freecol.client.gui.dialog.NegotiationDialog";
         ChangeSet cs = new ChangeSet();
-        boolean ret = complete(false, cs);
-        if (!ret) { // Withdraw offer
-            cs.add(See.only(this.agreement.getSender()),
-                   new CloseMessage(dialogName));
-            cs.add(See.only(this.agreement.getRecipient()),
-                   new CloseMessage(dialogName));
-        }
+        boolean ret = complete(cs);
         getGame().sendToAll(cs);
         return ret;
     }
@@ -442,9 +491,24 @@ public class DiplomacySession extends TimedSession {
 
     /**
      * {@inheritDoc}
+     *
+     * An offer made while the others move arrives right before the new
+     * turn.  A player can think about it in the turn that follows.
+     */
+    @Override
+    protected boolean outlivesTurn() {
+        final boolean ret = !this.turnEnded;
+        this.turnEnded = true;
+        return ret;
+    }
+
+    /**
+     * {@inheritDoc}
      */
     @Override
     public boolean complete(ChangeSet cs) {
-        return complete(false, cs);
+        final boolean ret = complete(false, cs);
+        if (!ret) csCloseDialogs(cs); // Withdraw offer
+        return ret;
     }
 }

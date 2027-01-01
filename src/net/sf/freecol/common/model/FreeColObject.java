@@ -444,6 +444,21 @@ public abstract class FreeColObject
      */
     public final boolean hasAbility(String id, FreeColSpecObjectType fcgot,
                                     Turn turn) {
+        return checkAbility(id, fcgot, turn);
+    }
+
+    /**
+     * Do the work for {@link #hasAbility}.  For classes that can do it
+     * without collecting the abilities first.
+     *
+     * @param id The object identifier.
+     * @param fcgot An optional {@code FreeColSpecObjectType} the
+     *     ability applies to.
+     * @param turn An optional applicable {@code Turn}.
+     * @return True if the ability is present.
+     */
+    protected boolean checkAbility(String id, FreeColSpecObjectType fcgot,
+                                   Turn turn) {
         return FeatureContainer.allAbilities(getAbilities(id, fcgot, turn));
     }
 

@@ -131,6 +131,10 @@ public final class PrivateerMission extends Mission {
         int value = 100;
         // Pirates want cargo
         value += defender.getVisibleGoodsCount() * 200;
+        // and treasure most of all
+        if (TreasureFleetMission.isTreasureFleet(attacker, defender.getTile())) {
+            value += 2000;
+        }
         // But they are wary of danger
         if (defender.isOffensiveUnit()) {
             CombatModel.CombatOdds co = attacker.getGame().getCombatModel()

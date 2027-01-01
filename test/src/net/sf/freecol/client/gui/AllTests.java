@@ -28,8 +28,11 @@ public class AllTests {
     public static Test suite() {
         TestSuite suite = new TestSuite("Test for net.sf.freecol.client.gui");
         //$JUnit-BEGIN$
+        suite.addTestSuite(AdviserTest.class);
+        suite.addTestSuite(net.sf.freecol.client.gui.panel.colopedia.ProductionChainsTest.class);
         suite.addTestSuite(FontTest.class);
         suite.addTestSuite(OptionPaneTest.class);
+        suite.addTestSuite(LedgerBookTest.class);
         //$JUnit-END$
         return suite;
     }

@@ -144,12 +144,15 @@ public class ProductionCache {
                 goodsUsed.add(g.getType());
                 AbstractGoods surplus
                     = new AbstractGoods(production.get(g.getType()));
-                if (modifiers.isEmpty()) {
+                // A scope limits this to some of the goods consumed
+                final List<Modifier> only = transform(modifiers,
+                    m -> m.appliesTo(g.getType()));
+                if (only.isEmpty()) {
                     surplus.setAmount(surplus.getAmount()
                         + getGoodsCount(g.getType()));
                 } else {
-                    surplus.setAmount((int)FeatureContainer
-                        .applyModifiers(surplus.getAmount(), null, modifiers));
+                    surplus.setAmount(Math.max(0, (int)FeatureContainer
+                        .applyModifiers(surplus.getAmount(), null, only)));
                 }
                 goods.add(surplus);
             }

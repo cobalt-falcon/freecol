@@ -26,14 +26,16 @@ import net.sf.freecol.client.FreeColClient;
 import net.sf.freecol.common.io.FreeColXMLReader;
 import net.sf.freecol.common.model.Game;
 import net.sf.freecol.common.model.Player;
+import net.sf.freecol.common.model.TradeTalk.Side;
 import net.sf.freecol.server.FreeColServer;
+import net.sf.freecol.server.ai.AIPlayer;
 import net.sf.freecol.server.model.NativeHelp;
 import net.sf.freecol.server.model.ServerPlayer;
 
 
 /**
  * A native nation under attack asks a friendly player for help, for
- * gold (2026-12-13).  Sent by the server to the player; the player
+ * goods or gold (2026-12-13).  Sent by the server to the player; the player
  * answers with the same message and a result.
  */
 public class NativeHelpMessage extends AttributeMessage {
@@ -41,7 +43,7 @@ public class NativeHelpMessage extends AttributeMessage {
     public static final String TAG = "nativeHelp";
     private static final String NATIVES_TAG = "natives";
     private static final String ENEMY_TAG = "enemy";
-    private static final String AMOUNT_TAG = "amount";
+    private static final String OFFER_TAG = "offer";
     private static final String RESULT_TAG = "result";
 
 
@@ -50,13 +52,13 @@ public class NativeHelpMessage extends AttributeMessage {
      *
      * @param natives The native {@code Player} that asks.
      * @param enemy The {@code Player} that attacks them.
-     * @param amount The gold offered.
+     * @param offer What they offer.
      * @param result Null for the request, else the answer.
      */
-    public NativeHelpMessage(Player natives, Player enemy, int amount,
+    public NativeHelpMessage(Player natives, Player enemy, Side offer,
                              Boolean result) {
         super(TAG, NATIVES_TAG, natives.getId(), ENEMY_TAG, enemy.getId(),
-              AMOUNT_TAG, String.valueOf(amount));
+              OFFER_TAG, offer.write());
         if (result != null) setStringAttribute(RESULT_TAG, result.toString());
     }
 
@@ -69,7 +71,7 @@ public class NativeHelpMessage extends AttributeMessage {
      */
     public NativeHelpMessage(Game game, FreeColXMLReader xr)
         throws XMLStreamException {
-        super(TAG, xr, NATIVES_TAG, ENEMY_TAG, AMOUNT_TAG, RESULT_TAG);
+        super(TAG, xr, NATIVES_TAG, ENEMY_TAG, OFFER_TAG, RESULT_TAG);
     }
 
 
@@ -77,9 +79,9 @@ public class NativeHelpMessage extends AttributeMessage {
         return game.getFreeColGameObject(getStringAttribute(tag), Player.class);
     }
 
-    /** @return The gold offered. */
-    public int getAmount() {
-        return getIntegerAttribute(AMOUNT_TAG, 0);
+    /** @return What is offered. */
+    private Side getOffer(Game game) {
+        return Side.read(game.getSpecification(), getStringAttribute(OFFER_TAG));
     }
 
     /**
@@ -94,12 +96,24 @@ public class NativeHelpMessage extends AttributeMessage {
      * {@inheritDoc}
      */
     @Override
+    public void aiHandler(FreeColServer freeColServer, AIPlayer aiPlayer) {
+        final Game game = freeColServer.getGame();
+        final Player natives = getPlayer(game, NATIVES_TAG);
+        final Player enemy = getPlayer(game, ENEMY_TAG);
+        if (natives == null || enemy == null) return;
+        aiPlayer.nativeHelpHandler(natives, enemy, getOffer(game));
+    }
+
+    /**
+     * {@inheritDoc}
+     */
+    @Override
     public void clientHandler(FreeColClient freeColClient) {
         final Game game = freeColClient.getGame();
         final Player natives = getPlayer(game, NATIVES_TAG);
         final Player enemy = getPlayer(game, ENEMY_TAG);
         if (natives == null || enemy == null) return;
-        igc(freeColClient).nativeHelpHandler(natives, enemy, getAmount());
+        igc(freeColClient).nativeHelpHandler(natives, enemy, getOffer(game));
     }
 
     /**

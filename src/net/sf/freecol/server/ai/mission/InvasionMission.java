@@ -67,9 +67,6 @@ public final class InvasionMission extends Mission {
     /** Turns that a ship waits for troops, or to find a landing site. */
     private static final int PATIENCE = 8;
 
-    /** Wait for an escort from within this range. */
-    private static final int ESCORT_RANGE = 16;
-
     /** How far from the target to land. */
     private static final int LANDING_RANGE = 2;
 
@@ -299,9 +296,7 @@ public final class InvasionMission extends Mission {
     }
 
     /**
-     * Should this ship wait for its escort?  A warship only protects
-     * the ships on its own tile, so they have to keep together.  A ship
-     * from Europe meets its escort where it enters the map.
+     * Should this ship wait for its escort?
      *
      * @param goal The {@code Tile} to go to, if any.  There is no need
      *     to wait if it is within reach.
@@ -311,21 +306,11 @@ public final class InvasionMission extends Mission {
         final Unit unit = getUnit();
         final Tile here = unit.getTile();
         if (here == null || (goal != null && here.getDistanceTo(goal)
-                <= unit.getMovesLeft() / 3)) return false;
-        boolean coming = false;
-        for (Unit u : unit.getOwner().getUnitSet()) {
-            final AIUnit au = (u.isNaval()) ? getAIMain().getAIUnit(u) : null;
-            final NavalMission nm = (au == null) ? null
-                : au.getMission(NavalMission.class);
-            if (nm == null || nm.getTarget() != unit || !nm.isValid()) continue;
-            final Tile tile = u.getTile();
-            if (tile == here) {
-                waited = 0;
-                return false;
-            }
-            coming |= tile != null && tile.getDistanceTo(here) <= ESCORT_RANGE;
+                <= unit.getMovesLeft() / 3) || !isEscortComing(waited)) {
+            return false;
         }
-        return coming && ++waited <= PATIENCE / 2;
+        waited++;
+        return true;
     }
 
     private Mission giveUp(LogBuilder lb, String reason) {

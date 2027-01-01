@@ -421,4 +421,32 @@ public class ServerColonyTest extends FreeColTestCase {
                      0, colony.getOwner().getModelMessages().size());
     }
     */
+
+    /**
+     * A colonist put to work without input goods, starts when they arrive.
+     */
+    public void testWorkWithoutInput() {
+        final Game game = ServerTestHelper.startServerGame(getTestMap(true));
+        final Colony colony = getStandardColony(2);
+        final Building smith = colony.getBuilding(spec()
+            .getBuildingType("model.building.blacksmithHouse"));
+        final GoodsType ore = spec().getGoodsType("model.goods.ore");
+        final GoodsType tools = spec().getGoodsType("model.goods.tools");
+        final Unit unit = colony.getUnitList().get(0);
+        colony.removeGoods(ore);
+        unit.setLocation(smith);
+        assertEquals(tools, unit.getWorkType());
+        assertTrue(smith.produces(tools));
+        assertEquals(0, colony.getNetProductionOf(tools));
+        colony.addGoods(ore, 50);
+        assertTrue(colony.getNetProductionOf(tools) > 0);
+
+        // An older save, or a forest that was cleared: put right next turn.
+        unit.setWorkType(spec().getGoodsType("model.goods.fish"));
+        smith.setProductionType(null);
+        assertEquals(0, colony.getNetProductionOf(tools));
+        ServerTestHelper.newTurn();
+        assertEquals(tools, unit.getWorkType());
+        assertTrue(colony.getGoodsCount(tools) > 0);
+    }
 }

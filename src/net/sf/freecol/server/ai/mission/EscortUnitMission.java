@@ -115,6 +115,8 @@ public final class EscortUnitMission extends Mission {
         final Tile tile = unit.getTile();
         return (tile == null)
             ? "target-not-on-map"
+            : (unit.isOnCarrier() && TreasureFleetMission.isTreasure(unit))
+            ? "target-shipped"
             : (aiUnit.getUnit().getOwner() != unit.getOwner())
             ? Mission.TARGETOWNERSHIP
             : (aiUnit.getUnit().isNaval() != unit.isNaval())

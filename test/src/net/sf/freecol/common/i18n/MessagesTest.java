@@ -247,27 +247,22 @@ public class MessagesTest extends FreeColTestCase {
     }
 
     public void testReplaceArbitraryTag() {
-        final String testKey = "model.player.startGame";
-        StringTemplate template = StringTemplate.template(testKey)
-            .add("%direction%", "east");
-        String expected = "After months at sea, you have finally arrived off the "
-            + "coast of an unknown continent. Sail eastward in order to discover "
-            + "the New World and to claim it for the Crown.";
-        assertEquals(expected, Messages.message(template));
+        final String testKey = "some.direction";
+        String mapping = testKey + "=Sail {{tag:%direction%|west=westward"
+            + "|east=eastward|default=into the wind}} to the coast.";
+        try {
+            Messages.loadMessages(new ByteArrayInputStream(mapping.getBytes()));
+        } catch (IOException ioe) { fail(); }
 
-        template = StringTemplate.template(testKey)
-            .add("%direction%", "west");
-        expected = "After months at sea, you have finally arrived off the "
-            + "coast of an unknown continent. Sail westward in order to discover "
-            + "the New World and to claim it for the Crown.";
-        assertEquals(expected, Messages.message(template));
-
-        template = StringTemplate.template(testKey)
-            .add("%direction%", "whatever");
-        expected = "After months at sea, you have finally arrived off the "
-            + "coast of an unknown continent. Sail into the wind in order to discover "
-            + "the New World and to claim it for the Crown.";
-        assertEquals(expected, Messages.message(template));
+        assertEquals("Sail eastward to the coast.",
+            Messages.message(StringTemplate.template(testKey)
+                .add("%direction%", "east")));
+        assertEquals("Sail westward to the coast.",
+            Messages.message(StringTemplate.template(testKey)
+                .add("%direction%", "west")));
+        assertEquals("Sail into the wind to the coast.",
+            Messages.message(StringTemplate.template(testKey)
+                .add("%direction%", "whatever")));
     }
 
     public void testReplaceChoicesPlural() {
@@ -484,11 +479,11 @@ public class MessagesTest extends FreeColTestCase {
 
         // Indian Braves
         unit = new ServerUnit(game, null, sioux, brave, defaultRole);
-        assertEquals("Brave",
+        assertEquals("Native",
             unit.getDescription());
-        assertEquals("Sioux Brave",
+        assertEquals("Sioux Native",
             unit.getDescription(UnitLabelType.NATIONAL));
-        assertEquals("Sioux Brave",
+        assertEquals("Sioux Native",
             unit.getDescription(UnitLabelType.FULL));
 
         unit.changeRole(armedBraveRole, 1);
@@ -642,5 +637,17 @@ public class MessagesTest extends FreeColTestCase {
             unit.getDescription(UnitLabelType.NATIONAL));
         assertEquals("Santa Maria (Dutch Caravel)",
             unit.getDescription(UnitLabelType.FULL));
+    }
+
+    /** A country name can be a complete text itself: after independence. */
+    public void testCountryOfTemplate() {
+        final StringTemplate country = StringTemplate.template("countryName")
+            .add("%nation%", "model.nation.french.name");
+        final String plain = Messages.message(country);
+        assertFalse(plain, plain.isEmpty() || plain.contains("%"));
+        final String war = Messages.message(StringTemplate
+            .template("model.historyEventType.declareWar.description")
+            .addStringTemplate("%nation%", country));
+        assertTrue(war, war.contains(plain));
     }
 }

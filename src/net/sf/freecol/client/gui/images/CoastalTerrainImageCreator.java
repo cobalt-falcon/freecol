@@ -111,6 +111,31 @@ public final class CoastalTerrainImageCreator {
         return tile != null && tile.getType() != null && tile.isExplored() && state(tile).coastal;
     }
 
+    /** Identifies the shape of the coast on a tile. */
+    public String getShapeKey(Tile tile) {
+        return Long.toHexString(state(tile).fingerprint);
+    }
+
+    /**
+     * How much of each pixel of a coastal tile is ground, inland of the
+     * beach: the soil of {@link #compose}, for what lies on the ground.
+     */
+    public float[] getSoil(Tile tile) {
+        final State s = state(tile);
+        final Dimension size = lib.getTileSize();
+        final int w = size.width, h = size.height;
+        final int phaseU = Math.floorMod(tile.getX() + (tile.getY() + 1) / 2, 4);
+        final int phaseV = Math.floorMod(-tile.getX() + tile.getY() / 2, 4);
+        final float[] soil = new float[w * h];
+        for (int y = 0; y < h; y++) for (int x = 0; x < w; x++) {
+            final float u = (x + .5f) / w + (y + .5f) / h - .5f;
+            final float v = -(x + .5f) / w + (y + .5f) / h + .5f;
+            soil[y * w + x] = smooth(0.50f, 0.65f,
+                density(s.land, u, v) + warp(phaseU + u, phaseV + v));
+        }
+        return soil;
+    }
+
     public BufferedImage getImage(Tile tile, long ticks) {
         if (tile == null || tile.getType() == null || !tile.isExplored()) return null;
         final State s = state(tile);

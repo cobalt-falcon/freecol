@@ -25,6 +25,9 @@ import javax.xml.stream.XMLStreamException;
 
 import net.sf.freecol.common.io.FreeColXMLReader;
 import net.sf.freecol.common.io.FreeColXMLWriter;
+import net.sf.freecol.common.model.Market;
+import net.sf.freecol.common.model.Player;
+import net.sf.freecol.common.model.GoodsContainer;
 import net.sf.freecol.common.model.Colony;
 import static net.sf.freecol.common.model.Constants.*;
 import net.sf.freecol.common.model.Europe;
@@ -193,6 +196,32 @@ public final class AIGoods extends TransportableAIObject {
                 + " off of " + carrier + " at " + carrier.getLocation());
         }   
         return result;
+    }
+
+    /**
+     * Are there too few of these goods to cross the ocean for?
+     *
+     * @return True if they had better wait, or go along with others.
+     */
+    public boolean isSmallLoad() {
+        return destination instanceof Europe
+            && goods.getLocation() instanceof Colony
+            && goods.getAmount() < GoodsContainer.CARGO_SIZE / 2;
+    }
+
+    /**
+     * How well do these goods fill a hold on the way to Europe?
+     *
+     * @return A factor for the value, 1.0 for a full hold of ordinary goods.
+     */
+    public double getLoadFactor() {
+        final Player player = goods.getOwner();
+        final Market market = (player == null) ? null : player.getMarket();
+        if (!(destination instanceof Europe) || market == null) return 1.0;
+        final int price = market.getPaidForSale(goods.getType());
+        return Math.min(goods.getAmount(), GoodsContainer.CARGO_SIZE)
+            / (double)GoodsContainer.CARGO_SIZE
+            * Math.max(0.5, Math.min(1.5, price / 6.0));
     }
 
 

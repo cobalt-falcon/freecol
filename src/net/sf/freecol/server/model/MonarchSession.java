@@ -98,6 +98,9 @@ public class MonarchSession extends Session {
             if (result == null) {
                 serverPlayer.ignoreMercenaries(cs);
             } else if (result) {
+                // Hessians are paid directly, royal troops through the crown.
+                if (action == MonarchAction.MONARCH_MERCENARIES
+                    && serverPlayer.checkGold(price)) serverPlayer.payCrown(price);
                 serverPlayer.csAddMercenaries(mercenaries, price, null, cs);
             }
             break;

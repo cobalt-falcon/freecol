@@ -10,7 +10,26 @@ import java.util.stream.Collectors;
 public final class ModManifest {
     public static final String ATTRIBUTE = "modManifest";
 
+    /** Mods that became a part of the game itself; older saves name them. */
+    private static final Set<String> IN_BASE = Set.of("frontier"); // 1.3.0alpha6
+
     private ModManifest() {}
+
+    /**
+     * Did a mod become a part of the game, so that it is not needed?
+     *
+     * @param id The identifier of the mod.
+     * @return True unless a mod of that name is installed after all.
+     */
+    public static boolean isInBase(String id) {
+        return IN_BASE.contains(id) && FreeColModFile.getFreeColModFile(id) == null;
+    }
+
+    /** The requirements of a manifest without what is part of the game now. */
+    private static String[] items(String manifest) {
+        return java.util.Arrays.stream(manifest.split(","))
+            .filter(item -> !isInBase(item.split("@")[0])).toArray(String[]::new);
+    }
 
     public static boolean validToken(String value) {
         return value != null && value.matches("[A-Za-z0-9][A-Za-z0-9_.-]{0,127}");
@@ -35,6 +54,22 @@ public final class ModManifest {
         }
     }
 
+    /**
+     * Name the mods that took the place of older ones.
+     *
+     * @param manifest The manifest of a saved game or map.
+     * @return The manifest with every replaced mod by its present name.
+     */
+    public static String current(String manifest) {
+        validate(manifest);
+        if (manifest == null || manifest.isEmpty()) return manifest;
+        return java.util.Arrays.stream(items(manifest)).map(item -> {
+                FreeColModFile mod = FreeColModFile.getFreeColModFile(item.split("@")[0]);
+                return (mod != null && mod.replaces(item))
+                    ? mod.getId() + "@" + mod.getVersion() : item;
+            }).distinct().collect(Collectors.joining(","));
+    }
+
     /** Resolve everything before changing the client's active resources. */
     public static List<FreeColModFile> resolve(String manifest) {
         List<String> problems = problems(manifest);
@@ -43,7 +78,7 @@ public final class ModManifest {
         }
         List<FreeColModFile> result = new ArrayList<>();
         if (manifest == null || manifest.isEmpty()) return result;
-        for (String item : manifest.split(",")) {
+        for (String item : items(manifest)) {
             result.add(FreeColModFile.getFreeColModFile(item.split("@")[0]));
         }
         return result;
@@ -60,7 +95,7 @@ public final class ModManifest {
         validate(manifest);
         List<String> result = new ArrayList<>();
         if (manifest == null || manifest.isEmpty()) return result;
-        for (String item : manifest.split(",")) {
+        for (String item : items(manifest)) {
             String[] parts = item.split("@");
             FreeColModFile mod = FreeColModFile.getFreeColModFile(parts[0]);
             if (mod == null) {
@@ -76,6 +111,7 @@ public final class ModManifest {
                         "%mod% can not be read.", "%mod%", parts[0]));
                 continue;
             }
+            if (onDisk.replaces(item)) continue;
             if (!parts[0].equals(onDisk.getId())) {
                 result.add(text("mods.problem.changed",
                         "%mod%: the installed mod has another identifier.",

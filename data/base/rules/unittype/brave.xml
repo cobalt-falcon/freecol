@@ -2,7 +2,7 @@
 <!-- One rules type per file; see data/base/how-to.md, "Rules folders". -->
 <unit-types>
   <unit-type id="model.unit.brave"
-             offence="1" defence="1"
+             offence="0" defence="1"
              default-unit="true" movement="3" line-of-sight="1" space="1"
              hit-points="5">
     <required-ability id="model.ability.native"/>

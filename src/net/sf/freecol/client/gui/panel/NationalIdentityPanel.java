@@ -19,6 +19,7 @@ import javax.swing.event.DocumentEvent;
 import javax.swing.event.DocumentListener;
 import net.miginfocom.swing.MigLayout;
 import net.sf.freecol.client.FreeColClient;
+import net.sf.freecol.client.gui.dialog.NewLandDialog;
 import net.sf.freecol.client.gui.ImageLibrary;
 import net.sf.freecol.client.gui.PreparedImageIcon;
 import net.sf.freecol.client.gui.images.HeraldryRenderer;
@@ -84,6 +85,8 @@ public final class NationalIdentityPanel extends FreeColPanel {
         title.setForeground(ACTIVE);
         add(title);
         country = new JTextField(initial.countryName, 18); nationality = new JTextField(initial.nationName, 18);
+        country.setName("nationalIdentity.countryName"); nationality.setName("nationalIdentity.nationName");
+        NewLandDialog.followName(player.getNationId(), country, nationality);
         for (JTextField field : new JTextField[] { country, nationality }) {
             field.setForeground(CREAM); field.setCaretColor(CREAM);
         }

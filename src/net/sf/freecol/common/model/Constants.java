@@ -95,6 +95,7 @@ public interface Constants {
     public static enum ArmedUnitSettlementAction {
         SETTLEMENT_ATTACK,
         SETTLEMENT_TRIBUTE,
+        SETTLEMENT_TRADE,
     }
 
     /** Actions when dealing with a boycott. */
@@ -140,24 +141,4 @@ public interface Constants {
 
     /** Price used to denote claiming land by stealing it. */
     public static final int STEAL_LAND = -1;
-
-    /** Choice of sales action at a native settlement. */
-    public static enum TradeAction {
-        BUY,
-        SELL,
-        GIFT
-    }
-
-    /** Actions when buying from the natives. */
-    public static enum TradeBuyAction {
-        BUY,
-        HAGGLE
-    }
-
-    /** Actions when selling to the natives. */
-    public static enum TradeSellAction {
-        SELL,
-        HAGGLE,
-        GIFT
-    }
 }

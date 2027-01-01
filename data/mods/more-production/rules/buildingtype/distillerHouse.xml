@@ -1,0 +1,40 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<building-types>
+  <!-- Grain as well as sugar.  Only food that is left over is used, after the
+       people have eaten and the horses have had their share (priority). -->
+  <building-type id="model.building.distillerHouse" preserve="true"
+                 priority="690">
+    <production>
+      <input goods-type="model.goods.food" value="3"/>
+      <output goods-type="model.goods.spirits" value="3"/>
+    </production>
+    <modifier id="model.modifier.consumeOnlySurplusProduction"
+              type="multiplicative" value="1">
+      <scope type="model.goods.food"/>
+    </modifier>
+  </building-type>
+  <building-type id="model.building.rumDistillery" preserve="true"
+                 upgrades-from="model.building.distillerHouse"
+                 priority="690">
+    <production>
+      <input goods-type="model.goods.food" value="6"/>
+      <output goods-type="model.goods.spirits" value="6"/>
+    </production>
+    <modifier id="model.modifier.consumeOnlySurplusProduction"
+              type="multiplicative" value="1">
+      <scope type="model.goods.food"/>
+    </modifier>
+  </building-type>
+  <building-type id="model.building.rumFactory" preserve="true"
+                 upgrades-from="model.building.rumDistillery" required-population="8"
+                 priority="690">
+    <production>
+      <input goods-type="model.goods.food" value="6"/>
+      <output goods-type="model.goods.spirits" value="9"/>
+    </production>
+    <modifier id="model.modifier.consumeOnlySurplusProduction"
+              type="multiplicative" value="1">
+      <scope type="model.goods.food"/>
+    </modifier>
+  </building-type>
+</building-types>

@@ -131,6 +131,7 @@ public class MissionAssignmentTest extends FreeColTestCase {
         Tile braveUnitTile = map.getTile(9, 8);;
 
         Unit brave = new ServerUnit(game, braveUnitTile, incaPlayer, braveType);
+        brave.setRole(spec().getRole("model.role.nativeWarrior"));
         Unit soldier = new ServerUnit(game, dutchUnitTile, dutchPlayer, veteranType);
 
         Player.makeContact(incaPlayer, dutchPlayer);
@@ -213,6 +214,7 @@ public class MissionAssignmentTest extends FreeColTestCase {
             assertNotNull("Got null while getting the camps units", brave);
             AIUnit aiUnit = aiMain.getAIUnit(brave);
             assertNotNull("Couldnt get the ai object for the brave", aiUnit);
+            brave.setRole(spec().getRole("model.role.nativeWarrior"));
             new UnitWanderHostileMission(aiMain, aiUnit);
             assertTrue("Should be UnitWanderHostileMission", 
                 aiUnit.hasMission(UnitWanderHostileMission.class));

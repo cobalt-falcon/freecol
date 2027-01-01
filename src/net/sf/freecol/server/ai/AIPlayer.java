@@ -44,17 +44,19 @@ import net.sf.freecol.common.model.GoodsType;
 import net.sf.freecol.common.model.Market;
 import net.sf.freecol.common.model.Monarch.MonarchAction;
 import net.sf.freecol.common.model.NationSummary;
-import net.sf.freecol.common.model.NativeTrade;
-import net.sf.freecol.common.model.NativeTrade.NativeTradeAction;
 import net.sf.freecol.common.model.Player;
 import net.sf.freecol.common.model.Region;
 import net.sf.freecol.common.model.Stance;
 import net.sf.freecol.common.model.Tile;
+import net.sf.freecol.common.model.TradeTalk;
 import net.sf.freecol.common.model.Unit;
 import net.sf.freecol.common.networking.Connection;
 import static net.sf.freecol.common.util.CollectionUtils.*;
+import static net.sf.freecol.common.util.RandomUtils.*;
 import net.sf.freecol.common.util.LogBuilder;
 import net.sf.freecol.common.util.Utils;
+import net.sf.freecol.server.ai.mission.IndianTradeMission;
+import net.sf.freecol.server.model.NativeHelp;
 import net.sf.freecol.server.model.ServerPlayer;
 import net.sf.freecol.server.networking.DummyConnection;
 
@@ -412,6 +414,62 @@ public abstract class AIPlayer extends AIObject {
     }
 
     /**
+     * Handle what is said in a talk about trade between Europeans and
+     * natives.  The natives are only told when their trader is ready.
+     *
+     * @param talk The {@code TradeTalk} with the answer of the natives.
+     */
+    public void tradeTalkHandler(TradeTalk talk) {
+        final TradeTalk.Answer answer = talk.getAnswer();
+        if (talk.getTalker() != getPlayer()) { // Our trader can go home
+            final AIUnit aiUnit = getAIUnit(talk.getUnit());
+            final IndianTradeMission mission = (aiUnit == null) ? null
+                : aiUnit.getMission(IndianTradeMission.class);
+            if (mission != null && answer.isEnd()) mission.setOver();
+            return;
+        }
+        if (answer.isEnd()) return;
+        final TradeTalk.Action action = answerTradeTalk(talk);
+        invoke(() -> {
+                AIMessage.askTradeTalk(this, action, talk);
+            });
+    }
+
+    /**
+     * Handle a native nation that is attacked and asks us for help.
+     *
+     * @param natives The native {@code Player} that asks.
+     * @param enemy Their attacker.
+     * @param offer What they offer.
+     */
+    public void nativeHelpHandler(Player natives, Player enemy,
+                                  TradeTalk.Side offer) {
+        final int chance = NativeHelp.getChance(getPlayer(), natives, enemy,
+            NativeHelp.getValue(getPlayer(), offer));
+        final boolean accept = randomInt(logger, "Help natives", getAIRandom(),
+                                         100) < chance;
+        logger.fine(getPlayer().getName() + " asked for help by "
+            + natives.getName() + ", chance " + chance + ": " + accept);
+        invoke(() -> {
+                AIMessage.askNativeHelp(this, natives, enemy, offer, accept);
+            });
+    }
+
+    /**
+     * What do we say to natives in a talk about trade?
+     *
+     * @param talk The {@code TradeTalk}, to update with the offer.
+     * @return The {@code TradeTalk.Action} to take.
+     */
+    protected TradeTalk.Action answerTradeTalk(TradeTalk talk) {
+        return (talk.getAnswer() == TradeTalk.Answer.VISIT
+            && IndianTradeMission.isAcceptable((Colony)talk.getSettlement(),
+                first(talk.getTheirs().getGoods()),
+                first(talk.getOurs().getGoods())))
+            ? TradeTalk.Action.OFFER : TradeTalk.Action.LEAVE;
+    }
+
+    /**
      * Handle a looting.
      *
      * @param unit The looting {@code Unit}.
@@ -475,19 +533,6 @@ public abstract class AIPlayer extends AIObject {
         getPlayer().putNationSummary(other, ns);
         logger.info("Updated nation summary of " + other.getSuffix()
             + " for AI " + player.getSuffix());
-    }
-
-    /**
-     * Handle a native trade.
-     *
-     * @param action The {@code NativeTradeAction} to perform.
-     * @param nt The {@code NativeTrade} itself.
-     */
-    public void nativeTradeHandler(NativeTradeAction action, NativeTrade nt) {
-        invoke(() -> {
-                NativeTradeAction result = handleTrade(action, nt);
-                AIMessage.askNativeTrade(this, result, nt);
-            });
     }
 
     /**
@@ -591,15 +636,6 @@ public abstract class AIPlayer extends AIObject {
         return TradeStatus.REJECT_TRADE;
     }
 
-    /**
-     * Handle a native trade request.
-     *
-     * @param action The {@code NativeTradeAction} to perform.
-     * @param nt The {@code NativeTrade} to handle.
-     * @return The action in response.
-     */
-    public abstract NativeTradeAction handleTrade(NativeTradeAction action,
-                                                  NativeTrade nt);
     
     /**
      * Decides to accept a tax raise or not.

@@ -151,7 +151,8 @@ public class MissionaryMessage extends AttributeMessage {
         ChangeSet cs = (denounce)
             ? igc(freeColServer).denounceMission(serverPlayer, unit, is)
             : igc(freeColServer).establishMission(serverPlayer, unit, is);
-        serverPlayer.csShowEvent("enteringNativeVillage", is.getName(), cs);
+        serverPlayer.csShowEvent("enteringNativeVillage", is.getName(),
+            is.getOwner(), cs);
         return cs;
     }
 }

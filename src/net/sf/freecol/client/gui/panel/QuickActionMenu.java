@@ -234,7 +234,7 @@ public final class QuickActionMenu extends JPopupMenu {
 
         boolean added = false;
         for (Unit unit : transform(loc.getUnitList(), u ->
-                (u.isCarrier() && u.canCarryUnits() && u.canAdd(tempUnit)
+                (u.isCarrier() && u.canCarryUnits() && u.canAddPart(tempUnit)
                     && tempUnit.getLocation() != u))) {
             StringTemplate template
                 = StringTemplate.template("quickActionMenu.board")
@@ -567,6 +567,21 @@ public final class QuickActionMenu extends JPopupMenu {
                         .checkCashInTreasureTrain(tempUnit);
                 });
             menuItem.setEnabled(true);
+            this.add(menuItem);
+        }
+
+        if (tempUnit.canCarryTreasure()) {
+            menuItem = Utility.localizedMenuItem("splitTreasureAction.name");
+            menuItem.addActionListener((ActionEvent ae) -> {
+                    freeColClient.getInGameController().splitTreasure(tempUnit);
+                });
+            menuItem.setEnabled(tempUnit.canSplitTreasure());
+            this.add(menuItem);
+            menuItem = Utility.localizedMenuItem("mergeTreasureAction.name");
+            menuItem.addActionListener((ActionEvent ae) -> {
+                    freeColClient.getInGameController().mergeTreasure(tempUnit);
+                });
+            menuItem.setEnabled(tempUnit.getTreasuresHere().size() > 1);
             this.add(menuItem);
         }
 

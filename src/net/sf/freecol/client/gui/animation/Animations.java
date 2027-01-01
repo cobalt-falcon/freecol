@@ -24,7 +24,6 @@ import java.util.List;
 import java.util.logging.Logger;
 
 import net.sf.freecol.client.FreeColClient;
-import net.sf.freecol.client.gui.ImageLibrary;
 import net.sf.freecol.common.model.Direction;
 import net.sf.freecol.common.model.Tile;
 import net.sf.freecol.common.model.Unit;
@@ -64,19 +63,6 @@ public class Animations {
     }
     
     /**
-     * Get the base resource identifier for an attack animation.
-     *
-     * @param unit The attacking {@code Unit}.
-     * @return The resource base exclusive of direction.
-     */
-    private static String getAttackAnimationBase(Unit unit) {
-        String roleStr = (unit.hasDefaultRole()) ? ""
-            : "." + unit.getRoleSuffix();
-        return "animation.unit." + unit.getType().getId() + roleStr
-            + ".attack.";
-    }
-        
-    /**
      * Collection animations for a unit attack.
      * 
      * @param freeColClient The enclosing {@code FreeColClient}.
@@ -101,31 +87,13 @@ public class Animations {
         }
 
         if (freeColClient.getAnimationSpeed(attacker.getOwner()) > 0) {
-            Animation a = ImageLibrary.usesCurrentUnitSprite(attacker)
-                ? new UnitCombatAnimation(attacker, attackerTile, dirn, scale)
-                : UnitImageAnimation.build(attacker, attackerTile, dirn,
-                    getAttackAnimationBase(attacker), scale);
-            if (a == null) {
-                logger.warning("No attack animation for: "
-                    + attacker + " (" + dirn + ")");
-            } else {
-                ret.add(a);
-            }
+            ret.add(new UnitCombatAnimation(attacker, attackerTile, dirn, scale));
         }
 
         if (!success
             && freeColClient.getAnimationSpeed(defender.getOwner()) > 0) {
             Direction revd = dirn.getReverseDirection();
-            Animation a = ImageLibrary.usesCurrentUnitSprite(defender)
-                ? new UnitCombatAnimation(defender, defenderTile, revd, scale)
-                : UnitImageAnimation.build(defender, defenderTile, revd,
-                    getAttackAnimationBase(defender), scale);
-            if (a == null) {
-                logger.warning("No attack animation for: "
-                    + defender + " (" + revd + ")");
-            } else {
-                ret.add(a);
-            }
+            ret.add(new UnitCombatAnimation(defender, defenderTile, revd, scale));
         }
 
         return ret;

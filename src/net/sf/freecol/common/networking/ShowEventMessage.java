@@ -39,6 +39,7 @@ public class ShowEventMessage extends AttributeMessage {
     public static final String TAG = "showEvent";
     private static final String EVENT_TAG = "event";
     private static final String NAME_TAG = "name";
+    private static final String NATION_TAG = "nation";
 
 
     /**
@@ -46,10 +47,13 @@ public class ShowEventMessage extends AttributeMessage {
      *
      * @param event The event name.
      * @param name An optional name for the header, or null.
+     * @param nation The short id of the other nation concerned, for its
+     *     own picture, or null.
      */
-    public ShowEventMessage(String event, String name) {
+    public ShowEventMessage(String event, String name, String nation) {
         super(TAG, EVENT_TAG, event);
         if (name != null) setStringAttribute(NAME_TAG, name);
+        if (nation != null) setStringAttribute(NATION_TAG, nation);
     }
 
     /**
@@ -61,7 +65,7 @@ public class ShowEventMessage extends AttributeMessage {
      */
     public ShowEventMessage(Game game, FreeColXMLReader xr)
         throws XMLStreamException {
-        super(TAG, xr, EVENT_TAG, NAME_TAG);
+        super(TAG, xr, EVENT_TAG, NAME_TAG, NATION_TAG);
     }
 
 
@@ -79,6 +83,7 @@ public class ShowEventMessage extends AttributeMessage {
     @Override
     public void clientHandler(FreeColClient freeColClient) {
         igc(freeColClient).showEventHandler(getStringAttribute(EVENT_TAG),
-                                            getStringAttribute(NAME_TAG));
+                                            getStringAttribute(NAME_TAG),
+                                            getStringAttribute(NATION_TAG));
     }
 }

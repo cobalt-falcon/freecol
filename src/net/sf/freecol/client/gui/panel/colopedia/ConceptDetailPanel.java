@@ -95,6 +95,7 @@ public class ConceptDetailPanel extends FreeColPanel
         "efficiency",
         "education",
         "fortification",
+        "roads",
         "independence",
         "ref",
         "interventionForce"

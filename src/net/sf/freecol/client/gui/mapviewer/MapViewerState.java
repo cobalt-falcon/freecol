@@ -21,6 +21,7 @@ package net.sf.freecol.client.gui.mapviewer;
 
 import java.awt.event.ActionListener;
 import java.util.List;
+import java.util.Set;
 
 import net.sf.freecol.client.gui.GUI.ViewMode;
 import net.sf.freecol.client.gui.SwingGUI;
@@ -158,6 +159,19 @@ public final class MapViewerState {
         this.rangedAttackMode = false;
         return true;
     }
+
+    /** The tiles to choose from, or null. */
+    private Set<Tile> choice = null;
+
+    /** @return The tiles the player chooses from, or null. */
+    public Set<Tile> getChoice() { return this.choice; }
+
+    /**
+     * Set the tiles the player chooses from.
+     *
+     * @param choice The {@code Tile}s, or null for none.
+     */
+    public void setChoice(Set<Tile> choice) { this.choice = choice; }
 
     /**
      * Get the current goto path.

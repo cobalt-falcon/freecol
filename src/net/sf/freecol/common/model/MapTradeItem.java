@@ -115,7 +115,7 @@ public class MapTradeItem extends TradeItem {
     public boolean isValid() {
         final Player source = getSource(), destination = getDestination();
         return source != null && destination != null && source != destination
-            && source.isEuropean() && destination.isEuropean();
+            && (source.isEuropean() || destination.isEuropean());
     }
 
     /**

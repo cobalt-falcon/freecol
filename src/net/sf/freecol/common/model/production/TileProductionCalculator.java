@@ -182,6 +182,9 @@ public class TileProductionCalculator {
                 unitType.getModifiers(goodsType.getId(), tile.getType(), turn),
                 ((owner == null) ? null
                     : owner.getModifiers(goodsType.getId(), unitType, turn)),
+                // Without an owner this is what the land can yield, apart
+                // from the time of the year.
+                ((owner == null) ? null : tile.getSeasonModifiers(goodsType)),
                 ProductionUtils.getRebelProductionModifiersForTile(tile, colonyProductionBonus, goodsType, unitType));
     }
 
@@ -198,6 +201,7 @@ public class TileProductionCalculator {
             return Stream.<Modifier>empty();
         }
         return concat(tile.getProductionModifiers(goodsType, null),
+                ((owner == null) ? null : tile.getSeasonModifiers(goodsType)),
                 ProductionUtils.getRebelProductionModifiersForTile(tile, colonyProductionBonus, goodsType, null)
                 // This does not seem to influence center tile production, but was present in the old code.
                 //colony.getModifiers(id, null, turn),

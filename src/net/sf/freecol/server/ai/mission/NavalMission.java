@@ -61,6 +61,19 @@ import net.sf.freecol.server.ai.EuropeanAIPlayer;
  */
 public final class NavalMission extends Mission {
 
+    /** The chance to win that is enough to attack a treasure fleet. */
+    private static final double TREASURE_ODDS = 0.35;
+
+    /** The turns to go on after a treasure fleet that is out of sight. */
+    private static final int PURSUIT = 4;
+
+    /** Pirates risk more for treasure, and do not give up so soon. */
+    private static final double PIRATE_TREASURE_ODDS = 0.2;
+    private static final int PIRATE_PURSUIT = 8;
+
+    /** The turns that the target is out of sight. */
+    private int lost = 0;
+
     public static final String TAG = "navalMission";
 
     /** The tag for this mission. */
@@ -186,6 +199,44 @@ public final class NavalMission extends Mission {
     }
 
     /**
+     * Is this ship after a treasure fleet that it just lost sight of?
+     * There is only one place where that is going.
+     *
+     * @return True to go on.
+     */
+    public boolean isPursuing() {
+        if (!(target instanceof Unit)
+            || lost >= ((getEuropeanAIPlayer().isPirate()) ? PIRATE_PURSUIT
+                : PURSUIT)) return false;
+        final Unit unit = getUnit(), prey = (Unit)target;
+        final Tile tile = prey.getTile();
+        return !prey.isDisposed() && tile != null && !tile.isLand()
+            && !unit.getOwner().canSee(tile) && mayAttack(unit, prey)
+            && any(prey.getUnits(), TreasureFleetMission::isTreasure);
+    }
+
+    /**
+     * Is the chance to beat an enemy ship good enough to attack it?
+     * There is less to fear from a merchant, and a treasure fleet is worth
+     * a risk, also to beat its escort.
+     *
+     * @param aip The owner of the ship.
+     * @param ship The attacking {@code Unit}.
+     * @param enemy The {@code Unit} that defends.
+     * @return True if it should attack.
+     */
+    public static boolean isWorthAttacking(EuropeanAIPlayer aip, Unit ship,
+                                           Unit enemy) {
+        double enough = aip.getBattleOdds(enemy);
+        if (!enemy.isOffensiveUnit()) enough = Math.min(enough, 0.5);
+        if (TreasureFleetMission.isTreasureFleet(ship, enemy.getTile())) {
+            enough = Math.min(enough, (aip.isPirate())
+                ? PIRATE_TREASURE_ODDS : TREASURE_ODDS);
+        }
+        return getWinOdds(ship, enemy) >= enough;
+    }
+
+    /**
      * Find the best enemy ship to attack this turn.
      *
      * @return The {@code Unit} to attack, or null if none.
@@ -200,15 +251,13 @@ public final class NavalMission extends Mission {
                 unit.getMovesLeft() / SEA_MOVES)) {
             final Unit enemy = getEnemyShip(unit, t);
             if (enemy == null) continue;
+            if (!isWorthAttacking(aip, unit, enemy)) continue;
             final double odds = getWinOdds(unit, enemy);
-            final double enough = aip.getBattleOdds(enemy);
-            // There is less to fear from a merchant.
-            if (odds < ((enemy.isOffensiveUnit()) ? enough
-                    : Math.min(enough, 0.5))) continue;
             // A loaded ship is the better catch.
             final double value = odds + 0.2 * Math.min(5,
                 enemy.getVisibleGoodsCount() + enemy.getUnitCount())
-                + ((aip.isPirate() && !enemy.isOffensiveUnit()) ? 0.3 : 0.0);
+                + ((aip.isPirate() && !enemy.isOffensiveUnit()) ? 0.3 : 0.0)
+                + ((TreasureFleetMission.isTreasureFleet(unit, t)) ? 3.0 : 0.0);
             if (value > bestValue && isWithinReach(t)) {
                 best = enemy;
                 bestValue = value;
@@ -227,6 +276,8 @@ public final class NavalMission extends Mission {
         final Unit unit = getUnit();
         final Player player = unit.getOwner();
         if (!getEuropeanAIPlayer().isPirate() || !unit.hasTile()
+            || (target instanceof Unit && TreasureFleetMission
+                .isTreasureFleet(unit, ((Unit)target).getTile()))
             || !any(unit.getTile().getSurroundingTiles(1, DANGER_RANGE), t ->
                 !t.isLand() && player.canSee(t) && any(t.getUnits(), u ->
                     u.isNaval() && u.isOffensiveUnit() && !player.owns(u)
@@ -264,12 +315,37 @@ public final class NavalMission extends Mission {
         }
         final Colony colony = (Colony)target;
         if (unit.getOwner().owns(colony)) return colony;
+        if (!colony.getTile().isExploredBy(unit.getOwner())) {
+            return findFrontier(colony.getTile());
+        }
         final List<Tile> tiles = getBlockadeTiles(unit, colony);
         final Tile here = unit.getTile();
         if (here == null) return first(tiles);
         if (tiles.contains(here)) return here;
         return minimize(tiles, Comparator.comparingInt((Tile t) ->
                 here.getDistanceTo(t) + 3 * t.getUnitCount()));
+    }
+
+    /**
+     * Find where to go on exploring, to get to a place that we do not know.
+     *
+     * @param goal The {@code Tile} to find.
+     * @return The best known sea {@code Tile} next to an unknown one, or
+     *     null if none.
+     */
+    private Tile findFrontier(Tile goal) {
+        final Unit unit = getUnit();
+        final Player player = unit.getOwner();
+        final Tile here = (unit.hasTile()) ? unit.getTile()
+            : (unit.getFullEntryLocation() instanceof Tile)
+            ? (Tile)unit.getFullEntryLocation() : null;
+        return minimize(getGame().getMap().getTileList(t ->
+                !t.isLand() && t.isExploredBy(player) && t.isHighSeasConnected()
+                    && any(t.getSurroundingTiles(1, 1), n ->
+                        !n.isExploredBy(player))),
+            Comparator.comparingInt((Tile t) -> 2 * t.getDistanceTo(goal)
+                    + ((here == null) ? 0 : t.getDistanceTo(here)))
+                .thenComparing(Tile::getId));
     }
 
     /**
@@ -356,7 +432,8 @@ public final class NavalMission extends Mission {
      */
     @Override
     public String invalidReason() {
-        return invalidMissionReason(getAIUnit(), getTarget());
+        final String reason = invalidMissionReason(getAIUnit(), getTarget());
+        return ("target-lost".equals(reason) && isPursuing()) ? null : reason;
     }
 
     /**
@@ -372,6 +449,7 @@ public final class NavalMission extends Mission {
         final Unit unit = getUnit();
         if (unit.isAtSea()) return lbAt(lb);
 
+        lost = (isPursuing()) ? lost + 1 : 0;
         final Unit prey = findPrey();
         final Location refuge = (prey == null) ? findRefuge() : null;
         final Location station = (prey != null) ? prey.getTile()
@@ -399,10 +477,8 @@ public final class NavalMission extends Mission {
             final Tile next = (path == null || path.next == null) ? null
                 : path.next.getTile();
             final Unit enemy = getEnemyShip(unit, next);
-            if (enemy != null && getWinOdds(unit, enemy)
-                >= ((enemy.isOffensiveUnit())
-                    ? getEuropeanAIPlayer().getBattleOdds(enemy)
-                    : Math.min(0.5, getEuropeanAIPlayer().getBattleOdds()))) {
+            if (enemy != null
+                && isWorthAttacking(getEuropeanAIPlayer(), unit, enemy)) {
                 final Direction d = unit.getTile().getDirection(next);
                 AIMessage.askAttack(aiUnit, d);
                 return lbAttack(lb, enemy);
@@ -418,6 +494,7 @@ public final class NavalMission extends Mission {
     // Serialization
 
     private static final String TARGET_TAG = "target";
+    private static final String LOST_TAG = "lost";
 
 
     /**
@@ -430,6 +507,8 @@ public final class NavalMission extends Mission {
         if (target != null) {
             xw.writeAttribute(TARGET_TAG, target.getId());
         }
+
+        xw.writeAttribute(LOST_TAG, lost);
     }
 
     /**
@@ -440,6 +519,8 @@ public final class NavalMission extends Mission {
         super.readAttributes(xr);
 
         target = xr.getLocationAttribute(getGame(), TARGET_TAG, false);
+
+        lost = xr.getAttribute(LOST_TAG, 0);
     }
 
     /**

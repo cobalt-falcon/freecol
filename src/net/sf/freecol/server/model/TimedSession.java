@@ -47,6 +47,10 @@ public abstract class TimedSession extends Session {
     protected TimedSession(String key, long timeout) {
         super(key);
 
+        start(timeout);
+    }
+
+    private synchronized void start(long timeout) {
         this.timer = new Timer();
         this.timer.schedule(new TimerTask() {
                 @Override
@@ -54,6 +58,17 @@ public abstract class TimedSession extends Session {
                     complete(false);
                 }
             }, timeout * 1000 /* ms, scale to seconds */);
+    }
+
+    /**
+     * Give somebody all the time to answer again.
+     *
+     * @param timeout The timeout from now on, in seconds.
+     */
+    protected synchronized void restart(long timeout) {
+        if (this.timer == null) return; // It is over
+        cancel();
+        start(timeout);
     }
 
 

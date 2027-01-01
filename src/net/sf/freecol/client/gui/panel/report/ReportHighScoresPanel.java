@@ -22,12 +22,14 @@ package net.sf.freecol.client.gui.panel.report;
 import java.awt.Font;
 import java.util.List;
 
+import javax.swing.JButton;
 import javax.swing.JLabel;
 import javax.swing.SwingConstants;
 
 import net.miginfocom.swing.MigLayout;
 import net.sf.freecol.client.FreeColClient;
 import net.sf.freecol.client.gui.FontLibrary;
+import net.sf.freecol.client.gui.action.LedgerAction;
 import net.sf.freecol.client.gui.panel.Utility;
 import net.sf.freecol.common.i18n.Messages;
 import net.sf.freecol.common.model.HighScore;
@@ -57,6 +59,14 @@ public final class ReportHighScoresPanel extends ReportPanel {
         if (prefix != null) {
             reportPanel.add(Utility.localizedLabel(prefix),
                             "span, wrap 10");
+            if (getMyPlayer() != null && getMyPlayer().getPlayerType()
+                == net.sf.freecol.common.model.Player.PlayerType.RETIRED) {
+                final JButton look = Utility.localizedButton("report.ledger.look");
+                Utility.localizeToolTip(look, "report.ledger.look.tooltip");
+                look.addActionListener(ae ->
+                    getGUI().showLedgerPanel(LedgerAction.MAP));
+                reportPanel.add(look, "span, wrap 10");
+            }
         }
 
         Font font = FontLibrary.getScaledFont(Utility.FONTSPEC_SUBTITLE);

@@ -227,7 +227,8 @@ public class Building extends WorkLocation
      * @see ProductionCache#update
      */
     public ProductionInfo getAdjustedProductionInfo(List<AbstractGoods> inputs, List<AbstractGoods> outputs) {
-        final BuildingProductionCalculator pc = new BuildingProductionCalculator(getOwner(), getColony().getFeatureContainer(), getColony().getProductionBonus());
+        final BuildingProductionCalculator pc = new BuildingProductionCalculator(getOwner(), getColony().getFeatureContainer(), getColony().getProductionBonus())
+            .withRoads(getColony()::getRoadModifiers);
         final List<WorkerAssignment> workerAssignments = getUnits()
                 .map(u -> new WorkerAssignment(u.getType(), getProductionType()))
                 .collect(Collectors.toList());
@@ -435,7 +436,8 @@ public class Building extends WorkLocation
             ? concat(this.getModifiers(id, unitType, turn),
                      colony.getProductionModifiers(goodsType, unitType, this),
                      getType().getCompetenceModifiers(id, unitType, turn),
-                     owner.getModifiers(id, unitType, turn))
+                     owner.getModifiers(id, unitType, turn),
+                     colony.getRoadModifiers(goodsType))
             // With no unit, only the building-specific bonuses 
             : concat(colony.getModifiers(id, type, turn),
                      owner.getModifiers(id, type, turn));

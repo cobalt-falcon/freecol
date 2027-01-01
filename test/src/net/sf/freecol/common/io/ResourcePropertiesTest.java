@@ -34,6 +34,37 @@ public class ResourcePropertiesTest extends TestCase {
         Files.writeString(path, content, StandardCharsets.UTF_8);
     }
 
+    /** meet_the_NAME follows the plain nation name; no declaration needed. */
+    public void testMeetingPictures() throws Exception {
+        assertEquals("inca", NationSettings.pictureName("Inca"));
+        assertEquals("incas", NationSettings.pictureName("Incas"));
+        assertEquals("tupi_guarani", NationSettings.pictureName("Tup\u00ed-Guaran\u00ed"));
+        assertEquals("english", NationSettings.pictureName("{{tag:|country=England|people=English|default=English}}"));
+        write("resources.properties",
+            "image.flavor.event.firstLanding=graphics/art/events/first_landing.png\n");
+        write("rules/nations/inca.properties", "name = Incas\n");
+        write("rules/nations/localization/nl.properties", "inca.name = Inca's\n");
+        write("graphics/art/events/meet_the_incas.png", "");
+        write("graphics/art/events/meet_the_incas.size2.png", "");
+        write("graphics/art/events/first_landing.png", "");
+        write("graphics/art/events/placeholder.png", "");
+        write("graphics/art/events/raid_natives_incas.png", "");
+        write("graphics/skin/infoscreen/officer_incas.png", "");
+        write("graphics/skin/infoscreen/officer_incas_hands.png", "");
+        Properties props = new FreeColDataFile(fixture.toFile())
+            .getResourceProperties(Locale.forLanguageTag("nl"));
+        assertEquals("\"incas\"", props.getProperty("nation.pictureName.inca"));
+        assertEquals("graphics/art/events/meet_the_incas.png",
+            props.getProperty("image.flavor.event.meet_the_incas"));
+        assertEquals("graphics/art/events/raid_natives_incas.png",
+            props.getProperty("image.flavor.event.raid_natives_incas"));
+        assertEquals("graphics/skin/infoscreen/officer_incas.png",
+            props.getProperty("image.flavor.information.officer_incas"));
+        assertEquals("graphics/skin/infoscreen/officer_incas_hands.png",
+            props.getProperty("image.flavor.information.officer_incas.hands"));
+        assertEquals("only these", 6, props.size());
+    }
+
     public void testArbitraryChunksAndCrossFileAliases() throws Exception {
         write("resources.properties", "choice=base\ncolor.fixture.main=urn:color:0xff0000\n");
         write("aardvark.properties", "choice=first chunk\ncolor.fixture.alias=resource:color.fixture.main\n");

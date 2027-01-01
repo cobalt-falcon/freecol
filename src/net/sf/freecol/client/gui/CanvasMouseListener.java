@@ -25,6 +25,7 @@ import java.util.logging.Logger;
 
 import net.sf.freecol.client.FreeColClient;
 import net.sf.freecol.client.control.FreeColClientHolder;
+import net.sf.freecol.common.model.Tile;
 
 
 /**
@@ -73,6 +74,13 @@ public final class CanvasMouseListener extends FreeColClientHolder
 
         switch (e.getButton()) {
         case MouseEvent.BUTTON1: 
+            // The player is asked to choose a tile
+            final Tile chosen = gui.tileAt(e.getX(), e.getY());
+            if (chosen != null && gui.tileChosen(chosen)) {
+                gotoPress = true;
+                break;
+            }
+
             // If we have GoTo mode enabled then GoTo takes precedence
             if (gui.isGotoStarted()) {
                 gotoPress = true;
@@ -86,6 +94,7 @@ public final class CanvasMouseListener extends FreeColClientHolder
             gui.prepareDrag(e.getX(), e.getY());
             break;
         case MouseEvent.BUTTON3:
+            if (gui.tileChosen(null)) break; // Rather not
             gui.showTilePopup(gui.tileAt(e.getX(), e.getY()));
             break;
         case MouseEvent.BUTTON2: // Immediate goto

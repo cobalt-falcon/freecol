@@ -109,7 +109,9 @@ public class AnimateMoveMessage extends ObjectMessage {
         Unit unit = game.getFreeColGameObject(uid, Unit.class);
         if (unit == null) {
             if ((unit = getChild(0, Unit.class)) == null) {
-                logger.warning("Move animation missing unit: " + uid);
+                logger.warning("Move animation missing unit: " + uid
+                    + " from " + getStringAttribute(OLD_TILE_TAG)
+                    + " to " + getStringAttribute(NEW_TILE_TAG));
             } else {
                 unit.intern();
                 if (!unit.getId().equals(uid)) { // actually on carrier

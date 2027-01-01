@@ -63,6 +63,7 @@ import net.sf.freecol.client.gui.Canvas;
 import net.sf.freecol.client.gui.GUI;
 import net.sf.freecol.client.gui.GUI.ViewMode;
 import net.sf.freecol.client.gui.ImageLibrary;
+import net.sf.freecol.client.gui.MoodBead;
 import net.sf.freecol.client.gui.SwingGUI;
 import net.sf.freecol.common.debug.FreeColDebugger;
 import net.sf.freecol.common.i18n.Messages;
@@ -77,6 +78,7 @@ import net.sf.freecol.common.model.PathNode;
 import net.sf.freecol.common.model.Player;
 import net.sf.freecol.common.model.Region;
 import net.sf.freecol.common.model.Settlement;
+import net.sf.freecol.common.model.Tension;
 import net.sf.freecol.common.model.Tile;
 import net.sf.freecol.common.model.Unit;
 import net.sf.freecol.common.option.GameOptions;
@@ -104,6 +106,10 @@ import net.sf.freecol.server.ai.military.DefensiveZone;
 public final class MapViewer extends FreeColClientHolder {
     private final UnexploredMapBackground unexploredBackground = new UnexploredMapBackground();
     private final RegionLabels regionLabels = new RegionLabels();
+
+    /** Where the name of a settlement was last drawn, relative to its tile. */
+    private final java.util.Map<String, Rectangle> settlementNames
+        = new java.util.concurrent.ConcurrentHashMap<>();
 
     private static final Logger logger = Logger.getLogger(MapViewer.class.getName());
     private static final RescaleOp FOG_RESCALE = new RescaleOp(
@@ -469,6 +475,7 @@ public final class MapViewer extends FreeColClientHolder {
         } else if (mapViewerState.getUnitPath() != null) {
             displayPath(g2d, mapViewerState.getUnitPath(), mapViewerBounds);
         }
+        if (mapViewerState.getChoice() != null) displayChoice(g2d);
         final long gotoPathMs = now();
 
         if (mapViewerState.isRangedAttackMode()
@@ -643,6 +650,7 @@ public final class MapViewer extends FreeColClientHolder {
             }
             this.tv.drawBaseTileTransitions(tileG2d, tile);
         });
+        paintEachTile(nonAnimationG2d, tcb, (tileG2d, tile) -> this.tv.displaySnow(tileG2d, tile));
 
         // Draw the grid, if needed
         long t3 = now();
@@ -748,18 +756,16 @@ public final class MapViewer extends FreeColClientHolder {
         
         displayAreasInMapEditor(nonAnimationG2d, tcb);
 
-        // Display the colony names, if needed
+        // Display the settlement names
         long t14 = now();
-        if (colonyLabels != ClientOptions.COLONY_LABELS_NONE) {
-            paintEachTileWithExtendedImageSize(nonAnimationG2d, tcb, (tileG2d, tile) -> {
-                final Settlement settlement = tile.getSettlement();
-                if (settlement == null) {
-                    return;
-                }
-                final RescaleOp rop = (player == null || player.canSee(tile)) ? null : fow;
-                displaySettlementLabels(tileG2d, settlement, player, colonyLabels, rop);
-            });
-        }
+        paintEachTileWithExtendedImageSize(nonAnimationG2d, tcb, (tileG2d, tile) -> {
+            final Settlement settlement = tile.getSettlement();
+            if (settlement == null) {
+                return;
+            }
+            final RescaleOp rop = (player == null || player.canSee(tile)) ? null : fow;
+            displaySettlementLabels(tileG2d, settlement, player, colonyLabels, rop);
+        });
         
         long t15 = now();
         
@@ -798,6 +804,40 @@ public final class MapViewer extends FreeColClientHolder {
         }
     }
 
+
+    /**
+     * Get the settlement (or fort) of our player whose name is shown on the map at
+     * a point.
+     *
+     * @param x The x coordinate (pixels).
+     * @param y The y coordinate (pixels).
+     * @return The {@code Settlement}, or null if there is no such name there.
+     */
+    public Settlement getNamedSettlementAt(int x, int y) {
+        final Player player = getMyPlayer();
+        if (player == null) return null;
+        final List<Settlement> ours = new ArrayList<>(player.getSettlementList());
+        ours.addAll(player.getFortList());
+        for (Settlement s : ours) {
+            final Rectangle name = settlementNames.get(s.getId());
+            final java.awt.Point p = (name == null || s.getTile() == null) ? null
+                : mapViewerBounds.calculateTilePosition(s.getTile(), false);
+            if (p != null && name.contains(x - p.x, y - p.y)) return s;
+        }
+        return null;
+    }
+
+    /**
+     * Get the region whose name is shown on the map at a point.
+     *
+     * @param x The x coordinate (pixels).
+     * @param y The y coordinate (pixels).
+     * @return The {@code Region}, or null if there is no name there.
+     */
+    public Region getNamedRegionAt(int x, int y) {
+        return (!getClientOptions().getBoolean(ClientOptions.DISPLAY_REGION_NAMES)) ? null
+            : regionLabels.at(x, y, mapViewerBounds.getFocusMapPoint());
+    }
 
     private void displayRegionNames(Graphics2D graphics, Dimension size, MapViewerBounds bounds, boolean invalidated) {
         if (getClientOptions().getBoolean(ClientOptions.DISPLAY_REGION_NAMES)) {
@@ -947,7 +987,7 @@ public final class MapViewer extends FreeColClientHolder {
             && mapViewerScaledUtils.getFontProduction() != null)
             ? mapViewerScaledUtils.getFontProduction()
             : mapViewerScaledUtils.getFontNormal();
-        final boolean classic = colonyLabels == ClientOptions.COLONY_LABELS_CLASSIC;
+        final boolean classic = colonyLabels != ClientOptions.COLONY_LABELS_MODERN;
         final Color labelColor = new Color(nationColor.getRed(), nationColor.getGreen(),
             nationColor.getBlue(), 128);
         final BufferedImage nameImage = classic
@@ -962,6 +1002,19 @@ public final class MapViewer extends FreeColClientHolder {
         final boolean capital = settlement instanceof Colony
             ? ((Colony) settlement).isColonialCapital() : settlement.isCapital();
         g2d.drawImage(nameImage, rop, nameX, yOffset);
+        settlementNames.put(settlement.getId(), new Rectangle(nameX, yOffset,
+            nameImage.getWidth(), nameImage.getHeight()));
+
+        // What these natives think of us
+        final Tension mood = (settlement instanceof IndianSettlement)
+            ? MoodBead.getKnown((IndianSettlement)settlement, player) : null;
+        if (mood != null) {
+            final int size = Math.max(11, this.lib.scaleInt(16));
+            g2d.drawImage(MoodBead.getImage(mood.getLevel(),
+                    ((IndianSettlement)settlement).isAlarmCurrent(player), size),
+                rop, nameX - spacing - size,
+                yOffset + (nameImage.getHeight() - size) / 2);
+        }
 
         final Colony ownColony = settlement instanceof Colony && settlement.getOwner() == player
             ? (Colony) settlement : null;
@@ -1154,6 +1207,28 @@ public final class MapViewer extends FreeColClientHolder {
      * @param g2d The {@code Graphics2D} to display on.
      * @param path The {@code PathNode} to display.
      */
+    /** Outline the tiles the player may choose from. */
+    private void displayChoice(Graphics2D g2d) {
+        final Stroke stroke = g2d.getStroke();
+        final Color color = g2d.getColor();
+        final int w = tileBounds.getHalfWidth() * 5 / 6,
+            h = tileBounds.getHalfHeight() * 5 / 6;
+        g2d.setStroke(new BasicStroke(lib.scaleInt(2)));
+        for (Tile t : mapViewerState.getChoice()) {
+            final Point p = mapViewerBounds.calculateCenterTilePosition(t);
+            if (p == null) continue;
+            final java.awt.Polygon diamond = new java.awt.Polygon(
+                new int[] { p.x, p.x + w, p.x, p.x - w },
+                new int[] { p.y - h, p.y, p.y + h, p.y }, 4);
+            g2d.setColor(new Color(235, 211, 142, 70));
+            g2d.fill(diamond);
+            g2d.setColor(new Color(235, 211, 142));
+            g2d.draw(diamond);
+        }
+        g2d.setStroke(stroke);
+        g2d.setColor(color);
+    }
+
     private void displayPath(Graphics2D g2d, PathNode path, MapViewerBounds mapViewerBounds) {
         if (path == null || path.next == null) {
             return;

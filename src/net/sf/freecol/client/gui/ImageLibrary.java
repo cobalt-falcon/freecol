@@ -19,7 +19,6 @@
 
 package net.sf.freecol.client.gui;
 
-import static net.sf.freecol.common.util.CollectionUtils.makeUnmodifiableList;
 import static net.sf.freecol.common.util.StringUtils.getEnumKey;
 
 import java.awt.Color;
@@ -48,7 +47,7 @@ import net.sf.freecol.client.gui.images.ColorizedImageCreator;
 import net.sf.freecol.client.gui.images.ImageCreators;
 import net.sf.freecol.client.gui.images.UnitImages;
 import net.sf.freecol.client.gui.images.ShipImages;
-import net.sf.freecol.common.io.sza.SimpleZippedAnimation;
+import net.sf.freecol.common.io.NationSettings;
 import net.sf.freecol.common.model.Ability;
 import net.sf.freecol.common.model.BuildableType;
 import net.sf.freecol.common.model.Building;
@@ -77,7 +76,6 @@ import net.sf.freecol.common.model.UnitType;
 import net.sf.freecol.common.resources.ImageCache;
 import net.sf.freecol.common.resources.ImageResource;
 import net.sf.freecol.common.resources.ResourceManager;
-import net.sf.freecol.common.resources.StringResource;
 import net.sf.freecol.common.resources.Video;
 import net.sf.freecol.common.util.ImageUtils;
 
@@ -132,12 +130,6 @@ public final class ImageLibrary {
                                ICON_LOCK = "image.icon.lock",
                                ICON_COIN = "image.icon.coin",
                                BELLS = "image.icon.model.goods.bells";
-/** The action button key prefixes. */
-    private static final List<String> buttonKeys
-        = makeUnmodifiableList("image.miscicon.button.normal.",
-                               "image.miscicon.button.highlighted.",
-                               "image.miscicon.button.pressed.",
-                               "image.miscicon.button.disabled.");
 
     /** Helper to distinguish different types of paths. */
     public enum PathType {
@@ -364,14 +356,6 @@ public final class ImageLibrary {
     public static int variationSeedUsing(int x, int y) {
         return x * 6841 + y * 7919;
     }
-
-    // Animation handling
-
-    public static SimpleZippedAnimation getSZA(String key, float scale) {
-        return (ResourceManager.getSZAResource(key, false) == null) ? null
-            : ResourceManager.getSZA(key, scale);
-    }
-
 
     // Color handling
 
@@ -644,15 +628,7 @@ public final class ImageLibrary {
             }
             return images;
         }
-        List<BufferedImage> ret = new ArrayList<>();
-        for (String base : buttonKeys) {
-            String k = base + key;
-            if (ResourceManager.getImageResource(k, false) == null) {
-                return List.of();
-            }
-            ret.add(imageCache.getScaledImage(k, scaleFactor, false));
-        }
-        return ret;
+        return List.of();
     }
         
     public static BufferedImage getBrightPanelBackground() {
@@ -711,12 +687,77 @@ public final class ImageLibrary {
         return this.imageCache.getScaledImage(key, scaleFactor, grayscale);
     }
 
-    /** Adviser cutout, composed over the shared parchment by InformationPanel. */
-    public BufferedImage getInformationPanelPortrait(Player player) {
-        String adviser = player != null && player.isRebel() ? "general"
-            : player != null && "spanish".equals(player.getCultureResourceKey())
-                ? "conquistador" : "doctor";
-        return getUnscaledImage("image.flavor.information." + adviser);
+    /**
+     * Get the cutout of an adviser, composed with the shared parchment by
+     * InformationPanel.
+     *
+     * @param adviser The {@code Adviser} to show.
+     * @param player The {@code Player} to advise, if any.
+     * @return The picture.
+     */
+    public BufferedImage getAdviserImage(Adviser adviser, Player player) {
+        return getUnscaledImage(getAdviserKey(adviser, player));
+    }
+
+    /**
+     * The arms and hands of the adviser, that lie over the parchment.  The
+     * picture is as large as that of the adviser, and its first fully
+     * opaque row is where the parchment begins.
+     *
+     * @param adviser The {@code Adviser} to show.
+     * @param player The {@code Player} to advise, if any.
+     * @return The picture, or null if there is none.
+     */
+    public BufferedImage getAdviserHands(Adviser adviser, Player player) {
+        final String key = getAdviserKey(adviser, player) + ".hands";
+        return (ResourceManager.getImageResource(key, false) == null) ? null
+            : getUnscaledImage(key);
+    }
+
+    private static String getAdviserKey(Adviser adviser, Player player) {
+        final List<String> keys = adviser.getImageKeys(player);
+        // The nation's own officer goes before the general one of the time
+        if (player != null) {
+            for (String key : keys.subList(0, keys.size() - 1)) {
+                final String own = getNationKey(key, player.getCultureResourceKey());
+                if (!own.equals(key)) return own;
+            }
+        }
+        for (String key : keys) {
+            if (ResourceManager.getImageResource(key, false) != null) return key;
+        }
+        return keys.get(keys.size() - 1);
+    }
+
+    /**
+     * Get the key of the picture of a nation: next to a picture NAME.png,
+     * the base data or any mod can have a NAME_inca.png for the Inca.  See
+     * NationSettings.PICTURE_FOLDERS for the pictures this holds for.
+     *
+     * @param key The key of the general picture.
+     * @param ids The short nation ids to try in this order, e.g. "inca".
+     * @return The key of the first picture that exists, else the general key.
+     */
+    public static String getNationKey(String key, String... ids) {
+        final ImageResource general = ResourceManager.getImageResource(key, false);
+        if (general == null || general.getResourceLocator() == null) return key;
+        String name = general.getResourceLocator().toString();
+        name = name.substring(name.lastIndexOf('/') + 1);
+        if (name.indexOf('.') >= 0) name = name.substring(0, name.indexOf('.'));
+        for (String prefix : NationSettings.PICTURE_FOLDERS.values()) {
+            if (!key.startsWith(prefix)) continue;
+            for (String id : ids) {
+                if (id == null) continue;
+                final String own = prefix + name + "_" + getPictureName(id);
+                if (ResourceManager.getImageResource(own, false) != null) return own;
+            }
+        }
+        return key;
+    }
+
+    /** The name of a nation in picture file names. */
+    public static String getPictureName(String id) {
+        return ResourceManager.getString(NationSettings.PICTURE_NAME + id, id);
     }
 
     public BufferedImage getLCRImage(Dimension size) {
@@ -737,13 +778,41 @@ public final class ImageLibrary {
         return new JLabel(new ImageIcon(img));
     }
 
+    /**
+     * Get the first contact picture: meet_the_NAME, with the untranslated
+     * name of the nation in lower case, or else the general meet_the_natives.
+     *
+     * @param meet The {@code Player} to meet.
+     * @return The picture.
+     */
     public static BufferedImage getMeetingImage(Player meet) {
-        final String base = "image.flavor.event.meeting.";
-        String key = base + meet.getCultureResourceKey();
-        if (ResourceManager.getImageResource(key, false) == null) {
-            key = base + "natives";
-        }
-        return getUnscaledImage(key);
+        return getUnscaledImage(getMeetingKey(meet.getCultureResourceKey()));
+    }
+
+    /**
+     * Get the resource key of the first contact picture of a nation.
+     *
+     * @param id The short nation id, e.g. "inca".
+     * @return The key of an existing picture, or of the general one.
+     */
+    public static String getMeetingKey(String id) {
+        final String key = NationSettings.MEETING_IMAGE + getPictureName(id);
+        return (ResourceManager.getImageResource(key, false) == null)
+            ? NationSettings.MEETING_IMAGE + "natives" : key;
+    }
+
+    /**
+     * Get the key of the picture of a first meeting with Europeans as the
+     * natives see it, or else the one the Europeans see of these natives.
+     *
+     * @param nation The short id of the Europeans.
+     * @param own The short id of the natives.
+     * @return The key of an existing picture.
+     */
+    public static String getColonistsKey(String nation, String own) {
+        final String key = NationSettings.COLONISTS_IMAGE;
+        return (ResourceManager.getImageResource(key, false) == null)
+            ? getMeetingKey(own) : getNationKey(key, nation, own);
     }
 
     public static BufferedImage getMenuBarBackground() {
@@ -767,7 +836,14 @@ public final class ImageLibrary {
      */
     private BufferedImage getObjectImageInternal(FreeColObject display,
                                                  Dimension size) {
-        if (display instanceof Player) return getNationImage((Player)display, size);
+        if (display instanceof Player) {
+            final Player p = (Player)display;
+            // The chief speaks for his nation, or else its flag
+            return (p.isIndian() && hasMonarchImage(p.getNation()))
+                ? ImageUtils.createResizedImage(getMonarchImage(p.getNation()),
+                                                size.width, size.height, true)
+                : getNationImage(p, size);
+        }
         final FreeColObject derived = display.getDisplayObject();
         // Not all types have a meaningful image.
         BufferedImage image = (derived instanceof BuildingType)
@@ -1263,6 +1339,17 @@ public final class ImageLibrary {
 
     private static String getMonarchKey(String nationId) {
         return "image.flavor.monarch." + nationId;
+    }
+
+    /**
+     * Is there a portrait of the ruler of a nation?
+     *
+     * @param nation The {@code Nation}.
+     * @return True if so.
+     */
+    public static boolean hasMonarchImage(Nation nation) {
+        return ResourceManager.getImageResource(
+            getMonarchKey(nation.getCulture().getId()), false) != null;
     }
 
     /**
@@ -1967,6 +2054,16 @@ public final class ImageLibrary {
         return imageCreators.getCoastalTerrainImageCreator().getImage(tile, ticks);
     }
 
+    /** Identifies the shape of the coast on a coastal tile. */
+    public String getCoastShapeKey(Tile tile) {
+        return imageCreators.getCoastalTerrainImageCreator().getShapeKey(tile);
+    }
+
+    /** How much of each pixel of a coastal tile is ground, not beach or water. */
+    public float[] getCoastSoil(Tile tile) {
+        return imageCreators.getCoastalTerrainImageCreator().getSoil(tile);
+    }
+
     public boolean isCoastalTile(Tile tile) {
         return imageCreators.getCoastalTerrainImageCreator().isCoastal(tile);
     }
@@ -2104,21 +2201,6 @@ public final class ImageLibrary {
         }
         return UnitImages.getScaledImage(key, owner == null ? null : owner.getNationColor(),
             scale, grayscale, this.imageCache);
-    }
-
-    /** New authored units animate their current coloured sprite instead of legacy frames. */
-    public static boolean hasUnitCoatMask(Unit unit) {
-        return UnitImages.hasCoatMask(getUnitTypeImageKey(unit.getType(), unit.getOwner(),
-            unit.getRole().getId(), unit.hasNativeEthnicity()));
-    }
-
-    /** Authored sprites may opt out of legacy frames, including fixed-colour units. */
-    public static boolean usesCurrentUnitSprite(Unit unit) {
-        String key = getUnitTypeImageKey(unit.getType(), unit.getOwner(),
-            unit.getRole().getId(), unit.hasNativeEthnicity());
-        StringResource current = ResourceManager.getStringResource(key + ".currentSprite", false);
-        return UnitImages.hasCoatMask(key) || ShipImages.supports(key)
-            || (current != null && Boolean.parseBoolean(current.getString()));
     }
 
     private BufferedImage getUnitTypeImage(UnitType unitType, float scale) {

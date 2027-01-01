@@ -37,7 +37,7 @@ import net.sf.freecol.server.model.ServerPlayer;
 /**
  * The message sent to resolve natives making demands of a colony.
  */
-public class IndianDemandMessage extends AttributeMessage {
+public class IndianDemandMessage extends ObjectMessage {
 
     public static final String TAG = "indianDemand";
     private static final String AMOUNT_TAG = "amount";
@@ -73,6 +73,20 @@ public class IndianDemandMessage extends AttributeMessage {
     public IndianDemandMessage(Game game, FreeColXMLReader xr)
         throws XMLStreamException {
         super(TAG, xr, UNIT_TAG, COLONY_TAG, TYPE_TAG, AMOUNT_TAG, RESULT_TAG);
+
+        readUnknown(TAG, game, xr);
+    }
+
+    /**
+     * Send the brave along if the victim does not know him.
+     *
+     * @param unit The {@code Unit} that is demanding.
+     * @param victim The {@code Player} to tell.
+     * @return This message.
+     */
+    public IndianDemandMessage tell(Unit unit, Player victim) {
+        addUnknown(unit, victim);
+        return this;
     }
 
 
@@ -111,7 +125,8 @@ public class IndianDemandMessage extends AttributeMessage {
         final int amount = getAmount();
         
         if (unit == null) {
-            logger.warning("IndianDemand with null unit.");
+            logger.warning("IndianDemand with null unit: "
+                + getStringAttribute(UNIT_TAG));
             return;
         }
         if (colony == null) {
@@ -187,7 +202,7 @@ public class IndianDemandMessage extends AttributeMessage {
      * @return The {@code Unit} found.
      */
     public Unit getUnit(Game game) {
-        return game.getFreeColGameObject(getStringAttribute(UNIT_TAG), Unit.class);
+        return findUnit(game, getStringAttribute(UNIT_TAG));
     }
 
     /**

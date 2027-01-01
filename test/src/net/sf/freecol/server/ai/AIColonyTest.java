@@ -378,4 +378,18 @@ public class AIColonyTest extends FreeColTestCase {
         Colony colony = getStandardColony();
         assertEquals(artilleryType, colony.getBestDefenderType());
     }
+
+    /** Work without an expert must not lead to a wish for nobody. */
+    public void testWorkerWithoutExpert() {
+        final Game game = ServerTestHelper.startServerGame(getTestMap(savannahType));
+        final AIColony aic = ServerTestHelper.getServer().getAIMain()
+            .getAIColony(getStandardColony());
+        final UnitType usual = spec().getDefaultUnitType(),
+            planter = spec().getUnitType("model.unit.masterCottonPlanter");
+        final GoodsType horses = spec().getGoodsType("model.goods.horses"),
+            cotton = spec().getGoodsType("model.goods.cotton");
+        assertNull(spec().getExpertForProducing(horses));
+        assertSame(usual, aic.getWorkerFor(horses, usual));
+        assertSame(planter, aic.getWorkerFor(cotton, usual));
+    }
 }

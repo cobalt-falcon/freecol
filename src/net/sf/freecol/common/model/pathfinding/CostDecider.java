@@ -63,4 +63,27 @@ public interface CostDecider {
      * @return The number of turns consumed.
      */    
     public int getNewTurns();    
+
+    /**
+     * Gets the decider to use for a single path search.
+     *
+     * Deciders remember the outcome of the last move, so one that is shared
+     * between searches gives wrong answers when two searches run at once.
+     *
+     * @return A decider that no other search uses, or this one if it does
+     *     not remember anything.
+     */
+    public default CostDecider forSearch() {
+        return this;
+    }
+
+    /**
+     * Does this decider charge at least the normal cost of each move?
+     * If so, the search may estimate the turns still needed to a goal.
+     *
+     * @return True if normal move costs are charged.
+     */
+    public default boolean countsMoves() {
+        return false;
+    }
 }

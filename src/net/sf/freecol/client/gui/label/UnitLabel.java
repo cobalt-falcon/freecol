@@ -256,7 +256,7 @@ public final class UnitLabel extends FreeColLabel
     @Override
     public boolean addCargo(Component comp, Unit carrier, CargoPanel cargoPanel) {
         final Unit u = ((UnitLabel)comp).getUnit();
-        if (carrier.canAdd(u)) {
+        if (carrier.canAddPart(u)) {
             Container oldParent = comp.getParent();
             if (cargoPanel.igc().boardShip(u, carrier)) {
                 ((UnitLabel)comp).setSmall(false);

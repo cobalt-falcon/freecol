@@ -69,12 +69,41 @@ public class NationSummary extends FreeColObject {
     private int attitude = -1;
 
     /**
+     * What a native nation wants, as far as the one that asks can know,
+     * and whom of; see {@link NativeAim#getKnownKey}.
+     */
+    private String aim, aimTarget;
+
+    /**
      * The stances of this nation towards the other European nations
      * (identifier to stance), for the relation lines of the foreign
      * affairs report.
      */
     private final java.util.Map<String, Stance> relations
         = new java.util.LinkedHashMap<>();
+
+
+    /** What happens when this homeland attacks one of our settlements. */
+    public static final class Attack {
+
+        /** Our {@code Colony}, and the {@code Unit} that defends it. */
+        public final String colony, defender;
+
+        /** The chance that a first attack fails, in percent. */
+        public final int holds;
+
+        private Attack(String colony, String defender, int holds) {
+            this.colony = colony;
+            this.defender = defender;
+            this.holds = holds;
+        }
+    }
+
+    /**
+     * For our own homeland: what happens when it attacks, for each of our
+     * settlements.  Empty for all others.
+     */
+    private final java.util.List<Attack> attacks = new java.util.ArrayList<>();
 
 
     /**
@@ -99,6 +128,11 @@ public class NationSummary extends FreeColObject {
                 total.add(unit);
             armedForces = AbstractUnit.deepCopy(total.getUnitList());
         }
+        if (player != requester && player.isMetropole()
+            && requester.getMotherCountry() == player
+            && (requester.isColonial() || requester.isRebel())) {
+            addAttacks(player, requester);
+        }
 
         stance = player.getStance(requester);
         if (stance == Stance.UNCONTACTED) stance = Stance.PEACE;
@@ -108,6 +142,10 @@ public class NationSummary extends FreeColObject {
         }
 
         numberOfSettlements = player.getSettlementCount();
+        if (player.isIndian() && player != requester) {
+            aim = NativeAim.getKnownKey(player, requester);
+            aimTarget = NativeAim.getKnownTarget(player, requester);
+        }
 
         if (player.isEuropean()) {
             numberOfUnits = player.getUnitCount();
@@ -144,13 +182,77 @@ public class NationSummary extends FreeColObject {
                 soL = foundingFathers = tax = -1;
             }
         } else {
+            // With whom natives are at war or friends is no secret, among
+            // those that both know (alpha 10)
+            for (Player p : player.getGame().getLivePlayerList(player)) {
+                final Stance s = player.getStance(p);
+                if (p != requester && s != Stance.UNCONTACTED && player.isIndian()
+                    && requester.hasContacted(player)
+                    && requester.hasContacted(p)) relations.put(p.getId(), s);
+            }
             numberOfUnits = militaryStrength = navalStrength = gold = soL
                 = foundingFathers = tax = -1;
         }
     }
 
 
+    /**
+     * Work out what the strongest land unit of the king would do at each
+     * settlement, with the rules of the combat itself.
+     *
+     * @param king The homeland.
+     * @param us Who would rebel.
+     */
+    private void addAttacks(Player king, Player us) {
+        final Game game = us.getGame();
+        final CombatModel cm = game.getCombatModel();
+        final java.util.List<Unit> army = new java.util.ArrayList<>();
+        for (AbstractUnit au : this.armedForces) {
+            final UnitType type = au.getType(game.getSpecification());
+            if (au.getNumber() <= 0 || type.isNaval()) continue;
+            // Only to calculate with: the game does not know this unit
+            final Unit unit = new Unit(game, (String)null);
+            unit.setOwner(king);
+            unit.setType(type);
+            unit.setRole(au.getRole(game.getSpecification()));
+            unit.setRoleCount(1);
+            unit.setMovesLeft(unit.getInitialMovesLeft());
+            if (unit.isOffensiveUnit()) army.add(unit);
+        }
+        if (army.isEmpty()) return;
+        for (Colony colony : us.getColonyList()) {
+            Unit best = null;
+            double win = -1.0;
+            for (Unit unit : army) {
+                final Unit defender = colony.getTile().getDefendingUnit(unit);
+                if (defender == null) continue;
+                final double odds = cm.calculateIndependenceOdds(unit, defender).win;
+                if (odds > win) {
+                    win = odds;
+                    best = defender;
+                }
+            }
+            if (best == null) continue;
+            this.attacks.add(new Attack(colony.getId(), best.getId(),
+                                        (int)Math.round(100.0 - 100.0 * win)));
+        }
+    }
+
+
     // Trivial accessors
+    /**
+     * What happens when our homeland attacks one of our settlements.
+     *
+     * @param colony Our {@code Colony}.
+     * @return The {@code Attack}, or null if there is nothing to tell.
+     */
+    public Attack getAttack(Colony colony) {
+        for (Attack a : this.attacks) {
+            if (a.colony.equals(colony.getId())) return a;
+        }
+        return null;
+    }
+
     /**
      * The attitude of the nation towards the one that asked, from its
      * tension: friendly, cordial, neutral, suspicious or hostile.
@@ -166,6 +268,12 @@ public class NationSummary extends FreeColObject {
             : "hostile";
         return "report.foreignAffair.attitude." + name;
     }
+
+    /** @return What a native nation wants, or null if that is not known. */
+    public String getAim() { return aim; }
+
+    /** @return Whom they want something of, or null. */
+    public String getAimTarget() { return aimTarget; }
 
     public Stance getStance() {
         return stance;
@@ -237,9 +345,13 @@ public class NationSummary extends FreeColObject {
         this.foundingFathers = o.getFoundingFathers();
         this.tax = o.getTax();
         this.attitude = o.attitude;
+        this.aim = o.aim;
+        this.aimTarget = o.aimTarget;
         this.armedForces = o.getArmedForces();
         this.relations.clear();
         this.relations.putAll(o.relations);
+        this.attacks.clear();
+        this.attacks.addAll(o.attacks);
         return true;
     }
 
@@ -257,6 +369,9 @@ public class NationSummary extends FreeColObject {
     private static final String TAX_TAG = "tax";
     private static final String RELATIONS_TAG = "relations";
     private static final String ATTITUDE_TAG = "attitude";
+    private static final String ATTACK_TAG = "attack";
+    private static final String AIM_TAG = "aim";
+    private static final String AIM_TARGET_TAG = "aimTarget";
 
 
     /**
@@ -294,6 +409,10 @@ public class NationSummary extends FreeColObject {
             xw.writeAttribute(ATTITUDE_TAG, attitude);
         }
 
+        if (aim != null) xw.writeAttribute(AIM_TAG, aim);
+
+        if (aimTarget != null) xw.writeAttribute(AIM_TARGET_TAG, aimTarget);
+
         if (!relations.isEmpty()) {
             StringBuilder sb = new StringBuilder();
             for (java.util.Map.Entry<String, Stance> e : relations.entrySet()) {
@@ -315,11 +434,19 @@ public class NationSummary extends FreeColObject {
             for (AbstractUnit unit : armedForces) unit.toXML(xw);
             xw.writeEndElement();
         }
+        for (Attack a : attacks) {
+            xw.writeStartElement(ATTACK_TAG);
+            xw.writeAttribute("colony", a.colony);
+            xw.writeAttribute("defender", a.defender);
+            xw.writeAttribute("holds", a.holds);
+            xw.writeEndElement();
+        }
     }
 
     @Override
     protected void readChildren(FreeColXMLReader xr) throws XMLStreamException {
         armedForces = null;
+        attacks.clear();
         super.readChildren(xr);
     }
 
@@ -331,6 +458,10 @@ public class NationSummary extends FreeColObject {
                 if (AbstractUnit.TAG.equals(xr.getLocalName())) armedForces.add(new AbstractUnit(xr));
                 else xr.swallowTag(xr.getLocalName());
             }
+        } else if (ATTACK_TAG.equals(xr.getLocalName())) {
+            attacks.add(new Attack(xr.getAttribute("colony", ""),
+                xr.getAttribute("defender", ""), xr.getAttribute("holds", 0)));
+            xr.closeTag(ATTACK_TAG);
         } else super.readChild(xr);
     }
 
@@ -357,6 +488,10 @@ public class NationSummary extends FreeColObject {
         tax = xr.getAttribute(TAX_TAG, -1);
 
         attitude = xr.getAttribute(ATTITUDE_TAG, -1);
+
+        aim = xr.getAttribute(AIM_TAG, (String)null);
+
+        aimTarget = xr.getAttribute(AIM_TARGET_TAG, (String)null);
 
         relations.clear();
         String rel = xr.getAttribute(RELATIONS_TAG, (String)null);

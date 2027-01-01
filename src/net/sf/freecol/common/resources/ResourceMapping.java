@@ -39,11 +39,13 @@ public final class ResourceMapping {
     private final Map<String, FontResource> fontResources;
     private final Map<String, StringResource> stringResources;
     private final Map<String, FAFileResource> fafResources;
-    private final Map<String, SZAResource> szaResources;
     private final Map<String, AudioResource> audioResources;
     private final Map<String, VideoResource> videoResources;
     private final Map<String, ImageResource> imageResources;
     private final Map<Class<?>, ResourceType<?>> resourceTypes;
+
+    /** Links to resources of other data, by key. */
+    private final Map<String, String> links = new HashMap<>();
 
 
     /**
@@ -54,7 +56,6 @@ public final class ResourceMapping {
         fontResources = new HashMap<>();
         stringResources = new HashMap<>();
         fafResources = new HashMap<>();
-        szaResources = new HashMap<>();
         audioResources = new HashMap<>();
         videoResources = new HashMap<>();
         imageResources = new HashMap<>();
@@ -63,7 +64,6 @@ public final class ResourceMapping {
                 new ResourceType<FontResource>(FontResource.class, "font.", fontResources),
                 new ResourceType<StringResource>(StringResource.class, null, stringResources),
                 new ResourceType<FAFileResource>(FAFileResource.class, "animatedfont.", fafResources),
-                new ResourceType<SZAResource>(SZAResource.class, "animation.", szaResources),
                 new ResourceType<AudioResource>(AudioResource.class, "sound.", audioResources),
                 new ResourceType<VideoResource>(VideoResource.class, "video.", videoResources),
                 new ResourceType<ImageResource>(ImageResource.class, "image.", imageResources));
@@ -99,10 +99,6 @@ public final class ResourceMapping {
         if (far != null) {
             return add(keyNew, far);
         }
-        SZAResource szr = szaResources.get(key);
-        if (szr != null) {
-            return add(keyNew, szr);
-        }
         AudioResource ar = audioResources.get(key);
         if (ar != null) {
             return add(keyNew, ar);
@@ -119,6 +115,18 @@ public final class ResourceMapping {
     }
 
     /**
+     * Remember a link to a resource this mapping does not have.  It is
+     * followed when this mapping is added to one that does: a mod can
+     * so use a picture of the base game under another name.
+     *
+     * @param key The key to add.
+     * @param target The key of the resource to use.
+     */
+    public void addLink(String key, String target) {
+        links.put(key, target);
+    }
+
+    /**
      * Adds all mappings from the given {@code ResourceMapping} to
      * this object.
      *
@@ -132,10 +140,12 @@ public final class ResourceMapping {
         fontResources.putAll(rc.fontResources);
         stringResources.putAll(rc.stringResources);
         fafResources.putAll(rc.fafResources);
-        szaResources.putAll(rc.szaResources);
         audioResources.putAll(rc.audioResources);
         videoResources.putAll(rc.videoResources);
         imageResources.putAll(rc.imageResources);
+        links.putAll(rc.links);
+        links.entrySet().removeIf(e ->
+            duplicateResource(e.getValue(), e.getKey()));
     }
 
     /** Compare resource instances, including aliases and non-image resources. */
@@ -144,7 +154,6 @@ public final class ResourceMapping {
             && fontResources.equals(other.fontResources)
             && stringResources.equals(other.stringResources)
             && fafResources.equals(other.fafResources)
-            && szaResources.equals(other.szaResources)
             && audioResources.equals(other.audioResources)
             && videoResources.equals(other.videoResources)
             && imageResources.equals(other.imageResources);
@@ -208,16 +217,6 @@ public final class ResourceMapping {
      */
     public StringResource getStringResource(String key) {
         return stringResources.get(key);
-    }
-
-    /**
-     * Get an {@code SZAResource} by identifier.
-     *
-     * @param key The resource identifier.
-     * @return The {@code SZAResource} found.
-     */
-    public SZAResource getSZAResource(String key) {
-        return szaResources.get(key);
     }
 
     /**
@@ -293,13 +292,6 @@ public final class ResourceMapping {
             ret++;
         }
         for (Resource r : fafResources.values()) {
-            if (!preloadController.shouldContinue()) {
-                return ret;
-            }
-            r.preload();
-            ret++;
-        }
-        for (Resource r : szaResources.values()) {
             if (!preloadController.shouldContinue()) {
                 return ret;
             }

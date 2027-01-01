@@ -451,6 +451,7 @@ public class ColonyTest extends FreeColTestCase {
         assertFalse("No enemy units present.", colony.isUnderSiege());
 
         Unit brave = new ServerUnit(game, tile, iroquois, braveType);
+        brave.setRole(spec().getRole("model.role.nativeWarrior"));
         assertFalse("Not at war with the Iroquois.", colony.isUnderSiege());
 
         // declare war
@@ -466,6 +467,7 @@ public class ColonyTest extends FreeColTestCase {
                     colony.isUnderSiege());
 
         Unit brave2 = new ServerUnit(game, tile, iroquois, braveType);
+        brave2.setRole(spec().getRole("model.role.nativeWarrior"));
         assertTrue("Enemy combat units outnumber friendly combat units.",
                    colony.isUnderSiege());
 

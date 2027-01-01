@@ -1,5 +1,5 @@
 /**
- *  Copyright (C) 2002-2022   The FreeCol Team
+ *  Copyright (C) 2002-2024   The FreeCol Team
  *
  *  This file is part of FreeCol.
  *
@@ -17,919 +17,101 @@
  *  along with FreeCol.  If not, see <http://www.gnu.org/licenses/>.
  */
 
+
 package net.sf.freecol.client.gui.dialog;
 
-import static net.sf.freecol.common.util.CollectionUtils.removeInPlace;
-import static net.sf.freecol.common.util.CollectionUtils.any;
-import static net.sf.freecol.common.util.CollectionUtils.alwaysTrue;
-import static net.sf.freecol.common.util.CollectionUtils.transform;
-
 import java.awt.Color;
-import java.awt.Component;
-import java.awt.Container;
-import java.awt.Cursor;
-import java.awt.Dimension;
-import java.awt.Graphics;
 import java.awt.Graphics2D;
-import java.awt.RenderingHints;
-import java.awt.Insets;
-import java.awt.image.BufferedImage;
 import java.awt.event.ActionEvent;
-import java.awt.event.ActionListener;
+import java.awt.image.BufferedImage;
 import java.util.ArrayList;
 import java.util.Collections;
-import java.util.concurrent.ThreadLocalRandom;
 import java.util.List;
-import java.util.function.Predicate;
-import java.util.logging.Logger;
+import java.util.Locale;
 
-import javax.swing.AbstractAction;
-import javax.swing.BorderFactory;
-import javax.swing.JComponent;
-import javax.swing.DefaultComboBoxModel;
+import javax.swing.ImageIcon;
 import javax.swing.JButton;
-import javax.swing.JComboBox;
+import javax.swing.JComponent;
 import javax.swing.JFrame;
 import javax.swing.JLabel;
-import javax.swing.JList;
+import javax.swing.JMenuItem;
 import javax.swing.JPanel;
-import javax.swing.JScrollPane;
-import javax.swing.JFormattedTextField;
-import javax.swing.SwingConstants;
-import javax.swing.JSpinner;
-import javax.swing.JTextArea;
-import javax.swing.ListCellRenderer;
-import javax.swing.ScrollPaneConstants;
-import javax.swing.SpinnerNumberModel;
-import javax.swing.plaf.basic.BasicButtonUI;
-import javax.swing.plaf.basic.BasicComboBoxUI;
-import javax.swing.plaf.basic.BasicFormattedTextFieldUI;
-import javax.swing.plaf.basic.BasicSpinnerUI;
+import javax.swing.JPopupMenu;
 
 import net.miginfocom.swing.MigLayout;
+
 import net.sf.freecol.client.FreeColClient;
-import net.sf.freecol.client.gui.ChoiceItem;
-import net.sf.freecol.client.gui.FontLibrary;
 import net.sf.freecol.client.gui.ImageLibrary;
-import net.sf.freecol.client.gui.panel.MigPanel;
-import net.sf.freecol.client.gui.panel.Utility;
-import net.sf.freecol.common.debug.FreeColDebugger;
+import net.sf.freecol.client.gui.images.MeetingPicture;
+import net.sf.freecol.client.gui.images.MiniFlagImages;
 import net.sf.freecol.common.i18n.Messages;
-import net.sf.freecol.common.model.TradeAgreementTradeItem;
-import net.sf.freecol.common.model.MapTradeItem;
+import net.sf.freecol.common.model.BorderTradeItem;
 import net.sf.freecol.common.model.Colony;
 import net.sf.freecol.common.model.ColonyTradeItem;
 import net.sf.freecol.common.model.DiplomaticTrade;
 import net.sf.freecol.common.model.DiplomaticTrade.TradeContext;
 import net.sf.freecol.common.model.DiplomaticTrade.TradeStatus;
 import net.sf.freecol.common.model.FreeColGameObject;
-import net.sf.freecol.common.model.Game;
 import net.sf.freecol.common.model.GoldTradeItem;
 import net.sf.freecol.common.model.Goods;
 import net.sf.freecol.common.model.GoodsContainer;
 import net.sf.freecol.common.model.GoodsLocation;
 import net.sf.freecol.common.model.GoodsTradeItem;
+import net.sf.freecol.common.model.GoodsType;
 import net.sf.freecol.common.model.InciteTradeItem;
+import net.sf.freecol.common.model.MapTradeItem;
+import net.sf.freecol.common.model.MediateTradeItem;
 import net.sf.freecol.common.model.Market;
 import net.sf.freecol.common.model.NationSummary;
 import net.sf.freecol.common.model.Ownable;
 import net.sf.freecol.common.model.Player;
-import net.sf.freecol.common.model.Specification;
+import net.sf.freecol.common.model.Settlement;
 import net.sf.freecol.common.model.Stance;
 import net.sf.freecol.common.model.StanceTradeItem;
 import net.sf.freecol.common.model.StringTemplate;
+import net.sf.freecol.common.model.TradeAgreementTradeItem;
 import net.sf.freecol.common.model.TradeItem;
+import net.sf.freecol.common.model.TreatyRoute;
 import net.sf.freecol.common.model.Unit;
 import net.sf.freecol.common.model.UnitTradeItem;
-import net.sf.freecol.common.resources.ImageResource;
-import net.sf.freecol.common.resources.ColorResource;
-import net.sf.freecol.common.resources.ResourceManager;
+import static net.sf.freecol.common.util.CollectionUtils.*;
 
 
 /**
- * A parchment-style diplomatic dialogue. The local player's offer is on
- * the left, the other player's concessions on the right, and shared
- * diplomatic terms in the centre. The agreement remains the sole model.
+ * The screen of a negotiation with another nation, European or native.
+ *
+ * What each side gives lies at its own side, what holds for both (peace,
+ * a trade agreement) in the middle.  What can be put on the table depends
+ * on the context of the {@link DiplomaticTrade}.
  */
-public final class NegotiationDialog extends FreeColDialog<DiplomaticTrade> {
+public final class NegotiationDialog extends TalkDialog<DiplomaticTrade> {
 
-    private static final Logger logger = Logger.getLogger(NegotiationDialog.class.getName());
-
+    /** What can be asked if it is unknown how much there is. */
     private static final int HUGE_DEMAND = 100000;
 
-    private static final String ADD = "add";
-    private static final String CLEAR = "clear";
+    /** How much a click changes. */
+    private static final int STEP = 10, STEP_ADD = 20, STEP_GOLD = 50;
 
+    /** What there is to choose from, before scaling. */
+    private static final int GOODS_CELL = 46, WORD_CELL = 86, GOODS_COLUMNS = 7;
 
-    private class RemoveAction extends AbstractAction {
-        private final TradeItem item;
-
-        public RemoveAction(TradeItem item) {
-            this.item = item;
-        }
-
-        // Interface ActionListener
-
-        /**
-         * {@inheritDoc}
-         */
-        @Override
-        public void actionPerformed(ActionEvent ae) {
-            agreement.remove(item);
-            updateDialog(true);
-        }
-    }
-
-    private class ColonyTradeItemPanel extends MigPanel
-            implements ActionListener {
-
-        private final Player source;
-        private final JComboBox<Colony> colonyBox;
-        private final JButton clearButton;
-        private final JButton addButton;
-        private final JLabel label;
-        private final List<Colony> allColonies;
-
-
-        /**
-         * Creates a new {@code ColonyTradeItemPanel} instance.
-         *
-         * @param source The {@code Player} source.
-         */
-        public ColonyTradeItemPanel(Player source) {
-            super(new MigLayout("wrap 1, insets 6px, gap 4px 3px", "[grow,fill]"));
-
-            this.source = source;
-            this.colonyBox = new JComboBox<>();
-            this.clearButton = Utility.localizedButton("negotiationDialog.clear");
-            this.clearButton.addActionListener(this);
-            this.clearButton.setActionCommand(CLEAR);
-            this.addButton = Utility.localizedButton("negotiationDialog.add");
-            this.addButton.addActionListener(this);
-            this.addButton.setActionCommand(ADD);
-            this.label = Utility.localizedLabel(Messages.getName("model.tradeItem.colony"));
-            this.allColonies = source.getColonyList();
-
-            setBorder(Utility.getSimpleLineBorder());
-
-            add(this.label);
-            add(this.colonyBox, "growx, wmin 0");
-            add(this.clearButton, "split 2, alignx right");
-            add(this.addButton);
-
-            setSize(getPreferredSize());
-        }
-
-
-        /**
-         * Update this panel.
-         *
-         * @param dt The {@code DiplomaticTrade} to update with.
-         */
-        private void update(DiplomaticTrade dt) {
-            if (!source.isEuropean()) return;
-
-            // Remove all action listeners, so the update has no effect (except
-            // updating the list).
-            ActionListener[] listeners = this.colonyBox.getActionListeners();
-            for (ActionListener al : listeners) {
-                this.colonyBox.removeActionListener(al);
-            }
-
-            List<Colony> available = new ArrayList<>(allColonies);
-            for (Colony c : dt.getColoniesGivenBy(source)) {
-                if (available.contains(c)) {
-                    available.remove(c);
-                } else {
-                    allColonies.add(c); // did not know about this!
-                }
-            }
-
-            this.colonyBox.removeAllItems();
-            for (Colony c : available) this.colonyBox.addItem(c);
-
-            boolean enable = !available.isEmpty();
-            this.clearButton.setEnabled(!enable);
-            this.addButton.setEnabled(enable);
-            this.colonyBox.setEnabled(enable);
-            this.label.setEnabled(enable);
-
-            for (ActionListener al : listeners) {
-                this.colonyBox.addActionListener(al);
-            }
-        }
-
-
-        // Implement ActionListener
-
-        /**
-         * {@inheritDoc}
-         */
-        @Override
-        public void actionPerformed(ActionEvent ae) {
-            final String command = ae.getActionCommand();
-            if (null != command) switch (command) {
-                case ADD:
-                    NegotiationDialog.this.addColonyTradeItem(source,
-                            (Colony)colonyBox.getSelectedItem());
-                    break;
-                case CLEAR:
-                    NegotiationDialog.this
-                            .removeTradeItems(ColonyTradeItem.class);
-                    break;
-                default:
-                    logger.warning("Bad command: " + command);
-                    break;
-            }
-        }
-    }
-
-    private class GoldTradeItemPanel extends MigPanel
-            implements ActionListener {
-
-        private final Player source;
-        private final JSpinner spinner;
-
-
-        /**
-         * Creates a new {@code GoldTradeItemPanel} instance.
-         *
-         * @param source The {@code Player} that is trading.
-         * @param gold The maximum amount of gold to trade.
-         */
-        public GoldTradeItemPanel(Player source, int gold) {
-            super(new MigLayout("wrap 1, insets 6px, gap 4px 3px", "[grow,fill]"));
-
-            this.source = source;
-            this.spinner = new JSpinner(new SpinnerNumberModel(0, 0, gold, 1));
-            JButton clearButton = Utility.localizedButton("negotiationDialog.clear");
-            clearButton.addActionListener(this);
-            clearButton.setActionCommand(CLEAR);
-            JButton addButton = Utility.localizedButton("negotiationDialog.add");
-            addButton.addActionListener(this);
-            addButton.setActionCommand(ADD);
-            // adjust entry size
-            ((JSpinner.DefaultEditor)this.spinner.getEditor())
-                                                 .getTextField()
-                                                 .setColumns(5);
-
-            setBorder(Utility.getSimpleLineBorder());
-
-            add(Utility.localizedLabel(Messages.getName("model.tradeItem.gold")));
-            add(Utility.localizedLabel(StringTemplate
-                    .template("negotiationDialog.goldAvailable")
-                    .addAmount("%amount%", gold)));
-            add(this.spinner, "growx, wmin 0");
-            add(clearButton, "split 2, alignx right");
-            add(addButton);
-
-            setSize(getPreferredSize());
-        }
-
-
-        /**
-         * Update this panel.
-         *
-         * @param dt The {@code DiplomaticTrade} to update with.
-         */
-        public void update(DiplomaticTrade dt) {
-            int gold = dt.getGoldGivenBy(source);
-            if (gold >= 0) {
-                SpinnerNumberModel model
-                        = (SpinnerNumberModel)spinner.getModel();
-                model.setValue(gold);
-            }
-        }
-
-
-        // Implement ActionListener
-
-        /**
-         * {@inheritDoc}
-         */
-        @Override
-        public void actionPerformed(ActionEvent ae) {
-            final String command = ae.getActionCommand();
-            if (null != command) switch (command) {
-                case ADD:
-                    int amount = ((Integer)spinner.getValue());
-                    NegotiationDialog.this.addGoldTradeItem(source, amount);
-                    break;
-                case CLEAR:
-                    NegotiationDialog.this.removeTradeItems(GoldTradeItem.class);
-                    break;
-                default:
-                    logger.warning("Bad command: " + command);
-                    break;
-            }
-        }
-    }
-
-    private class GoodsTradeItemPanel extends MigPanel
-        implements ActionListener {
-
-        private class GoodsBoxRenderer extends JLabel
-                implements ListCellRenderer<Goods> {
-
-            /**
-             * {@inheritDoc}
-             */
-            @Override
-            public Component getListCellRendererComponent(JList<? extends Goods> list,
-                                                          Goods value, int index, boolean isSelected,
-                                                          boolean cellHasFocus) {
-                setText((value == null) ? ""
-                        : Messages.message(value.getLabel(true)));
-                return this;
-            }
-        }
-
-        private final Player source;
-        private final JComboBox<Goods> goodsBox;
-        private final JButton clearButton;
-        private final JButton addButton;
-        private final JLabel label;
-        private final List<Goods> allGoods;
-
-
-        /**
-         * Creates a new {@code GoodsTradeItemPanel} instance.
-         *
-         * @param source The {@code Player} nominally in possession of the
-         *     goods (this may be totally fictional).
-         * @param allGoods The {@code Goods} to trade.
-         */
-        public GoodsTradeItemPanel(Player source, List<Goods> allGoods) {
-            super(new MigLayout("wrap 1, insets 6px, gap 4px 3px", "[grow,fill]"));
-
-            this.source = source;
-            this.goodsBox = new JComboBox<>(new DefaultComboBoxModel<Goods>());
-            this.goodsBox.setRenderer(new GoodsBoxRenderer());
-            this.clearButton = Utility.localizedButton("negotiationDialog.clear");
-            this.clearButton.addActionListener(this);
-            this.clearButton.setActionCommand(CLEAR);
-            this.addButton = Utility.localizedButton("negotiationDialog.add");
-            this.addButton.addActionListener(this);
-            this.addButton.setActionCommand(ADD);
-            this.label = Utility.localizedLabel(Messages.nameKey("model.tradeItem.goods"));
-            this.allGoods = allGoods;
-
-            setBorder(Utility.getSimpleLineBorder());
-
-            add(this.label);
-            add(this.goodsBox, "growx, wmin 0");
-            add(this.clearButton, "split 2, alignx right");
-            add(this.addButton);
-
-            setSize(getPreferredSize());
-        }
-
-
-        /**
-         * Update this panel.
-         *
-         * @param dt The {@code DiplomaticTrade} to update with.
-         */
-        public void update(DiplomaticTrade dt) {
-            // Remove all action listeners, so the update has no
-            // effect (except updating the list).
-            ActionListener[] listeners = this.goodsBox.getActionListeners();
-            for (ActionListener al : listeners) {
-                this.goodsBox.removeActionListener(al);
-            }
-
-            List<Goods> available = new ArrayList<>(allGoods);
-            for (Goods goods : dt.getGoodsGivenBy(source)) {
-                // Remove the ones already on the table
-                for (int i = 0; i < available.size(); i++) {
-                    Goods g = available.get(i);
-                    if (g.getType() == goods.getType()) {
-                        if (g.getAmount() <= goods.getAmount()) {
-                            available.remove(i);
-                        } else {
-                            g.setAmount(g.getAmount() - goods.getAmount());
-                        }
-                        break;
-                    }
-                }
-            }
-
-            this.goodsBox.removeAllItems();
-            for (Goods g : available) goodsBox.addItem(g);
-
-            boolean enable = !available.isEmpty();
-            this.label.setEnabled(enable);
-            this.clearButton.setEnabled(!enable);
-            this.addButton.setEnabled(enable);
-            this.goodsBox.setEnabled(enable);
-
-            for (ActionListener al : listeners) {
-                this.goodsBox.addActionListener(al);
-            }
-        }
-
-
-        // Interface ActionListener
-
-        /**
-         * {@inheritDoc}
-         */
-        @Override
-        public void actionPerformed(ActionEvent ae) {
-            final String command = ae.getActionCommand();
-            if (null != command) switch (command) {
-                case ADD:
-                    NegotiationDialog.this.addGoodsTradeItem(source,
-                            (Goods)goodsBox.getSelectedItem());
-                    break;
-                case CLEAR:
-                    NegotiationDialog.this
-                            .removeTradeItems(GoodsTradeItem.class);
-                    break;
-                default:
-                    logger.warning("Bad command: " + command);
-                    break;
-            }
-        }
-    }
-
-    private class InciteTradeItemPanel extends MigPanel
-        implements ActionListener {
-
-        private class InciteBoxRenderer extends JLabel
-                implements ListCellRenderer<Player> {
-
-            /**
-             * {@inheritDoc}
-             */
-            @Override
-            public Component getListCellRendererComponent(JList<? extends Player> list,
-                                                          Player value, int index, boolean isSelected,
-                                                          boolean cellHasFocus) {
-                setText((value == null) ? ""
-                        : Messages.message(value.getNationLabel()));
-                return this;
-            }
-        }
-
-        private final Player source;
-        private final Player other;
-        private final JComboBox<Player> victimBox;
-        private final JLabel label;
-        private final JButton clearButton;
-        private final JButton addButton;
-        private final List<Player> available = new ArrayList<>();
-
-
-        /**
-         * Creates a new {@code InciteTradeItemPanel} instance.
-         *
-         * @param source The {@code Player} that is trading.
-         * @param other The {@code Player} negotiated with.
-         */
-        public InciteTradeItemPanel(Player source, Player other) {
-            super(new MigLayout("wrap 1, insets 6px, gap 4px 3px", "[grow,fill]"));
-
-            this.source = source;
-            this.other = other;
-            this.victimBox = new JComboBox<>(new DefaultComboBoxModel<Player>());
-            this.victimBox.setRenderer(new InciteBoxRenderer());
-            this.clearButton = Utility.localizedButton("negotiationDialog.clear");
-            this.clearButton.addActionListener(this);
-            this.clearButton.setActionCommand(CLEAR);
-            this.addButton = Utility.localizedButton("negotiationDialog.add");
-            this.addButton.addActionListener(this);
-            this.addButton.setActionCommand(ADD);
-            this.label = Utility.localizedLabel(Messages.nameKey("model.tradeItem.incite"));
-
-            setBorder(Utility.getSimpleLineBorder());
-
-            available.clear();
-            final Predicate<Player> incitablePred = p ->
-                    p != this.other && this.source.getStance(p).isIncitable();
-            available.addAll(transform(getGame().getLivePlayers(this.source),
-                    incitablePred));
-
-            add(this.label);
-            add(this.victimBox, "growx, wmin 0");
-            add(this.clearButton, "split 2, alignx right");
-            add(this.addButton);
-
-            setSize(getPreferredSize());
-        }
-
-
-        /**
-         * Update this panel.
-         *
-         * @param dt The {@code DiplomaticTrade} to update with.
-         */
-        public void update(DiplomaticTrade dt) {
-            // Remove all action listeners, so the update has no
-            // effect (except updating the list).
-            ActionListener[] listeners = this.victimBox.getActionListeners();
-            for (ActionListener al : listeners) {
-                this.victimBox.removeActionListener(al);
-            }
-
-            this.victimBox.removeAllItems();
-            for (Player p : available) victimBox.addItem(p);
-
-            boolean enable = !available.isEmpty();
-            this.label.setEnabled(enable);
-            this.clearButton.setEnabled(!enable);
-            this.addButton.setEnabled(enable);
-            this.victimBox.setEnabled(enable);
-
-            for (ActionListener al : listeners) {
-                this.victimBox.addActionListener(al);
-            }
-        }
-
-
-        // Implement ActionListener
-
-        /**
-         * {@inheritDoc}
-         */
-        @Override
-        public void actionPerformed(ActionEvent ae) {
-            final String command = ae.getActionCommand();
-            if (null != command) switch (command) {
-                case ADD:
-                    Player victim = (Player)victimBox.getSelectedItem();
-                    if (victim != null) {
-                        NegotiationDialog.this
-                                .addInciteTradeItem(source, victim);
-                    }   break;
-                case CLEAR:
-                    NegotiationDialog.this
-                            .removeTradeItems(InciteTradeItem.class);
-                    break;
-                default:
-                    logger.warning("Bad command: " + command);
-                    break;
-            }
-        }
-    }
-
-    /**
-     * Class for the stance trade panel.  Access needs to be public so
-     * that comboBoxLabel() is externally visible.
-     */
-    public class StanceTradeItemPanel extends MigPanel
-        implements ActionListener {
-
-        private class StanceBoxRenderer extends JLabel
-                implements ListCellRenderer<Stance> {
-
-            /**
-             * {@inheritDoc}
-             */
-            @Override
-            public Component getListCellRendererComponent(JList<? extends Stance> list,
-                                                          Stance value, int index, boolean isSelected,
-                                                          boolean cellHasFocus) {
-                setText((value == null) ? "" : Messages.getName(value));
-                return this;
-            }
-        }
-
-        private final Player source;
-        private final Player target;
-        private final JComboBox<Stance> stanceBox;
-        private final JButton clearButton;
-        private final JButton addButton;
-
-
-        /**
-         * Creates a new {@code StanceTradeItemPanel} instance.
-         *
-         * @param source The {@code Player} offering the stance change.
-         * @param target The {@code Player} to consider the stance change.
-         */
-        public StanceTradeItemPanel(Player source, Player target) {
-            super(new MigLayout("wrap 1, insets 6px, gap 4px 3px", "[grow,fill]"));
-
-            this.source = source;
-            this.target = target;
-            this.stanceBox = new JComboBox<>(new DefaultComboBoxModel<Stance>());
-            this.stanceBox.setRenderer(new StanceBoxRenderer());
-            this.clearButton = Utility.localizedButton("negotiationDialog.clear");
-            this.clearButton.addActionListener(this);
-            this.clearButton.setActionCommand(CLEAR);
-            this.addButton = Utility.localizedButton("negotiationDialog.add");
-            this.addButton.addActionListener(this);
-            this.addButton.setActionCommand(ADD);
-
-            setBorder(Utility.getSimpleLineBorder());
-
-            add(Utility.localizedLabel(Messages.nameKey("model.tradeItem.stance")));
-            add(this.stanceBox, "growx, wmin 0");
-            add(this.clearButton, "split 2, alignx right");
-            add(this.addButton);
-        }
-
-
-        /**
-         * Select the item with a given stance.
-         *
-         * @param stance The {@code Stance} to select.
-         */
-        private void setSelectedValue(Stance stance) {
-            for (int i = 0; i < stanceBox.getItemCount(); i++) {
-                if (stanceBox.getItemAt(i) == stance) {
-                    stanceBox.setSelectedItem(i);
-                }
-            }
-        }
-
-        /**
-         * Update this panel with a given trade.
-         *
-         * @param dt The {@code DiplomaticTrade} to update with.
-         */
-        public void update(DiplomaticTrade dt) {
-            stanceBox.removeAllItems();
-
-            Stance stance = source.getStance(target);
-            if (stance != Stance.WAR) {
-                stanceBox.addItem(Stance.WAR);
-            } else {
-                stanceBox.addItem(Stance.CEASE_FIRE);
-            }
-            if (stance != Stance.PEACE && stance != Stance.UNCONTACTED) {
-                stanceBox.addItem(Stance.PEACE);
-            }
-            if (stance == Stance.PEACE) {
-                stanceBox.addItem(Stance.ALLIANCE);
-            }
-
-            Stance select = dt.getStance();
-            if (select != null) setSelectedValue(select);
-        }
-
-
-        // Interface ActionListener
-
-        /**
-         * {@inheritDoc}
-         */
-        @Override
-        public void actionPerformed(ActionEvent ae) {
-            final String command = ae.getActionCommand();
-            if (null != command) switch (command) {
-                case ADD:
-                    Stance stance = (Stance)stanceBox.getSelectedItem();
-                    NegotiationDialog.this.addStanceTradeItem(stance);
-                    break;
-                case CLEAR:
-                    NegotiationDialog.this
-                            .removeTradeItems(StanceTradeItem.class);
-                    break;
-                default:
-                    logger.warning("Bad command: " + command);
-                    break;
-            }
-        }
-    }
-
-    /**
-     * A panel for an item that is either in the agreement or not: a
-     * world map from one side, or a trade agreement between both.
-     */
-    private class ToggleTradeItemPanel extends MigPanel
-        implements ActionListener {
-
-        private final java.util.function.Predicate<TradeItem> match;
-        private final java.util.function.BooleanSupplier possible;
-        private final java.util.function.Supplier<TradeItem> make;
-        private final JLabel label;
-        private final JButton clearButton;
-        private final JButton addButton;
-
-
-        /**
-         * Creates a new {@code ToggleTradeItemPanel} instance.
-         *
-         * @param nameKey The message key of the item name.
-         * @param match Tells which items of the agreement it stands for.
-         * @param possible Whether the item may be added at all.
-         * @param make Makes a new item.
-         */
-        public ToggleTradeItemPanel(String nameKey,
-                                    java.util.function.Predicate<TradeItem> match,
-                                    java.util.function.BooleanSupplier possible,
-                                    java.util.function.Supplier<TradeItem> make) {
-            super(new MigLayout("wrap 1, insets 6px, gap 4px 3px", "[grow,fill]"));
-
-            this.match = match;
-            this.possible = possible;
-            this.make = make;
-            this.label = Utility.localizedLabel(Messages.nameKey(nameKey));
-            this.clearButton = Utility.localizedButton("negotiationDialog.clear");
-            this.clearButton.addActionListener(this);
-            this.clearButton.setActionCommand(CLEAR);
-            this.addButton = Utility.localizedButton("negotiationDialog.add");
-            this.addButton.addActionListener(this);
-            this.addButton.setActionCommand(ADD);
-
-            setBorder(Utility.getSimpleLineBorder());
-
-            add(this.label);
-            add(this.clearButton, "split 2, alignx right");
-            add(this.addButton);
-        }
-
-
-        /**
-         * Update this panel.
-         *
-         * @param dt The {@code DiplomaticTrade} to update with.
-         */
-        public void update(DiplomaticTrade dt) {
-            final boolean present = any(dt.getItems(), this.match);
-            final boolean enable = this.possible.getAsBoolean();
-            this.label.setEnabled(enable || present);
-            this.addButton.setEnabled(enable && !present);
-            this.clearButton.setEnabled(present);
-        }
-
-
-        // Implement ActionListener
-
-        /**
-         * {@inheritDoc}
-         */
-        @Override
-        public void actionPerformed(ActionEvent ae) {
-            final String command = ae.getActionCommand();
-            if (null != command) switch (command) {
-                case ADD:
-                    if (!any(agreement.getItems(), this.match)) {
-                        agreement.add(this.make.get());
-                    }
-                    updateDialog(true);
-                    break;
-                case CLEAR:
-                    removeInPlace(agreement.getItems(), this.match);
-                    updateDialog(true);
-                    break;
-                default:
-                    logger.warning("Bad command: " + command);
-                    break;
-            }
-        }
-    }
-
-    private class UnitTradeItemPanel extends MigPanel
-        implements ActionListener {
-
-        private class UnitBoxRenderer extends JLabel
-                implements ListCellRenderer<Unit> {
-
-            /**
-             * {@inheritDoc}
-             */
-            @Override
-            public Component getListCellRendererComponent(JList<? extends Unit> list,
-                                                          Unit value, int index, boolean isSelected,
-                                                          boolean cellHasFocus) {
-                setText((value == null) ? "" : value.getDescription());
-                return this;
-            }
-        }
-
-        private final Player source;
-        private final JComboBox<Unit> unitBox;
-        private final JButton clearButton;
-        private final JButton addButton;
-        private final JLabel label;
-        private final List<Unit> allUnits;
-
-
-        /**
-         * Creates a new {@code UnitTradeItemPanel} instance.
-         *
-         * @param source The {@code Player} nominally in posession of the
-         *     unit (this may be totally fictional).
-         * @param allUnits The {@code Unit}s to trade.
-         */
-        public UnitTradeItemPanel(Player source, List<Unit> allUnits) {
-            super(new MigLayout("wrap 1, insets 6px, gap 4px 3px", "[grow,fill]"));
-
-            this.source = source;
-            this.unitBox = new JComboBox<>(new DefaultComboBoxModel<Unit>());
-            this.unitBox.setRenderer(new UnitBoxRenderer());
-            this.clearButton = Utility.localizedButton("negotiationDialog.clear");
-            this.clearButton.addActionListener(this);
-            this.clearButton.setActionCommand(CLEAR);
-            this.addButton = Utility.localizedButton("negotiationDialog.add");
-            this.addButton.addActionListener(this);
-            this.addButton.setActionCommand(ADD);
-            this.label = Utility.localizedLabel(Messages.nameKey("model.tradeItem.unit"));
-            this.allUnits = allUnits;
-
-            setBorder(Utility.getSimpleLineBorder());
-
-            add(this.label);
-            add(this.unitBox, "growx, wmin 0");
-            add(this.clearButton, "split 2, alignx right");
-            add(this.addButton);
-
-            setSize(getPreferredSize());
-        }
-
-
-        /**
-         * Update this panel with a given trade.
-         *
-         * @param dt The {@code DiplomaticTrade} to update with.
-         */
-        private void update(DiplomaticTrade dt) {
-            // Remove all action listeners, so the update has no
-            // effect (except updating the list).
-            ActionListener[] listeners = unitBox.getActionListeners();
-            for (ActionListener al : listeners) {
-                unitBox.removeActionListener(al);
-            }
-
-            List<Unit> available = new ArrayList<>(allUnits);
-            for (Unit u : dt.getUnitsGivenBy(source)) {
-                // Remove the ones already on the table
-                if (available.contains(u)) {
-                    available.remove(u);
-                } else {
-                    allUnits.add(u); // Did not know about this!
-                }
-            }
-
-            unitBox.removeAllItems();
-            for (Unit u : available) unitBox.addItem(u);
-
-            boolean enable = !available.isEmpty();
-            this.label.setEnabled(enable);
-            clearButton.setEnabled(!enable);
-            addButton.setEnabled(enable);
-            unitBox.setEnabled(enable);
-
-            for (ActionListener al : listeners) {
-                unitBox.addActionListener(al);
-            }
-        }
-
-
-        // Interface ActionListener
-
-        /**
-         * {@inheritDoc}
-         */
-        @Override
-        public void actionPerformed(ActionEvent ae) {
-            final String command = ae.getActionCommand();
-            if (null != command) switch (command) {
-                case ADD:
-                    NegotiationDialog.this.addUnitTradeItem(source,
-                            (Unit)unitBox.getSelectedItem());
-                    break;
-                case CLEAR:
-                    NegotiationDialog.this
-                            .removeTradeItems(UnitTradeItem.class);
-                    break;
-                default:
-                    logger.warning("Bad command: " + command);
-                    break;
-            }
-        }
-    }
-
-
-    /** The other player in the negotiation (!= getMyPlayer()). */
-    private final Player otherPlayer;
-
-    /** The agreement under negotiation. */
+    private final Player player, otherPlayer;
+    private final FreeColGameObject our, other;
     private final DiplomaticTrade agreement;
-
-    /** A comment message. */
     private final StringTemplate comment;
+    private final TradeContext context;
 
-    /** The panels for various negotiable data. */
-    private StanceTradeItemPanel stancePanel;
-    private GoldTradeItemPanel goldOfferPanel, goldDemandPanel;
-    private ColonyTradeItemPanel colonyOfferPanel, colonyDemandPanel;
-    private GoodsTradeItemPanel goodsOfferPanel, goodsDemandPanel;
-    private InciteTradeItemPanel inciteOfferPanel, inciteDemandPanel;
-    private UnitTradeItemPanel unitOfferPanel, unitDemandPanel;
-    private ToggleTradeItemPanel mapOfferPanel, mapDemandPanel, tradeAgreementPanel;
+    /** What was on the table when this opened. */
+    private final List<String> before;
 
-    /** A panel showing a summary of the current agreement. */
-    private JPanel offerSummary, demandSummary, stanceSummary;
+    /** The way for goods when talking with natives, null if there is none. */
+    private final TreatyRoute route;
 
-    /** Useful internal messages. */
-    private StringTemplate demand, offer;
+    /** The gold each side has, HUGE_DEMAND if unknown. */
+    private final int ourGold, theirGold;
 
-    /** Responses. */
-    private ChoiceItem<DiplomaticTrade> send = null, accept = null;
+    /** What we know of the other nation. */
+    private final NationSummary summary;
 
 
     /**
@@ -941,805 +123,740 @@ public final class NegotiationDialog extends FreeColDialog<DiplomaticTrade> {
      * @param other The other {@code FreeColGameObject}.
      * @param agreement The {@code DiplomaticTrade} agreement that
      *     is being negotiated.
-     * @param comment An optional {@code StringTemplate}
+     * @param comment An optional {@code StringTemplate} containing a
      *     commentary message.
      */
     public NegotiationDialog(FreeColClient freeColClient, JFrame frame,
                              FreeColGameObject our, FreeColGameObject other,
                              DiplomaticTrade agreement, StringTemplate comment) {
         super(freeColClient, frame);
-
-        final Player player = getMyPlayer();
-        final Unit ourUnit = (our instanceof Unit) ? (Unit)our : null;
-        final Colony ourColony = (our instanceof Colony) ? (Colony)our : null;
-
+        this.player = getMyPlayer();
+        this.our = our;
+        this.other = other;
         // At a distance the governors negotiate themselves.
         this.otherPlayer = (other instanceof Player) ? (Player)other
             : ((Ownable)other).getOwner();
         this.agreement = agreement;
+        this.context = agreement.getContext();
         this.comment = comment;
+        this.route = (withNatives())
+            ? TreatyRoute.find(this.player, this.otherPlayer) : null;
+        this.before = describe();
+        // Who natives are at war with may have changed
+        if (withNatives()) this.player.clearNationSummary(this.otherPlayer);
+        final NationSummary ns = igc().nationSummary(this.otherPlayer);
+        this.summary = ns;
+        this.theirGold = (ns == null) ? HUGE_DEMAND : known(ns.getGold());
+        this.ourGold = known(this.player.getGold());
+        start(frame);
+    }
 
-        StringTemplate nation = player.getCountryLabel(),
-                otherNation = otherPlayer.getCountryLabel();
-        this.demand = StringTemplate.template("negotiationDialog.demand")
-                .addStringTemplate("%nation%", nation)
-                .addStringTemplate("%otherNation%", otherNation);
-        this.offer = StringTemplate.template("negotiationDialog.offer")
-                .addStringTemplate("%nation%", nation)
-                .addStringTemplate("%otherNation%", otherNation);
 
-        NationSummary ns = igc().nationSummary(otherPlayer);
-        int gold = (ns == null
-                || ns.getGold() == Player.GOLD_NOT_ACCOUNTED) ? HUGE_DEMAND
-                : ns.getGold();
-        this.goldDemandPanel = new GoldTradeItemPanel(otherPlayer, gold);
+    private static int known(int gold) {
+        return (gold == Player.GOLD_NOT_ACCOUNTED) ? HUGE_DEMAND : gold;
+    }
 
-        gold = (player.getGold() == Player.GOLD_NOT_ACCOUNTED) ? HUGE_DEMAND
-                : player.getGold();
-        this.goldOfferPanel = new GoldTradeItemPanel(player, gold);
+    /** Are these talks with the chief of a native nation, or are we one? */
+    private boolean withNatives() {
+        return this.otherPlayer.isIndian() || this.player.isIndian();
+    }
 
-        StringTemplate tutorial = null;
-        TradeContext context = agreement.getContext();
-        switch (context) {
-            case CONTACT:
-                if (freeColClient.tutorialMode()) {
-                    tutorial = StringTemplate.key("negotiationDialog.contact.tutorial");
-                }
-                this.stancePanel = new StanceTradeItemPanel(player, otherPlayer);
-                this.inciteOfferPanel = new InciteTradeItemPanel(player, otherPlayer);
-                this.inciteDemandPanel = new InciteTradeItemPanel(otherPlayer, player);
-                break;
-            case DIPLOMATIC:
-                this.stancePanel = new StanceTradeItemPanel(player, otherPlayer);
-                this.colonyDemandPanel = new ColonyTradeItemPanel(otherPlayer);
-                this.colonyOfferPanel = new ColonyTradeItemPanel(player);
-                this.goodsDemandPanel = this.goodsOfferPanel = null;
-                this.inciteOfferPanel = new InciteTradeItemPanel(player, otherPlayer);
-                this.inciteDemandPanel = new InciteTradeItemPanel(otherPlayer, player);
-                this.unitOfferPanel = this.unitDemandPanel = null;
-                break;
-            case TRADE:
-                this.stancePanel = null;
-                this.colonyDemandPanel = this.colonyOfferPanel = null;
-                List<Goods> goods = getAnyGoods();
-                this.goodsDemandPanel = new GoodsTradeItemPanel(otherPlayer, goods);
-                GoodsLocation gl = (ourUnit != null) ? ourUnit : ourColony;
-                goods = (ourUnit != null) ? ourUnit.getGoodsList()
-                        : ourColony.getCompactGoodsList();
-                for (Goods g : goods) {
-                    if (g.getAmount() > GoodsContainer.CARGO_SIZE) {
-                        g.setAmount(GoodsContainer.CARGO_SIZE);
-                    }
-                    g.setLocation(gl);
-                }
-                this.goodsOfferPanel = new GoodsTradeItemPanel(player, goods);
-                this.inciteOfferPanel = this.inciteDemandPanel = null;
-                this.unitDemandPanel = new UnitTradeItemPanel(otherPlayer,
-                        getUnitUnitList(null));
-                this.unitOfferPanel = new UnitTradeItemPanel(player,
-                        ((ourUnit != null) ? getUnitUnitList(ourUnit)
-                                : ourColony.getUnitList()));
-                break;
-            case REMOTE:
-                // Only what needs nobody on the spot.
-                this.stancePanel = new StanceTradeItemPanel(player, otherPlayer);
-                this.colonyDemandPanel = this.colonyOfferPanel = null;
-                this.goodsDemandPanel = this.goodsOfferPanel = null;
-                this.inciteOfferPanel = new InciteTradeItemPanel(player, otherPlayer);
-                this.inciteDemandPanel = new InciteTradeItemPanel(otherPlayer, player);
-                this.unitOfferPanel = this.unitDemandPanel = null;
-                break;
-            case TRIBUTE:
-                this.stancePanel = new StanceTradeItemPanel(player, otherPlayer);
-                this.colonyDemandPanel = this.colonyOfferPanel = null;
-                this.goodsDemandPanel = this.goodsOfferPanel = null;
-                this.inciteOfferPanel = new InciteTradeItemPanel(player, otherPlayer);
-                this.inciteDemandPanel = new InciteTradeItemPanel(otherPlayer, player);
-                this.unitOfferPanel = this.unitDemandPanel = null;
-                break;
-            default:
-                throw new IllegalStateException("Bogus trade context: " + context);
+    /** Is this about goods and units, not about politics? */
+    private boolean isTrade() { return this.context == TradeContext.TRADE; }
+
+    /** Are maps and agreements possible, between Europeans that talk? */
+    private boolean isTalk() {
+        return this.context == TradeContext.CONTACT
+            || this.context == TradeContext.DIPLOMATIC
+            || this.context == TradeContext.REMOTE;
+    }
+
+    /** Is this an answer to an offer, or the first one? */
+    private boolean isAnswer() { return this.agreement.getVersion() > 0; }
+
+    /**
+     * Describe what is on the table.  The items hold no more than this.
+     *
+     * @return One line for each item, in a fixed order.
+     */
+    private List<String> describe() {
+        final List<String> ret = new ArrayList<>();
+        for (TradeItem ti : this.agreement.getItems()) {
+            final Goods goods = ti.getGoods();
+            final Colony colony = ti.getColony(getGame());
+            // A stance or an agreement holds for both
+            final String line = ti.getClass().getSimpleName() + "|"
+                + ((isShared(ti)) ? "" : ti.getSource().getId())
+                + "|" + ti.getGold() + "|" + ti.getStance()
+                + "|" + ((goods == null) ? ""
+                    : goods.getType().getId() + goods.getAmount())
+                + "|" + ((colony == null) ? "" : colony.getId())
+                + "|" + ((ti.getUnit() == null) ? "" : ti.getUnit().getId())
+                + "|" + ((ti.getVictim() == null) ? "" : ti.getVictim().getId());
+            // A peace treaty holds a peace for each side
+            if (!isShared(ti) || !ret.contains(line)) ret.add(line);
         }
+        Collections.sort(ret);
+        return ret;
+    }
 
-        // Maps and trade agreements, between Europeans that talk.
-        if (context == TradeContext.CONTACT || context == TradeContext.DIPLOMATIC
-            || context == TradeContext.REMOTE) {
-            final Game game = getGame();
-            this.mapOfferPanel = new ToggleTradeItemPanel("model.tradeItem.map",
-                ti -> ti instanceof MapTradeItem && ti.getSource() == player,
-                () -> true, () -> new MapTradeItem(game, player, otherPlayer));
-            this.mapDemandPanel = new ToggleTradeItemPanel("model.tradeItem.map",
-                ti -> ti instanceof MapTradeItem && ti.getSource() == otherPlayer,
-                () -> true, () -> new MapTradeItem(game, otherPlayer, player));
-            // A trade agreement needs contact first.
-            this.tradeAgreementPanel = (context == TradeContext.CONTACT) ? null
-                : new ToggleTradeItemPanel("model.tradeItem.tradeAgreement",
-                    ti -> ti instanceof TradeAgreementTradeItem,
-                    () -> TradeAgreementTradeItem.isPossible(player, otherPlayer),
-                    () -> new TradeAgreementTradeItem(game, player, otherPlayer));
+    private boolean isChanged() { return !this.before.equals(describe()); }
+
+    private static boolean isShared(TradeItem ti) {
+        return ti instanceof StanceTradeItem
+            || ti instanceof TradeAgreementTradeItem
+            || ti instanceof BorderTradeItem;
+    }
+
+    private Player side(boolean ours) {
+        return (ours) ? this.player : this.otherPlayer;
+    }
+
+    private void add(TradeItem item) {
+        this.agreement.add(item);
+        refresh();
+    }
+
+    private void remove(TradeItem item) {
+        this.agreement.remove(item);
+        refresh();
+    }
+
+    private void answer(TradeStatus status) {
+        setValue(status);
+    }
+
+    private static String text(String key) {
+        return Messages.message("negotiationDialog." + key);
+    }
+
+    private static String down(String text) {
+        return text + " \u25be";
+    }
+
+
+    // What each side has
+
+    private int goldOf(boolean ours) {
+        return (ours) ? this.ourGold : this.theirGold;
+    }
+
+    private void setGold(boolean ours, int amount) {
+        this.agreement.removeType(GoldTradeItem.class); // Only one side pays
+        final int gold = Math.min(amount, goldOf(ours));
+        if (gold > 0) {
+            this.agreement.add(new GoldTradeItem(getGame(), side(ours),
+                                                 side(!ours), gold));
         }
+        refresh();
+    }
 
-        JPanel panel = buildNegotiationPanel(frame, player, tutorial);
+    /** Where the goods of a side are. */
+    private GoodsLocation placeOf(boolean ours) {
+        // Bearers go between the nearest settlements
+        if (this.route != null) return this.route.get(side(ours));
+        final FreeColGameObject fcgo = (ours) ? this.our : this.other;
+        return (fcgo instanceof GoodsLocation) ? (GoodsLocation)fcgo : null;
+    }
 
-        String str;
-        List<ChoiceItem<DiplomaticTrade>> c = choices();
-        if (agreement.getVersion() > 0) { // A new offer can not be accepted
-            str = Messages.message("negotiationDialog.accept");
-            c.add(this.accept = new ChoiceItem<>(str, (DiplomaticTrade)null));
+    /**
+     * Get the goods of a side.  What they have is not for us to see, so
+     * anything can be asked.
+     *
+     * @param ours True for our side.
+     * @return The kinds of goods.
+     */
+    private List<GoodsType> goodsOf(boolean ours) {
+        return transform(getSpecification().getStorableGoodsTypeList(),
+                         gt -> (ours) ? amountOf(true, gt) > 0
+                             : !this.otherPlayer.isIndian() || gt.isFarmed()
+                                 || gt.isNativeGathered() || gt.isFoodType());
+    }
+
+    private int amountOf(boolean ours, GoodsType type) {
+        final GoodsLocation gl = placeOf(ours);
+        return (!ours) ? GoodsContainer.CARGO_SIZE
+            : (gl == null) ? 0 : gl.getGoodsCount(type);
+    }
+
+    private int offered(boolean ours, GoodsType type) {
+        return sum(this.agreement.getGoodsGivenBy(side(ours)),
+                   g -> g.getType() == type, Goods::getAmount);
+    }
+
+    private void setGoods(boolean ours, GoodsType type, int amount) {
+        // Never less than what they asked for or offered themselves
+        final int most = Math.max(amountOf(ours, type),
+                                  Math.min(amount, offered(ours, type)));
+        removeInPlace(this.agreement.getItems(), ti ->
+            ti instanceof GoodsTradeItem && ti.getSource() == side(ours)
+                && ti.getGoods().getType() == type);
+        final int n = Math.min(amount, most);
+        if (n > 0) {
+            // We do not see the stores of a foreign colony, so its goods
+            // can only be told where they are afterwards.
+            final Goods goods = new Goods(getGame(), null, type, n);
+            goods.setLocation(placeOf(ours));
+            this.agreement.add(new GoodsTradeItem(getGame(), side(ours),
+                                                  side(!ours), goods));
         }
-        str = Messages.message("negotiationDialog.send");
-        c.add(this.send = new ChoiceItem<>(str,
-                (DiplomaticTrade)null).okOption());
-        if (agreement.getVersion() > 0 || context != TradeContext.CONTACT) {
-            str = Messages.message("negotiationDialog.cancel");
-            c.add(new ChoiceItem<>(str,
-                    (DiplomaticTrade)null).cancelOption().defaultOption());
-        }
-        updateDialog(false);
-
-        // A PLAIN message avoids the automatic unit/settlement or question icon.
-        initializeDialog(frame, DialogType.PLAIN, true, panel, null, c);
-        styleDialogFooter(getContentPane());
-        pack();
-        setLocationRelativeTo(frame);
+        refresh();
     }
 
-
-    // Presentation resources. Defaults allow testing before new assets exist.
-    private static Color ink() {
-        return ResourceManager.getColor("color.palette.BrownDarkest", new Color(0x1d130d));
-    }
-
-    private static Color ruleColor() {
-        return ResourceManager.getColor("color.palette.BrownLighter", new Color(0x957357));
-    }
-
-    private static Color negotiationColor(String name, int fallback) {
-        ColorResource resource = ResourceManager.getColorResource("color.parchment." + name, false);
-        return resource == null ? new Color(fallback) : resource.getColor();
-    }
-
-    private static BufferedImage optionalImage(String key) {
-        ImageResource resource = ResourceManager.getImageResource(key, false);
-        return resource == null ? null : resource.getImage();
-    }
-
-    private static JLabel fittedImage(BufferedImage image, int width, int height) {
-        JLabel label = new JLabel() {
-            @Override
-            protected void paintComponent(Graphics g) {
-                super.paintComponent(g);
-                if (image == null || getWidth() <= 0 || getHeight() <= 0) return;
-                double scale = Math.min((double)getWidth() / image.getWidth(),
-                                        (double)getHeight() / image.getHeight());
-                int w = Math.max(1, (int)Math.round(image.getWidth() * scale));
-                int h = Math.max(1, (int)Math.round(image.getHeight() * scale));
-                Graphics2D g2 = (Graphics2D)g.create();
-                g2.setRenderingHint(RenderingHints.KEY_INTERPOLATION,
-                                    RenderingHints.VALUE_INTERPOLATION_BICUBIC);
-                net.sf.freecol.common.util.ImageUtils.drawScaled(g2, image,
-                    (getWidth() - w) / 2, (getHeight() - h) / 2, w, h);
-                g2.dispose();
+    private List<Unit> unitsOf(boolean ours) {
+        final List<Unit> ret = new ArrayList<>();
+        final FreeColGameObject fcgo = (ours) ? this.our : this.other;
+        if (fcgo instanceof Unit) {
+            final Unit unit = (Unit)fcgo;
+            if (unit.isCarrier()) {
+                ret.addAll(unit.getUnitList());
+            } else if (unit.isOnCarrier()) {
+                ret.addAll(unit.getCarrier().getUnitList());
+            } else if (ours) {
+                ret.add(unit);
             }
-        };
-        label.setOpaque(false);
-        label.setPreferredSize(new Dimension(width, height));
-        return label;
-    }
-
-    private JLabel nationFlag(Player player) {
-        JLabel label = new JLabel();
-        label.setPreferredSize(new Dimension(132,108));
-        observeIdentity(player, () -> {
-            label.setIcon(new net.sf.freecol.client.gui.PreparedImageIcon(
-                () -> getImageLibrary().requestDecorativeFlagImage(player,132,108), label));
-            label.setToolTipText(Messages.message(player.getCountryLabel()));
-            label.repaint();
-        });
-        return label;
-    }
-
-    private final java.util.List<Runnable> identityCleanup = new java.util.ArrayList<>();
-    private void observeIdentity(Player player, Runnable refresh) {
-        java.beans.PropertyChangeListener listener = event -> javax.swing.SwingUtilities.invokeLater(refresh);
-        player.addPropertyChangeListener(Player.NATIONAL_IDENTITY_CHANGE, listener);
-        identityCleanup.add(() -> player.removePropertyChangeListener(Player.NATIONAL_IDENTITY_CHANGE, listener));
-        refresh.run();
-    }
-    @Override public void dispose() {
-        identityCleanup.forEach(Runnable::run); identityCleanup.clear(); super.dispose();
-    }
-    
-    private static BufferedImage negotiationArtwork() {
-        final String prefix = "image.art.dialog.negotiation_europeans";
-        // Only registered variants participate; missing optional keys are silent.
-        List<String> keys = new ArrayList<>();
-        keys.add(prefix);
-        keys.add(prefix + ".2");
-        keys.add(prefix + ".3");
-        Collections.shuffle(keys, ThreadLocalRandom.current());
-        for (String key : keys) {
-            BufferedImage image = optionalImage(key);
-            if (image != null) return image;
+        } else if (ours && fcgo instanceof Colony) {
+            ret.addAll(((Colony)fcgo).getUnitList());
         }
-        return null;
+        ret.removeIf(u -> u.getOwner() != side(ours));
+        ret.removeAll(this.agreement.getUnitsGivenBy(side(ours)));
+        return ret;
     }
 
-    private static MigPanel transparentPanel(String layout, String columns) {
-        MigPanel p = new MigPanel(new MigLayout(layout, columns));
-        p.setOpaque(false);
-        return p;
+    private List<Colony> coloniesOf(boolean ours) {
+        final List<Colony> ret = new ArrayList<>(side(ours).getColonyList());
+        ret.removeAll(this.agreement.getColoniesGivenBy(side(ours)));
+        return ret;
     }
 
-    private static JTextArea paperText(StringTemplate template, int columns) {
-        JTextArea text = new JTextArea(template == null ? "" : Messages.message(template));
-        text.setFont(FontLibrary.getScaledFont("normal-plain-small"));
-        text.setColumns(columns);
-        text.setLineWrap(true);
-        text.setWrapStyleWord(true);
-        text.setEditable(false);
-        text.setFocusable(false);
-        text.setOpaque(false);
-        text.setForeground(ink());
-        text.setBorder(null);
-        return text;
+    /** Whom a side can declare war on, except those on the table. */
+    private List<Player> victimsOf(boolean ours) {
+        final Player from = side(ours), to = side(!ours);
+        final List<Player> ret = transform(getGame().getLivePlayers(from),
+            p -> InciteTradeItem.canDeclare(from, to, p)
+                || (!ours && this.otherPlayer.isIndian()
+                    && InciteTradeItem.isPossible(from, to, p)
+                    && theirStance(p) != null && theirStance(p).isIncitable()));
+        for (TradeItem ti : this.agreement.getItemsGivenBy(from)) {
+            if (ti instanceof InciteTradeItem) ret.remove(ti.getVictim());
+        }
+        return ret;
     }
 
-    private static void frameSection(JComponent c) {
-        c.setBorder(BorderFactory.createCompoundBorder(
-                BorderFactory.createLineBorder(ruleColor()),
-                BorderFactory.createEmptyBorder(5, 6, 5, 6)));
+    /** How natives stand with somebody else, null if we do not know. */
+    private Stance theirStance(Player p) {
+        return (this.summary == null) ? null : this.summary.getRelation(p);
     }
 
-    private static JScrollPane paperScroll(JComponent content, int width, int height) {
-        JScrollPane scroll = new JScrollPane(content,
-                ScrollPaneConstants.VERTICAL_SCROLLBAR_AS_NEEDED,
-                ScrollPaneConstants.HORIZONTAL_SCROLLBAR_AS_NEEDED);
-        scroll.setOpaque(false);
-        scroll.getViewport().setOpaque(false);
-        scroll.setBorder(null);
-        scroll.setPreferredSize(new Dimension(width, height));
-        scroll.getVerticalScrollBar().setUnitIncrement(16);
-        return scroll;
+    /** With whom we can ask natives to make peace. */
+    private List<Player> enemiesOf(boolean ours) {
+        return (ours || !this.otherPlayer.isIndian() || any(this.agreement.getItems(),
+                ti -> ti instanceof MediateTradeItem))
+            ? Collections.<Player>emptyList()
+            : transform(getGame().getLiveNativePlayers(this.otherPlayer), p ->
+                (theirStance(p) == Stance.WAR || theirStance(p) == Stance.CEASE_FIRE)
+                    && MediateTradeItem.isPossible(this.otherPlayer, this.player, p));
     }
 
-    private static String localText(String key, String fallback) {
-        return Messages.containsKey(key) ? Messages.message(key) : fallback;
+    /** What can become of the relation, except what is on the table. */
+    private List<Stance> getStances() {
+        final Stance now = this.otherPlayer.getStance(this.player);
+        final List<Stance> ret = new ArrayList<>();
+        if (now != Stance.PEACE) ret.add(Stance.PEACE);
+        if (now == Stance.PEACE && !StanceTradeItem
+            .isTaken(this.player, this.otherPlayer)) ret.add(Stance.ALLIANCE);
+        // With natives it is peace or nothing
+        if (withNatives()) {
+            if (now == Stance.ALLIANCE) ret.clear();
+        } else {
+            ret.add((now == Stance.WAR) ? Stance.CEASE_FIRE : Stance.WAR);
+        }
+        ret.remove(this.agreement.getStance());
+        return ret;
     }
 
-    private static JPanel newSummary() {
-        return transparentPanel("wrap 1, insets 3px, gap 3px", "[grow,fill]");
+    private boolean hasMap(boolean ours) {
+        return any(this.agreement.getItems(), ti -> ti instanceof MapTradeItem
+            && ti.getSource() == side(ours));
     }
 
-    private JPanel buildNegotiationPanel(JFrame frame, Player player, StringTemplate tutorial) {
-        // Keep the UI compact, including when there are more trade categories.
-        int frameWidth = frame == null || frame.getWidth() <= 0 ? 1024 : frame.getWidth();
-        int frameHeight = frame == null || frame.getHeight() <= 0 ? 768 : frame.getHeight();
-        int availableWidth = Math.max(530, Math.min(780, frameWidth - 100));
-        int centreWidth = availableWidth < 660 ? 135 : 168;
-        int sideWidth = (availableWidth - centreWidth - 56) / 2;
-        int editorHeight = Math.max(110, Math.min(220, frameHeight - 440));
-        int proposalHeight = 75;
 
-        this.offerSummary = newSummary();
-        this.demandSummary = newSummary();
-        this.stanceSummary = newSummary();
+    // Implement TalkDialog
 
-        String columns = "[" + sideWidth + "px!,fill][" + centreWidth
-                + "px!,fill][" + sideWidth + "px!,fill]";
-        final BufferedImage paper = optionalImage("image.background.PaperLight");
-        JPanel panel = new MigPanel(new MigLayout(
-                "wrap 3, insets 16px, gap 12px 8px", columns)) {
-            @Override
-            protected void paintComponent(Graphics g) {
-                // FreeColDialog makes nested panels non-opaque; paint the paper explicitly.
-                Graphics2D g2 = (Graphics2D)g.create();
-                g2.setColor(negotiationColor("paper", 0xf1dfb8));
-                g2.fillRect(0, 0, getWidth(), getHeight());
-                if (paper != null) {
-                    for (int y = 0; y < getHeight(); y += paper.getHeight()) {
-                        for (int x = 0; x < getWidth(); x += paper.getWidth()) {
-                            g2.drawImage(paper, x, y, null);
+    /**
+     * {@inheritDoc}
+     */
+    @Override
+    protected Player getOther() { return this.otherPlayer; }
+
+    /**
+     * {@inheritDoc}
+     */
+    @Override
+    protected MeetingPicture getPicture() {
+        return new MeetingPicture(this.our, this.other);
+    }
+
+    /**
+     * {@inheritDoc}
+     */
+    @Override
+    protected String getTitleText() {
+        return Messages.message(StringTemplate
+            .template("negotiationDialog.title." + ((withNatives()) ? "native"
+                    : this.context.getKey()))
+            .addStringTemplate("%nation%", (this.otherPlayer.isIndian())
+                ? this.otherPlayer.getNationLabel()
+                : this.otherPlayer.getCountryLabel()));
+    }
+
+    /**
+     * {@inheritDoc}
+     */
+    @Override
+    protected JLabel buildSubtitle() {
+        final Unit unit = (this.our instanceof Unit) ? (Unit)this.our
+            : (this.other instanceof Unit) ? (Unit)this.other : null;
+        final Settlement settlement = (this.our instanceof Settlement)
+            ? (Settlement)this.our : (this.other instanceof Settlement)
+            ? (Settlement)this.other : null;
+        String s = " ";
+        if (unit != null && settlement != null) {
+            s = Messages.message(StringTemplate.template("tradeTalk.place")
+                .addName("%settlement%", settlement.getName())
+                .addStringTemplate("%unit%", unit.getLabel()));
+        } else if (withNatives()) {
+            s = (this.route == null) ? text("byMessenger")
+                : Messages.message(StringTemplate
+                    .template("negotiationDialog.byBearers")
+                    .addName("%settlement%", this.route.getEuropean().getName())
+                    .addStringTemplate("%village%", this.route.getNative()
+                        .getLocationLabelFor(this.player)));
+        } else if (this.context == TradeContext.REMOTE) {
+            s = text("byLetter");
+        }
+        return label(s, "normal-plain-smaller", CREAM);
+    }
+
+    /**
+     * {@inheritDoc}
+     */
+    @Override
+    protected String getSpeech() {
+        return (this.comment == null) ? "" : Messages.message(this.comment);
+    }
+
+    /**
+     * {@inheritDoc}
+     */
+    @Override
+    protected String getAdvice() {
+        return (this.context == TradeContext.CONTACT
+            && getFreeColClient().tutorialMode())
+            ? text("contact.tutorial") : null;
+    }
+
+    /**
+     * {@inheritDoc}
+     */
+    @Override
+    protected JComponent buildState() {
+        final Stance now = this.player.getStance(this.otherPlayer);
+        final JPanel ret = new JPanel(new MigLayout("insets 0, fill",
+                                                    "[][grow, right]"));
+        ret.setOpaque(false);
+        ret.add(label(text("now"), "normal-plain-tiny", SOFT));
+        final JLabel stance = label(Messages.getName(now), "normal-bold-smaller",
+            (now == Stance.WAR) ? coral()
+                : ImageLibrary.getColor("color.text.Wood"));
+        shrink(stance, px(112), "normal-bold-smaller", "normal-bold-tiny",
+               "normal-plain-tiny");
+        stance.setToolTipText(stance.getText());
+        ret.add(stance, "wmin 0");
+        return ret;
+    }
+
+    /**
+     * {@inheritDoc}
+     */
+    @Override
+    protected JLabel buildWorth(boolean ours) {
+        final Market market = this.player.getMarket();
+        if (!isTrade() || market == null) return null;
+        final List<Goods> goods = this.agreement.getGoodsGivenBy(side(ours));
+        if (goods.isEmpty()) return null;
+        // What it costs to buy there, or brings when sold there
+        int worth = Math.max(0, this.agreement.getGoldGivenBy(side(ours)));
+        for (Goods g : goods) {
+            worth += (ours) ? market.getBidPrice(g.getType(), g.getAmount())
+                : market.getSalePrice(g.getType(), g.getAmount());
+        }
+        final JLabel ret = label(Messages.message(StringTemplate
+                .template("tradeTalk.inEurope").addAmount("%amount%", worth)),
+            "normal-plain-tiny", SOFT);
+        ret.setToolTipText(Messages.message((ours) ? "tradeTalk.inEurope.ours"
+                : "tradeTalk.inEurope.theirs"));
+        return ret;
+    }
+
+    /**
+     * {@inheritDoc}
+     */
+    @Override
+    protected boolean canPick() { return true; }
+
+    /**
+     * {@inheritDoc}
+     */
+    @Override
+    protected List<JComponent> buildCards(boolean ours) {
+        final List<JComponent> ret = new ArrayList<>();
+        final List<GoodsType> done = new ArrayList<>();
+        for (TradeItem ti : this.agreement.getItemsGivenBy(side(ours))) {
+            if (isShared(ti)) continue;
+            final String name = Messages.message(ti.getLabel());
+            final Runnable remove = () -> remove(ti);
+            if (ti instanceof GoldTradeItem) {
+                ret.add(buildCard(goodsIcon(null, 50), Messages.message("tradeTalk.goldName"),
+                        null, ti.getGold(), STEP_GOLD, n -> setGold(ours, n),
+                        remove, null));
+            } else if (ti instanceof GoodsTradeItem) {
+                final GoodsType type = ti.getGoods().getType();
+                if (done.contains(type)) continue;
+                done.add(type); // All lots of it on one card
+                ret.add(buildCard(goodsIcon(type, 50), Messages.getName(type),
+                        null, offered(ours, type), STEP,
+                        n -> setGoods(ours, type, n),
+                        () -> setGoods(ours, type, 0), null));
+            } else if (ti instanceof ColonyTradeItem) {
+                final Colony colony = ti.getColony(getGame());
+                ret.add(buildCard(colonyIcon(48), name,
+                        (colony == null) ? name : colony.getName(), -1, 0, null,
+                        remove, null));
+            } else if (ti instanceof MapTradeItem) {
+                ret.add(buildCard(mapIcon(50), name,
+                        Messages.getName("model.tradeItem.map"), -1, 0, null,
+                        remove, null));
+            } else if (ti instanceof UnitTradeItem) {
+                ret.add(buildCard(unitIcon(ti.getUnit(), 54), name,
+                        ti.getUnit().getDescription(), -1, 0, null, remove, null));
+            } else if (ti instanceof InciteTradeItem) {
+                ret.add(buildCard(warOn(ti.getVictim(), 50), name, Messages.message(StringTemplate
+                            .template("negotiationDialog.warOn")
+                            .addStringTemplate("%nation%",
+                                nameOf(ti.getVictim()))), -1, 0, null, remove, null));
+            } else if (ti instanceof MediateTradeItem) {
+                final Player enemy = ((MediateTradeItem)ti).getEnemy();
+                ret.add(buildCard(peaceIcon(enemy, 50), name, Messages.message(StringTemplate
+                            .template("negotiationDialog.peaceWith")
+                            .addStringTemplate("%nation%", nameOf(enemy))),
+                        -1, 0, null, remove, null));
+            }
+        }
+        return ret;
+    }
+
+    private static StringTemplate nameOf(Player p) {
+        return (p.isIndian()) ? StringTemplate.key(Messages.nameKey(p.getNationType()))
+            : p.getCountryLabel();
+    }
+
+    private ImageIcon mapIcon(int size) {
+        return fitted(skin("map"), px(size), px(size));
+    }
+
+    private ImageIcon warIcon(int size) {
+        final GoodsType muskets
+            = getSpecification().getGoodsType("model.goods.muskets");
+        return goodsIcon(muskets, size);
+    }
+
+    /** The arms of the people to make peace with. */
+    private ImageIcon peaceIcon(Player enemy, int size) {
+        return fitted(this.lib.getScaledNationImage(enemy),
+                      px(size), px(size));
+    }
+
+    /** The flag of a country, small. */
+    private BufferedImage flagOf(Player p, int height) {
+        return this.lib.getFlatFlagImage(MiniFlagImages.flagKey(p),
+                                         height * 3 / 2, height);
+    }
+
+    /** The sign of war with the flag of the enemy in front of it. */
+    private ImageIcon warOn(Player victim, int size) {
+        final ImageIcon war = warIcon(size);
+        final BufferedImage flag = flagOf(victim, px(20));
+        final int w = war.getIconWidth() + flag.getWidth() / 2,
+            h = war.getIconHeight();
+        final BufferedImage ret
+            = new BufferedImage(w, h, BufferedImage.TYPE_INT_ARGB);
+        final Graphics2D g = ret.createGraphics();
+        g.drawImage(war.getImage(), 0, 0, null);
+        final int x = w - flag.getWidth(), y = h - flag.getHeight();
+        g.drawImage(flag, x, y, null);
+        g.setColor(new Color(40, 22, 10, 90));
+        g.drawRect(x, y, flag.getWidth() - 1, flag.getHeight() - 1);
+        g.dispose();
+        return new ImageIcon(ret);
+    }
+
+    private ImageIcon unitIcon(Unit unit, int size) {
+        return fitted(this.lib.getScaledUnitImage(unit), px(size), px(size));
+    }
+
+    /** Some houses; a whole colony with its flag is too small here. */
+    private ImageIcon colonyIcon(int size) {
+        return fitted(trimmed(ImageLibrary.getUnscaledImage(
+                    "image.settlement.generic_european.buildings.b")),
+            px(size * 3 / 2), px(size));
+    }
+
+    /**
+     * {@inheritDoc}
+     */
+    @Override
+    protected String getShelfText(boolean ours) {
+        return text((ours) ? "canGive" : "canAsk");
+    }
+
+    /**
+     * {@inheritDoc}
+     */
+    @Override
+    protected int getShelfCell() {
+        return (isTrade()) ? GOODS_CELL : WORD_CELL;
+    }
+
+    /**
+     * {@inheritDoc}
+     */
+    @Override
+    protected int getShelfRows() { return (isTrade()) ? 2 : 1; }
+
+    /**
+     * {@inheritDoc}
+     */
+    @Override
+    protected List<JComponent> buildShelf(boolean ours) {
+        final List<JComponent> ret = new ArrayList<>();
+        final int gold = goldOf(ours);
+        final String goldName = Messages.message("tradeTalk.goldName");
+        // What lies on the table in full is no longer here
+        if (Math.max(0, this.agreement.getGoldGivenBy(side(ours))) < gold) {
+            ret.add(buildCell(goodsIcon(null, 34), (gold >= HUGE_DEMAND)
+                    ? goldName : String.valueOf(gold), goldName, false, b ->
+                    setGold(ours, Math.max(0, this.agreement
+                            .getGoldGivenBy(side(ours))) + STEP_GOLD)));
+        }
+        if (isTrade()) {
+            for (GoodsType gt : goodsOf(ours)) {
+                if (offered(ours, gt) >= amountOf(ours, gt)) continue;
+                ret.add(buildCell(goodsIcon(gt, 34), (ours)
+                        ? String.valueOf(amountOf(true, gt)) : " ",
+                        Messages.getName(gt), false, b ->
+                        setGoods(ours, gt, offered(ours, gt) + STEP_ADD)));
+            }
+            for (Unit u : unitsOf(ours)) {
+                ret.add(buildCell(unitIcon(u, 40), " ", u.getDescription(),
+                        false, b -> add(new UnitTradeItem(getGame(), side(ours),
+                                side(!ours), u))));
+            }
+            return ret;
+        }
+        if (this.route != null) {
+            final List<GoodsType> types = transform(goodsOf(ours),
+                gt -> offered(ours, gt) < amountOf(ours, gt));
+            if (!types.isEmpty()) {
+                ret.add(buildCell(goodsIcon(types.get(0), 34), down(text("goods")),
+                        Messages.getName("model.tradeItem.goods"), false, b -> {
+                            final JPopupMenu menu = new JPopupMenu();
+                            for (GoodsType gt : types) {
+                                item(menu, Messages.getName(gt) + ((ours)
+                                        ? " (" + amountOf(true, gt) + ")" : ""), () ->
+                                    setGoods(ours, gt, offered(ours, gt) + STEP_ADD))
+                                    .setIcon(goodsIcon(gt, 20));
+                            }
+                            show(menu, b);
+                        }));
+            }
+        }
+        if (isTalk() && !hasMap(ours)) {
+            final String map = Messages.getName("model.tradeItem.map");
+            ret.add(buildCell(mapIcon(36), map, map, false, b ->
+                    add(new MapTradeItem(getGame(), side(ours), side(!ours)))));
+        }
+        if (this.context == TradeContext.DIPLOMATIC) {
+            final List<Colony> colonies = coloniesOf(ours);
+            if (!colonies.isEmpty()) {
+                final String name = Messages.getName("model.tradeItem.colony");
+                ret.add(buildCell(colonyIcon(32),
+                        down(text("colony")), name, false, b -> {
+                            final JPopupMenu menu = new JPopupMenu();
+                            for (Colony c : colonies) {
+                                item(menu, c.getName(), () ->
+                                    add(new ColonyTradeItem(getGame(), side(ours),
+                                            side(!ours), c)));
+                            }
+                            show(menu, b);
+                        }));
+            }
+        }
+        final List<Player> victims = victimsOf(ours);
+        if (!victims.isEmpty()) {
+            ret.add(buildCell(warIcon(34), down(text("war")),
+                    Messages.getName("model.tradeItem.incite"), false, b -> {
+                        final JPopupMenu menu = new JPopupMenu();
+                        for (Player p : victims) {
+                            final StringTemplate name = (p.isMetropole())
+                                ? StringTemplate.template("negotiationDialog.motherCountry")
+                                    .addStringTemplate("%nation%", nameOf(p))
+                                : nameOf(p);
+                            item(menu, Messages.message(name), () ->
+                                add(new InciteTradeItem(getGame(), side(ours),
+                                        side(!ours), p)))
+                                .setIcon(new ImageIcon(flagOf(p, px(16))));
                         }
-                    }
+                        show(menu, b);
+                    }));
+        }
+        final List<Player> enemies = enemiesOf(ours);
+        if (!enemies.isEmpty()) {
+            ret.add(buildCell(peaceIcon(enemies.get(0), 34), down(text("peace")),
+                    Messages.message("model.tradeItem.mediate.tip"), false, b -> {
+                        final JPopupMenu menu = new JPopupMenu();
+                        for (Player p : enemies) {
+                            item(menu, Messages.message(nameOf(p)), () ->
+                                add(new MediateTradeItem(getGame(), side(ours),
+                                        side(!ours), p)))
+                                .setIcon(new ImageIcon(flagOf(p, px(16))));
+                        }
+                        show(menu, b);
+                    }));
+        }
+        return ret;
+    }
+
+    private static JMenuItem item(JPopupMenu menu, String text, Runnable action) {
+        final JMenuItem item = new JMenuItem(text);
+        item.setName("talk.item");
+        item.addActionListener((ActionEvent ae) -> action.run());
+        return menu.add(item);
+    }
+
+    private static void show(JPopupMenu menu, JButton button) {
+        menu.show(button, 0, button.getHeight());
+    }
+
+    /**
+     * {@inheritDoc}
+     */
+    @Override
+    protected JComponent buildMiddle() {
+        if (isTrade()) return super.buildMiddle();
+        final Stance now = this.otherPlayer.getStance(this.player);
+        final List<JComponent> table = new ArrayList<>();
+        final TradeItem stance = find(this.agreement.getItems(),
+            ti -> ti instanceof StanceTradeItem);
+        final TradeItem treaty = find(this.agreement.getItems(),
+            ti -> ti instanceof TradeAgreementTradeItem);
+        final TradeItem border = find(this.agreement.getItems(),
+            ti -> ti instanceof BorderTradeItem);
+        if (stance != null) {
+            // Room for the present state only if it is alone
+            table.add(sheet(Messages.getName(stance.getStance()),
+                (treaty != null || border != null || now == stance.getStance()
+                    || now == Stance.UNCONTACTED) ? null
+                : Messages.message(StringTemplate.template("negotiationDialog.instead")
+                    .addName("%stance%", Messages.getName(now)
+                        .toLowerCase(Locale.getDefault()))),
+                () -> {
+                    this.agreement.removeType(StanceTradeItem.class);
+                    refresh();
+                }));
+        }
+        if (treaty != null) {
+            table.add(sheet(Messages.getName("model.tradeItem.tradeAgreement"),
+                            null, () -> remove(treaty)));
+        }
+        if (border != null) {
+            table.add(sheet(Messages.getName("model.tradeItem.border"),
+                            null, () -> remove(border)));
+        }
+
+        final List<JComponent> shelf = new ArrayList<>();
+        final JButton stances = smallButton(down(Messages
+                .getName("model.tradeItem.stance")), true);
+        stances.addActionListener((ActionEvent ae) -> {
+                final JPopupMenu menu = new JPopupMenu();
+                for (Stance s : getStances()) {
+                    item(menu, Messages.getName(s), () ->
+                        add(new StanceTradeItem(getGame(), this.otherPlayer,
+                                                this.player, s)));
                 }
-                g2.setColor(ruleColor());
-                g2.drawRect(3, 3, Math.max(0, getWidth() - 7), Math.max(0, getHeight() - 7));
-                g2.dispose();
-            }
-        };
-        panel.setOpaque(false);
-
-        JLabel title = Utility.localizedHeader("negotiationDialog.title."
-                + agreement.getContext().getKey(), Utility.FONTSPEC_TITLE);
-        title.setForeground(ink());
-        title.setBorder(BorderFactory.createEmptyBorder(0, 0, 0, 0));
-        panel.add(title, "span 3, center");
-
-        JPanel header = transparentPanel("wrap 3, insets 0, gap 8px", "[138px!,center][grow,fill][138px!,center]");
-        JPanel ours = transparentPanel("wrap 1, insets 0, gap 2px", "[center]");
-        ours.add(nationFlag(player), "w 132px!, h 108px!");
-        JLabel ourName = new JLabel(Messages.message(player.getCountryLabel()));
-        observeIdentity(player, () -> ourName.setText(Messages.message(player.getCountryLabel())));
-        ourName.setFont(FontLibrary.getScaledFont("normal-bold-small"));
-        ours.add(ourName, "center");
-        header.add(ours, "center, top");
-
-        JLabel artwork = fittedImage(negotiationArtwork(), Math.max(100, availableWidth - 296), 144);
-        header.add(artwork, "growx, wmin 0, h 144px!");
-
-        JPanel theirs = transparentPanel("wrap 1, insets 0, gap 2px", "[center]");
-        theirs.add(nationFlag(otherPlayer), "w 132px!, h 108px!");
-        JLabel theirName = new JLabel(Messages.message(otherPlayer.getCountryLabel()));
-        observeIdentity(otherPlayer, () -> theirName.setText(Messages.message(otherPlayer.getCountryLabel())));
-        theirName.setFont(FontLibrary.getScaledFont("normal-bold-small"));
-        theirs.add(theirName, "center");
-        header.add(theirs, "center, top");
-        panel.add(header, "span 3, growx, wmin 0");
-
-        if (comment != null) {
-            JTextArea greeting = paperText(comment, 50);
-            frameSection(greeting);
-            panel.add(greeting, "span 3, growx, wmin 0");
-        }
-        if (tutorial != null) {
-            JTextArea help = paperText(tutorial, 55);
-            panel.add(help, "span 3, growx, wmin 0");
-        }
-
-        panel.add(buildSide(this.offer, offerSummary, true, sideWidth, editorHeight, proposalHeight,
-                goldOfferPanel, colonyOfferPanel, goodsOfferPanel, unitOfferPanel, inciteOfferPanel,
-                mapOfferPanel),
-                "growx, top");
-
-        JPanel centre = transparentPanel("wrap 1, insets 0, gap 5px", "[grow,fill]");
-        BufferedImage symbol = optionalImage("image.art.dialog.negotiation_symbol");
-        if (symbol != null) {
-            centre.add(fittedImage(symbol, centreWidth, 54), "h 54px!, growx");
-        }
-        if (stancePanel != null) {
-            centre.add(stancePanel, "growx, wmin 0");
-        }
-        if (tradeAgreementPanel != null) {
-            centre.add(tradeAgreementPanel, "growx, wmin 0");
-        }
-        // A stance is shared between the parties, not a unilateral offer.
-        centre.add(paperScroll(stanceSummary, centreWidth - 4, proposalHeight), "growx, wmin 0");
-        panel.add(centre, "growx, top");
-
-        panel.add(buildSide(this.demand, demandSummary, false, sideWidth, editorHeight, proposalHeight,
-                goldDemandPanel, colonyDemandPanel, goodsDemandPanel, unitDemandPanel, inciteDemandPanel,
-                mapDemandPanel),
-                "growx, top");
-
-        if (FreeColDebugger.isInDebugMode(FreeColDebugger.DebugMode.MENUS)) {
-            JLabel version = new JLabel("Version = " + agreement.getVersion());
-            panel.add(version, "span 3, center");
-        }
-        stylePaperComponents(panel);
-        // For a small window or long translations, keep everything reachable.
-        int maxHeight = Math.max(260, frameHeight - 140);
-        Dimension pref = panel.getPreferredSize();
-        if (pref.height > maxHeight || pref.width > frameWidth - 40) {
-            JScrollPane scroll = paperScroll(panel,
-                    Math.min(pref.width + 20, Math.max(400, frameWidth - 65)),
-                    Math.min(pref.height + 4, maxHeight));
-            JPanel holder = transparentPanel("wrap 1, insets 0", "[grow,fill]");
-            holder.add(scroll, "grow");
-            return holder;
-        }
-        return panel;
-    }
-
-    private JPanel buildSide(StringTemplate heading, JPanel proposal, boolean ours, int width,
-                             int editorHeight, int proposalHeight, JPanel... editors) {
-        JPanel side = transparentPanel("wrap 1, insets 5px, gap 5px", "[grow,fill]");
-        frameSection(side);
-        JTextArea title = paperText(heading, 18);
-        title.setFont(FontLibrary.getScaledFont("normal-bold-small"));
-        side.add(title, "growx, wmin 0");
-
-        JPanel available = transparentPanel("wrap 1, insets 0, gap 4px", "[grow,fill]");
-        for (JPanel editor : editors) {
-            if (editor == null) continue;
-            available.add(editor, "growx, wmin 0");
-        }
-        // Use the same height on both sides; a scroll bar appears for longer lists.
-        side.add(paperScroll(available, Math.max(90, width - 18), editorHeight), "growx, wmin 0");
-        JLabel proposalTitle = new JLabel(ours
-                ? localText("negotiationDialog.ourProposal", "Our proposal")
-                : localText("negotiationDialog.theirProposal", "Their proposal"), SwingConstants.CENTER);
-        proposalTitle.setFont(FontLibrary.getScaledFont("normal-bold-small"));
-        side.add(proposalTitle, "growx");
-        JScrollPane proposed = paperScroll(proposal, Math.max(90, width - 18), proposalHeight);
-        frameSection(proposed);
-        side.add(proposed, "growx, wmin 0");
-        return side;
-    }
-
-    private static void stylePaperButton(JButton button) {
-        // Use a standard local UI, not the global wooden button painter.
-        button.setUI(new BasicButtonUI());
-        button.setOpaque(true);
-        button.setContentAreaFilled(true);
-        button.setBorderPainted(true);
-        button.setForeground(ink());
-        button.setMargin(new Insets(3, 8, 3, 8));
-        button.setBorder(BorderFactory.createCompoundBorder(
-                BorderFactory.createLineBorder(ruleColor()),
-                BorderFactory.createEmptyBorder(3, 8, 3, 8)));
-        button.setRolloverEnabled(true);
-        Runnable update = () -> button.setBackground(!button.isEnabled() ? negotiationColor("disabled", 0xead8b9)
-                : button.getModel().isPressed() ? negotiationColor("pressed", 0xc58b63)
-                : button.getModel().isRollover() ? negotiationColor("hover", 0xd8a17c) : negotiationColor("button", 0xe4c28a));
-        button.getModel().addChangeListener(e -> update.run());
-        update.run();
-    }
-
-    @SuppressWarnings({"rawtypes", "unchecked"})
-    private static void stylePaperCombo(JComboBox combo) {
-        ListCellRenderer original = combo.getRenderer();
-        combo.setUI(new BasicComboBoxUI());
-        combo.setForeground(ink());
-        combo.setBackground(negotiationColor("field", 0xffefd0));
-        combo.setBorder(BorderFactory.createLineBorder(ruleColor()));
-        if (original != null) {
-            combo.setRenderer((list, value, index, selected, focused) -> {
-                Component cell = original.getListCellRendererComponent(list, value, index, selected, focused);
-                cell.setForeground(ink());
-                cell.setBackground(selected ? negotiationColor("hover", 0xd8a17c) : negotiationColor("field", 0xffefd0));
-                if (cell instanceof JComponent) ((JComponent)cell).setOpaque(true);
-                return cell;
+                show(menu, stances);
             });
+        if (!getStances().isEmpty()) shelf.add(stances);
+        // Agreements need contact first.
+        if (border == null && (this.context == TradeContext.DIPLOMATIC
+                || this.context == TradeContext.REMOTE)) {
+            final JButton b = smallButton(Messages.getName("model.tradeItem.border"),
+                BorderTradeItem.isPossible(this.player, this.otherPlayer));
+            b.setToolTipText(Messages.message("model.tradeItem.border.tip"));
+            b.addActionListener((ActionEvent ae) ->
+                add(new BorderTradeItem(getGame(), this.player, this.otherPlayer)));
+            shelf.add(b);
+        }
+        if (!withNatives() && (this.context == TradeContext.DIPLOMATIC
+                || this.context == TradeContext.REMOTE)) {
+            final JButton b = smallButton(Messages
+                .getName("model.tradeItem.tradeAgreement"),
+                TradeAgreementTradeItem.isPossible(this.player, this.otherPlayer));
+            b.addActionListener((ActionEvent ae) ->
+                add(new TradeAgreementTradeItem(getGame(), this.player,
+                                                this.otherPlayer)));
+            if (treaty == null) shelf.add(b);
+        }
+        return buildShared(text("together"), table, shelf);
+    }
+
+    /**
+     * {@inheritDoc}
+     */
+    @Override
+    protected void addButtons(JPanel panel) {
+        final boolean theirs = isAnswer() && !isChanged();
+        // Nobody walks away from a first meeting without a word.
+        final boolean must = this.context == TradeContext.CONTACT && !isAnswer();
+        final JButton accept = button("negotiationDialog.accept", text("accept"),
+                                      theirs, true);
+        accept.addActionListener((ActionEvent ae) -> answer(TradeStatus.ACCEPT_TRADE));
+        final JButton send = button("negotiationDialog.send", text("send"),
+            must || (!theirs && !this.agreement.isEmpty()), !theirs);
+        send.addActionListener((ActionEvent ae) -> answer(TradeStatus.PROPOSE_TRADE));
+        panel.add(accept, "wmin " + px(140));
+        panel.add(send, "wmin " + px(130));
+        space(panel);
+        if (!must) {
+            final JButton leave = button("negotiationDialog.cancel",
+                (isAnswer()) ? Messages.message("tradeTalk.refuse") : text("cancel"),
+                true, false);
+            leave.addActionListener((ActionEvent ae) -> answer(TradeStatus.REJECT_TRADE));
+            panel.add(leave, "wmin " + px(140));
         }
     }
 
-    private static void stylePaperComponents(Component component) {
-        if (component instanceof JButton) {
-            stylePaperButton((JButton)component);
-            return;
-        }
-        if (component instanceof JComboBox) {
-            stylePaperCombo((JComboBox<?>)component);
-            return;
-        }
-        if (component instanceof JSpinner) {
-            JSpinner spinner = (JSpinner)component;
-            spinner.setUI(new BasicSpinnerUI());
-            spinner.setBorder(BorderFactory.createLineBorder(ruleColor()));
-            if (spinner.getEditor() instanceof JSpinner.DefaultEditor) {
-                JFormattedTextField field = ((JSpinner.DefaultEditor)spinner.getEditor()).getTextField();
-                field.setUI(new BasicFormattedTextFieldUI());
-                field.setBackground(negotiationColor("field", 0xffefd0));
-                field.setForeground(ink());
-                field.setCaretColor(ink());
-                field.setSelectionColor(negotiationColor("hover", 0xd8a17c));
-                field.setSelectedTextColor(ink());
-                field.setOpaque(true);
-            }
-            return;
-        }
-        if (component instanceof JLabel || component instanceof JTextArea) {
-            component.setForeground(ink());
-        }
-        if (component instanceof JPanel) {
-            ((JPanel)component).setOpaque(false);
-        }
-        if (component instanceof JScrollPane) {
-            JScrollPane scroll = (JScrollPane)component;
-            Component view = scroll.getViewport().getView();
-            if (view != null) stylePaperComponents(view);
-            return;
-        }
-        if (component instanceof Container) {
-            for (Component child : ((Container)component).getComponents()) {
-                stylePaperComponents(child);
-            }
-        }
-    }
 
-    private static void styleDialogFooter(Component component) {
-        // Retain ChoiceItem actions, keyboard bindings and response handling.
-        if ("OptionPane.buttonArea".equals(component.getName())) {
-            stylePaperComponents(component);
-        } else if (component instanceof Container) {
-            for (Component child : ((Container)component).getComponents()) {
-                styleDialogFooter(child);
-            }
-        }
-    }
+    // Override FreeColDialog
 
     /**
      * {@inheritDoc}
      */
     @Override
     public DiplomaticTrade getResponse() {
-        Object value = getValue();
-        TradeStatus s = (value == null) ? TradeStatus.REJECT_TRADE
-                : (value == this.accept) ? TradeStatus.ACCEPT_TRADE
-                : (value == this.send) ? TradeStatus.PROPOSE_TRADE
-                : TradeStatus.REJECT_TRADE;
-        agreement.setStatus(s);
-        return agreement;
-    }
-
-    /**
-     * Gets a list of all possible storable goods (one cargo load).
-     * Note that these goods are fictional.  They are the goods that
-     * *might* be in the other player's store.  Therefore they have a
-     * bogus location (i.e. not the actual goods container).
-     *
-     * @return A list of storable {@code Goods}.
-     */
-    private List<Goods> getAnyGoods() {
-        final Game game = getGame();
-        final Specification spec = getSpecification();
-        return transform(spec.getStorableGoodsTypeList(), alwaysTrue(),
-                gt -> new Goods(game, null, gt, GoodsContainer.CARGO_SIZE));
-    }
-
-    /**
-     * Get a list of units to offer that are associated with a given unit.
-     *
-     * @param unit The {@code Unit} that is trading.
-     * @return A list of {@code Unit}s.
-     */
-    private List<Unit> getUnitUnitList(Unit unit) {
-        List<Unit> ul = new ArrayList<>();
-        if (unit != null) {
-            if (unit.isCarrier()) {
-                ul.addAll(unit.getUnitList());
-            } else if (unit.isOnCarrier()) {
-                ul.addAll(unit.getCarrier().getUnitList());
-            } else {
-                ul.add(unit);
-            }
-        }
-        return ul;
-    }
-
-    /**
-     * Update the entire dialog.
-     *
-     * @param changed If true, the agreement has changed, and the accept button
-     *     needs to be disabled
-     */
-    private void updateDialog(boolean changed) {
-        if (this.goldOfferPanel != null) {
-            this.goldOfferPanel.update(agreement);
-        }
-        if (this.stancePanel != null) {
-            this.stancePanel.update(agreement);
-        }
-        if (this.colonyOfferPanel != null) {
-            this.colonyOfferPanel.update(agreement);
-        }
-        if (this.colonyDemandPanel != null) {
-            this.colonyDemandPanel.update(agreement);
-        }
-        if (this.goodsOfferPanel != null) {
-            this.goodsOfferPanel.update(agreement);
-        }
-        if (this.goodsDemandPanel != null) {
-            this.goodsDemandPanel.update(agreement);
-        }
-        if (this.inciteOfferPanel != null) {
-            this.inciteOfferPanel.update(agreement);
-        }
-        if (this.inciteDemandPanel != null) {
-            this.inciteDemandPanel.update(agreement);
-        }
-        if (this.unitOfferPanel != null) {
-            this.unitOfferPanel.update(agreement);
-        }
-        if (this.unitDemandPanel != null) {
-            this.unitDemandPanel.update(agreement);
-        }
-        for (ToggleTradeItemPanel p : new ToggleTradeItemPanel[] {
-                this.mapOfferPanel, this.mapDemandPanel, this.tradeAgreementPanel }) {
-            if (p != null) p.update(agreement);
-        }
-
-        if (changed && this.accept != null) {
-            this.accept.setEnabled(false);
-        }
-        updateSummary();
-    }
-
-    /**
-     * Gets a trade item button for a given item.
-     *
-     * @param item The {@code TradeItem} to make a button for.
-     * @param saleDir Boolean to indicate the EU price for sale (T) or buy (F)
-     * @return A new {@code JButton} for the item.
-     */
-    private JButton getTradeItemButton(TradeItem item, boolean saleDir) {
-        
-        Market market = getMyPlayer().getMarket();
-        JButton button = new JButton(new RemoveAction(item));
-        
-        // Checks if the items are goods
-        if (item.getGoods() != null) {
-            int buyPriceTotal = market.getBidPrice(item.getGoods().getType(), item.getGoods().getAmount());
-            int salePriceTotal = market.getSalePrice(item.getGoods().getType(), item.getGoods().getAmount());
-            
-            // Depending on saleDir, creates a button for goods w/ EU buy or sale price
-            if (saleDir) {
-                button.setText(Messages.message(item.getLabel()) + " " +
-                        Messages.message(StringTemplate
-                                .template("negotiationDialog.euSalePrice")
-                                .addAmount("%priceTotal%", salePriceTotal)));
-            } else {
-                button.setText(Messages.message(item.getLabel()) + " " +
-                        Messages.message(StringTemplate
-                                .template("negotiationDialog.euBuyPrice")
-                                .addAmount("%priceTotal%", buyPriceTotal)));
-            }
-        } else {
-            // If not goods, follow protocol
-            button.setText(Messages.message(item.getLabel()));
-        }
-        
-        button.setMargin(Utility.EMPTY_MARGIN);
-        button.setOpaque(false);
-        button.setForeground(Utility.getLinkColor());
-        button.setBorder(Utility.blankBorder(0, 0, 0, 0));
-        button.setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
-        return button;
-    }
-
-    /**
-     * Update the text summary of the proposed transaction.
-     */
-    private void updateSummary() {
-        final Player player = getMyPlayer();
-
-        offerSummary.removeAll();
-        demandSummary.removeAll();
-        stanceSummary.removeAll();
-
-        for (TradeItem item : agreement.getItemsGivenBy(player)) {
-            addProposalItem(item, true, offerSummary);
-        }
-        for (TradeItem item : agreement.getItemsGivenBy(otherPlayer)) {
-            addProposalItem(item, false, demandSummary);
-        }
-        for (JPanel p : new JPanel[] { offerSummary, demandSummary, stanceSummary }) {
-            if (p.getComponentCount() == 0 && p != stanceSummary) {
-                JLabel empty = new JLabel("(" + Messages.message("none") + ")", SwingConstants.CENTER);
-                empty.setForeground(ink());
-                p.add(empty, "growx");
-            }
-            p.revalidate();
-            p.repaint();
-        }
-    }
-
-
-    private void addProposalItem(TradeItem item, boolean saleDir, JPanel side) {
-        JButton button = getTradeItemButton(item, saleDir);
-        stylePaperButton(button);
-        button.setHorizontalAlignment(SwingConstants.LEFT);
-        button.setToolTipText(Messages.message("remove"));
-        // Stances and trade agreements are shared, not given by one side.
-        JPanel target = (item instanceof StanceTradeItem
-            || item instanceof TradeAgreementTradeItem) ? stanceSummary : side;
-        target.add(button, "growx");
-    }
-
-
-    /**
-     * Remove trade items of a given type.
-     *
-     * @param itemClass The class of {@code TradeItem} to remove.
-     */
-    public void removeTradeItems(Class<? extends TradeItem> itemClass) {
-        this.agreement.removeType(itemClass);
-        updateDialog(true);
-    }
-
-    /**
-     * Adds a {@code ColonyTradeItem} to the list of TradeItems.
-     *
-     * @param source The sourced {@code Player}.
-     * @param colony The {@code Colony} to add.
-     */
-    public void addColonyTradeItem(Player source, Colony colony) {
-        final Player player = getMyPlayer();
-
-        Player destination = (source == otherPlayer) ? player : otherPlayer;
-        agreement.add(new ColonyTradeItem(getGame(), source, destination, colony));
-        updateDialog(true);
-    }
-
-    /**
-     * Adds a {@code GoldTradeItem} to the list of TradeItems.
-     *
-     * @param source The source {@code Player}.
-     * @param amount The amount of gold.
-     */
-    public void addGoldTradeItem(Player source, int amount) {
-        final Player player = getMyPlayer();
-
-        Player destination = (source == otherPlayer) ? player : otherPlayer;
-        agreement.add(new GoldTradeItem(getGame(), source, destination, amount));
-        updateDialog(true);
-    }
-
-    /**
-     * Adds a {@code GoodsTradeItem} to the list of TradeItems.
-     *
-     * @param source The source {@code Player}.
-     * @param goods The {@code Goods} to add.
-     */
-    public void addGoodsTradeItem(Player source, Goods goods) {
-        final Player player = getMyPlayer();
-
-        Player destination = (source == otherPlayer) ? player : otherPlayer;
-        agreement.add(new GoodsTradeItem(getGame(), source, destination, goods));
-        updateDialog(true);
-    }
-
-    /**
-     * Add an {@code InciteTradeItem} to the list of trade items.
-     *
-     * @param source The source {@code Player}.
-     * @param victim The {@code Player} to be attacked.
-     */
-    public void addInciteTradeItem(Player source, Player victim) {
-        final Player player = getMyPlayer();
-
-        Player destination = (source == otherPlayer) ? player : otherPlayer;
-        agreement.add(new InciteTradeItem(getGame(), source, destination, victim));
-        updateDialog(true);
-    }
-
-    /**
-     * Trade a stance change between the players.
-     *
-     * @param stance The {@code Stance} to trade.
-     */
-    public void addStanceTradeItem(Stance stance) {
-        final Player player = getMyPlayer();
-
-        agreement.add(new StanceTradeItem(getGame(), otherPlayer, player, stance));
-        updateDialog(true);
-    }
-
-    /**
-     * Adds a {@code UnitTradeItem} to the list of TradeItems.
-     *
-     * @param source The source {@code Player}.
-     * @param unit The {@code Unit} to add.
-     */
-    public void addUnitTradeItem(Player source, Unit unit) {
-        final Player player = getMyPlayer();
-
-        Player destination = (source == otherPlayer) ? player : otherPlayer;
-        agreement.add(new UnitTradeItem(getGame(), source, destination, unit));
-        updateDialog(true);
-    }
-
-
-    // Override Component
-
-    /**
-     * {@inheritDoc}
-     */
-    @Override
-    public void removeNotify() {
-        super.removeNotify();
-
-        removeAll();
-
-        this.stancePanel = null;
-        this.goldOfferPanel = this.goldDemandPanel = null;
-        this.colonyOfferPanel = this.colonyDemandPanel = null;
-        this.goodsOfferPanel = this.goodsDemandPanel = null;
-        this.inciteOfferPanel = this.inciteDemandPanel = null;
-        this.unitOfferPanel = this.unitDemandPanel = null;
-        this.mapOfferPanel = this.mapDemandPanel = this.tradeAgreementPanel = null;
-        this.offerSummary = this.demandSummary = this.stanceSummary = null;
-        this.demand = this.offer = null;
+        final Object value = getValue();
+        this.agreement.setStatus((value instanceof TradeStatus)
+            ? (TradeStatus)value : TradeStatus.REJECT_TRADE);
+        return this.agreement;
     }
 }

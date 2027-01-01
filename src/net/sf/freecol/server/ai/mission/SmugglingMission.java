@@ -19,7 +19,9 @@
 
 package net.sf.freecol.server.ai.mission;
 
+import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.List;
 import java.util.logging.Logger;
 
 import javax.xml.stream.XMLStreamException;
@@ -76,7 +78,7 @@ public final class SmugglingMission extends Mission {
     private static final int BOTTOM_PRICE = 50;
 
     /** Turns to leave a customer alone, also after a refusal. */
-    private static final int VISIT_INTERVAL = 8;
+    private static final int VISIT_INTERVAL = 5;
 
     /** The colony to sell to. */
     private Location target;
@@ -200,7 +202,8 @@ public final class SmugglingMission extends Mission {
     }
 
     /**
-     * Find the best trip that starts at one of our ports.
+     * Find the best trip that starts at one of our ports.  The ship may
+     * have to sail there first.
      *
      * @param aiPlayer The {@code EuropeanAIPlayer} that wants to trade.
      * @param unit The {@code Unit} that will go.
@@ -208,30 +211,38 @@ public final class SmugglingMission extends Mission {
      */
     public static Trip findTrip(EuropeanAIPlayer aiPlayer, Unit unit) {
         final Player player = aiPlayer.getPlayer();
-        final Colony home = unit.getColony();
-        if (home == null || !player.owns(home)
-            || !home.isConnectedPort()) return null;
+        if (!unit.hasTile()) return null;
+        final List<SmugglingMission> others = new ArrayList<>();
+        for (Unit u : player.getUnitSet()) {
+            final AIUnit au = (u == unit) ? null
+                : aiPlayer.getAIMain().getAIUnit(u);
+            if (au != null && au.hasMission(SmugglingMission.class)) {
+                others.add((SmugglingMission)au.getMission());
+            }
+        }
         Trip best = null;
         double bestValue = 0.0;
-        for (Player other : player.getGame().getLiveEuropeanPlayerList(player)) {
-            if (other.isREF() || !player.hasContacted(other)
-                || !player.canTradeWithColoniesOf(other)) continue;
-            final GoodsType type = getBestGoods(home, other);
-            if (type == null) continue;
-            final int price = getAskingPrice(player, other, type,
-                getAmount(player, other, type, home.getGoodsCount(type)));
-            for (Colony c : other.getConnectedPortList()) {
-                final int distance = c.getTile().getDistanceTo(home.getTile());
-                if (distance > TRADE_RANGE || !c.getTile().isExploredBy(player)
-                    || aiPlayer.getTurnsSinceVisit(c) < VISIT_INTERVAL
-                    || any(player.getUnits(), u -> { // Another is on its way
-                            final AIUnit au = aiPlayer.getAIMain().getAIUnit(u);
-                            return au != null && au.hasMission(SmugglingMission.class)
-                                && au.getMission().getTarget() == c; })) continue;
-                final double value = price / (10.0 + distance);
-                if (value > bestValue) {
-                    bestValue = value;
-                    best = new Trip(home, c);
+        for (Colony home : player.getConnectedPortList()) {
+            final int away = unit.getTile().getDistanceTo(home.getTile());
+            if (away > TRADE_RANGE // Or another fetches the goods
+                || any(others, m -> m.colony == home && m.isLoading())) continue;
+            for (Player other : player.getGame().getLiveEuropeanPlayerList(player)) {
+                if (other.isREF() || !player.hasContacted(other)
+                    || !player.canTradeWithColoniesOf(other)) continue;
+                final GoodsType type = getBestGoods(home, other);
+                if (type == null) continue;
+                final int price = getAskingPrice(player, other, type,
+                    getAmount(player, other, type, home.getGoodsCount(type)));
+                for (Colony c : other.getConnectedPortList()) {
+                    final int distance = c.getTile().getDistanceTo(home.getTile());
+                    if (distance > TRADE_RANGE || !c.getTile().isExploredBy(player)
+                        || aiPlayer.getTurnsSinceVisit(c) < VISIT_INTERVAL
+                        || any(others, m -> m.target == c)) continue;
+                    final double value = price / (10.0 + away + distance);
+                    if (value > bestValue) {
+                        bestValue = value;
+                        best = new Trip(home, c);
+                    }
                 }
             }
         }
@@ -361,7 +372,9 @@ public final class SmugglingMission extends Mission {
             : (((Colony)target).isDisposed()
                 || getUnit().getOwner().owns((Colony)target)
                 || !getUnit().getOwner().canTradeWithColoniesOf(
-                    ((Colony)target).getOwner())) ? TARGETINVALID
+                    ((Colony)target).getOwner())
+                || (isLoading() && !getUnit().getOwner().owns((Colony)colony)))
+            ? TARGETINVALID
             : null;
     }
 
@@ -378,12 +391,12 @@ public final class SmugglingMission extends Mission {
         final Colony customer = (Colony)target;
         final int turn = getGame().getTurn().getNumber();
         if (lastOffer == turn) return lbWait(lb, ", trading");
-        if (lastOffer < 0 && !unit.hasGoodsCargo() && !load()) {
+        if (isLoading() && unit.getColony() == colony && !load()) {
             return lbFail(lb, false, "nothing to sell");
         }
 
-        final Unit.MoveType mt = travelToTarget(customer,
-            CostDeciders.avoidSettlementsAndBlockingUnits(), lb);
+        final Unit.MoveType mt = travelToTarget((isLoading()) ? colony
+            : customer, CostDeciders.avoidSettlementsAndBlockingUnits(), lb);
         switch (mt) {
         case ENTER_SETTLEMENT_WITH_CARRIER_AND_GOODS: // Arrived
             getEuropeanAIPlayer().setVisited(customer);
@@ -399,6 +412,9 @@ public final class SmugglingMission extends Mission {
             // The regular transport takes home what is aboard.
             return (offers < 2) ? lbWait(lb, ", nothing to offer")
                 : lbDone(lb, false, "trade done at ", customer.getName());
+        case MOVE: // Arrived at our own port
+            return (isLoading() && unit.getColony() == colony && !load())
+                ? lbFail(lb, false, "nothing to sell") : lbWait(lb);
         case MOVE_NO_REPAIR:
             return lbFail(lb, false, AIUNITDIED);
         case MOVE_NO_TILE: case MOVE_ILLEGAL:
@@ -406,6 +422,11 @@ public final class SmugglingMission extends Mission {
         default:
             return lbWait(lb);
         }
+    }
+
+    /** Is the ship still on its way to fetch the goods? */
+    private boolean isLoading() {
+        return lastOffer < 0 && !getUnit().hasGoodsCargo();
     }
 
     /**

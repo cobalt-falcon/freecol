@@ -387,6 +387,8 @@ public final class Specification implements OptionContainer {
         = new Source("model.source.movementPenalty");
     public static final Source SHIP_TRADE_PENALTY_SOURCE
         = new Source("model.source.shipTradePenalty");
+    public static final Source ROAD_LINK_SOURCE
+        = new Source("model.source.roadLink");
     public static final Source SOL_MODIFIER_SOURCE
         = new Source("model.source.solModifier");
     /** All the special static sources. */
@@ -403,7 +405,8 @@ public final class Specification implements OptionContainer {
         AMBUSH_BONUS_SOURCE,
         COLONY_GOODS_PARTY_SOURCE,
         SHIP_TRADE_PENALTY_SOURCE,
-        SOL_MODIFIER_SOURCE
+        SOL_MODIFIER_SOURCE,
+        ROAD_LINK_SOURCE
     };
 
     // @compat 0.10.x/0.11.x
@@ -480,6 +483,9 @@ public final class Specification implements OptionContainer {
     private final List<EuropeanNationType> europeanNationTypes = new ArrayList<>();
     // readerMap("events")
     private final List<Event> events = new ArrayList<>();
+
+    // readerMap("seasons")
+    private final List<Season> seasons = new ArrayList<>();
     // readerMap("founding-fathers")
     private final List<FoundingFather> foundingFathers = new ArrayList<>();
     // readerMap("goods-types")
@@ -591,6 +597,8 @@ public final class Specification implements OptionContainer {
                       new TypeReader<>(EuropeanNationType.class, europeanNationTypes));
         readerMap.put(EVENTS_TAG,
                       new TypeReader<>(Event.class, events));
+        readerMap.put(SEASONS_TAG,
+                      new TypeReader<>(Season.class, seasons));
         readerMap.put(FOUNDING_FATHERS_TAG,
                       new TypeReader<>(FoundingFather.class, foundingFathers));
         readerMap.put(GOODS_TYPES_TAG,
@@ -636,7 +644,7 @@ public final class Specification implements OptionContainer {
         fillFortImprovements();
         prepare(null, difficultyLevel);
         clean("load from stream");
-        fillSettlementPatterns();
+        fillNativeCharacters();
         initialized = true;
     }
 
@@ -731,29 +739,24 @@ public final class Specification implements OptionContainer {
 
     /** The base data, this rules set and the given mods, as nation settings layers. */
     /**
-     * A specification from an older save lacks the settlement pattern of
-     * its native nations: take it from the nation settings of the rules.
+     * A specification from an older save lacks the character of its
+     * native nations: take it from the nation settings of the rules.
      */
-    private void fillSettlementPatterns() {
+    private void fillNativeCharacters() {
         List<Nation> missing = new ArrayList<>();
         for (Nation n : getIndianNations()) {
-            if (!n.hasSettlementPattern() || !n.hasNomadic()) missing.add(n);
+            if (!n.hasNativeCharacter()) missing.add(n);
         }
         if (missing.isEmpty()) return;
         try {
             NationSettings settings = NationSettings.load(nationLayers(null));
             for (Nation n : missing) {
                 java.util.Properties p = settings.get(n.getSuffix());
-                if (p == null) continue;
-                if (!n.hasSettlementPattern()) {
-                    n.setSettlementPattern(p.getProperty("settlementPattern"));
-                }
-                if (!n.hasNomadic()) {
-                    n.setNomadic(Boolean.parseBoolean(p.getProperty("nomadic", "false").trim()));
-                }
+                if (p != null) n.setNativeCharacter(NativeCharacter
+                    .byKey(p.getProperty("character")));
             }
         } catch (RuntimeException ex) {
-            logger.log(Level.WARNING, "No nation settings for settlement patterns", ex);
+            logger.log(Level.WARNING, "No nation settings for characters", ex);
         }
     }
 
@@ -1016,7 +1019,8 @@ public final class Specification implements OptionContainer {
         // Initialize the Turn class using GameOptions and messages.
         Turn.initialize(getInteger(GameOptions.STARTING_YEAR),
                         getInteger(GameOptions.SEASON_YEAR),
-                        getInteger(GameOptions.SEASONS));
+                        getInteger(GameOptions.SEASONS),
+                        getInteger(GameOptions.EARLY_SEASONS));
         boolean badAges = !hasOption(GameOptions.AGES, TextOption.class);
         String agesValue = "";
         if (!badAges) {
@@ -1639,6 +1643,24 @@ public final class Specification implements OptionContainer {
         return getAlreadyInitializedType(id, Disaster.class);
     }
 
+    // -- Seasons --
+
+    public List<Season> getSeasons() {
+        return seasons;
+    }
+
+    /**
+     * Get the rules for a time of the year.
+     *
+     * @param half The {@code Season.Half}, may be null.
+     * @return The {@code Season}, or null if the rules have none.
+     */
+    public Season getSeason(Season.Half half) {
+        if (half == null) return null;
+        for (Season s : seasons) if (half.getId().equals(s.getId())) return s;
+        return null;
+    }
+
     // -- Events --
 
     public List<Event> getEvents() {
@@ -2182,12 +2204,17 @@ public final class Specification implements OptionContainer {
 
     /**
      * Get the unit type that is the expert for producing a type of goods.
+     * Goods made in another way have the same expert as what they are
+     * stored as, unless they have their own.
      *
      * @param goodsType The {@code GoodsType} to check.
      * @return The expert {@code UnitType}, or null if none.
      */
     public UnitType getExpertForProducing(GoodsType goodsType) {
-        return experts.get(goodsType);
+        final UnitType expert = experts.get(goodsType);
+        return (expert == null && goodsType != null && goodsType.isRefined()
+            && goodsType.isStoredAs()) ? experts.get(goodsType.getStoredAs())
+            : expert;
     }
 
     /**
@@ -2724,6 +2751,12 @@ public final class Specification implements OptionContainer {
             mow.setMercenaryPrice(10000);
             ret = true;
         }
+        // Added mercenary-price to kingsRegular
+        UnitType regular = getUnitType("model.unit.kingsRegular");
+        if (regular != null && regular.getMercenaryPrice() < 0) {
+            regular.setMercenaryPrice(2500);
+            ret = true;
+        }
         // Old manOWars required independenceDeclared which was moved to
         // independentNation a while back, but surfaced again in old games
         final String maidId = "model.ability.independenceDeclared";
@@ -2985,6 +3018,28 @@ public final class Specification implements OptionContainer {
         ret |= checkDifficultyIntegerOption(GameOptions.TRADE_PROFIT_MULTIPLIER_CHEAT, GameOptions.DIFFICULTY_CHEAT, lb, 10);
         ret |= checkDifficultyIntegerOption(GameOptions.TRADE_PROFIT_MULTIPLIER_CHEAT_TURNS, GameOptions.DIFFICULTY_CHEAT, lb, 200);
         // end @compat 1.0.0
+
+        // The crown buys its army from a treasury.
+        ret |= checkDifficultyIntegerOption(GameOptions.REF_INCOME,
+                                            GameOptions.DIFFICULTY_MONARCH, lb,
+                                            26);
+        ret |= checkDifficultyIntegerOption(GameOptions.REF_UNIT_PRICE,
+                                            GameOptions.DIFFICULTY_MONARCH, lb,
+                                            1800);
+
+        // The outcome of a War of Independence.
+        ret |= checkDifficultyIntegerOption(GameOptions.WAR_LOSS_WEIGHT,
+                                            GameOptions.DIFFICULTY_MONARCH, lb,
+                                            45);
+        ret |= checkDifficultyIntegerOption(GameOptions.WAR_OCCUPATION_WEIGHT,
+                                            GameOptions.DIFFICULTY_MONARCH, lb,
+                                            70);
+        ret |= checkDifficultyIntegerOption(GameOptions.WAR_VICTORY,
+                                            GameOptions.DIFFICULTY_MONARCH, lb,
+                                            85);
+        ret |= checkDifficultyIntegerOption(GameOptions.WAR_DEFEAT,
+                                            GameOptions.DIFFICULTY_MONARCH, lb,
+                                            10);
 
         // Ensure 2 levels of groups, and one level of leaves
         for (OptionGroup level : getDifficultyLevels()) {
@@ -3323,8 +3378,27 @@ public final class Specification implements OptionContainer {
                 GameOptions.GAMEOPTIONS_MAP,
                 Boolean.TRUE, BooleanOption.class);        
         // end @compat 1.1.0
-        
+
         // SAVEGAME_VERSION == 14
+
+        // @compat 1.3.0
+        ret |= checkOp(GameOptions.EARLY_SEASONS,
+                       GameOptions.GAMEOPTIONS_YEARS,
+                       1, IntegerOption.class);
+        // What roads are worth is no longer an option.
+        final OptionGroup mapGroup = getOptionGroup(GameOptions.GAMEOPTIONS_MAP);
+        for (String id : RoadNetwork.OLD_OPTIONS) {
+            if (allOptions.remove(id) == null) continue;
+            mapGroup.remove(id);
+            ret = true;
+        }
+        ret |= checkOp(GameOptions.UPGRADE_NEW_CONVERTS,
+                       GameOptions.GAMEOPTIONS_COLONY,
+                       Boolean.FALSE, BooleanOption.class);
+        ret |= checkOp(GameOptions.LEARN_IN_BUILDINGS,
+                       GameOptions.GAMEOPTIONS_COLONY,
+                       Boolean.FALSE, BooleanOption.class);
+        // end @compat 1.3.0
         return ret;
     }
 
@@ -3390,6 +3464,7 @@ public final class Specification implements OptionContainer {
     private static final String DISASTERS_TAG = "disasters";
     private static final String EUROPEAN_NATION_TYPES_TAG = "european-nation-types";
     private static final String EVENTS_TAG = "events";
+    private static final String SEASONS_TAG = "seasons";
     private static final String FOUNDING_FATHERS_TAG = "founding-fathers";
     private static final String GOODS_TYPES_TAG = "goods-types";
     private static final String INDIAN_NATION_TYPES_TAG = "indian-nation-types";
@@ -3437,6 +3512,7 @@ public final class Specification implements OptionContainer {
         writeSection(xw, MODIFIERS_TAG, specialModifiers);
         writeSection(xw, EVENTS_TAG, events);
         writeSection(xw, DISASTERS_TAG, disasters);
+        writeSection(xw, SEASONS_TAG, seasons);
         writeSection(xw, GOODS_TYPES_TAG, goodsTypeList);
         writeSection(xw, RESOURCE_TYPES_TAG, resourceTypeList);
         writeSection(xw, TILE_TYPES_TAG, tileTypeList);
@@ -3487,9 +3563,8 @@ public final class Specification implements OptionContainer {
         if (id == null) id = newId;
         String manifest = xr.getAttribute("modManifest", (String)null);
         if (manifest != null) {
-            try { net.sf.freecol.common.io.ModManifest.validate(manifest); }
+            try { modManifest = net.sf.freecol.common.io.ModManifest.current(manifest); }
             catch (IllegalArgumentException ex) { throw new XMLStreamException(ex); }
-            modManifest = manifest;
         }
         String mods = xr.getAttribute("heraldryMods", (String)null);
         if (mods != null && heraldryMods.isEmpty()) {
@@ -3497,6 +3572,7 @@ public final class Specification implements OptionContainer {
             for (String mod : mods.split(",")) {
                 if (!mod.matches("[A-Za-z0-9][A-Za-z0-9_.-]{0,127}") || heraldryMods.contains(mod))
                     throw new XMLStreamException("Invalid heraldry resource layer: " + mod);
+                if (net.sf.freecol.common.io.ModManifest.isInBase(mod)) continue;
                 heraldryMods.add(mod);
             }
             heraldryLibrary = null;
@@ -3579,7 +3655,7 @@ public final class Specification implements OptionContainer {
     public static final List<String> RULES_FOLDERS = List.of(
         "event", "goodstype", "resourcetype", "tiletype", "disaster", "role",
         "tileimprovementtype", "unitchangetype", "unittype", "buildingtype",
-        "foundingfather", "nationtype");
+        "foundingfather", "nationtype", "season");
 
     /** The base data directory as a layer, or null. */
     private static FreeColDataFile baseDataLayer() {

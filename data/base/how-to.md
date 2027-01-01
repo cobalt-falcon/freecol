@@ -30,6 +30,8 @@ All mod packs live in `data/mods/`, as folders or ZIP/FMD files with `mod.xml`.
 There is no second user-mod directory. A descriptor can declare `id`, `version`,
 `name` and `description`; use a unique stable ID and bump the version for incompatible
 changes. Example: `<mod id="pirates" version="0.1.0" name="Pirates"/>`.
+Add `standalone_overhaul="true"` to a mod that rebuilds the whole game, such as Africa and
+North America: only one of those can be active, ticking one in the Mods panel unticks another.
 
 Use the Mods button at the bottom left of the title background. Click a mod to see its
 preview images and description (`mod.<id>.name`/`description` in the mod's own `strings/`,
@@ -45,8 +47,11 @@ Saved gameplay rules are not reapplied. Returning to the title/new-game screen r
 the menu selection. Old saves without a manifest require no mods.
 
 The bundled `data/mods/pirates` is a playable development skeleton with placeholder art.
-`data/mods/stone` adds stone as a second building material: stonecutters quarry it, masons in
-the stonemason's house turn it into stonework, which counts as hammers (`stored-as`).
+`data/mods/more-production` (it replaced Stone) gives more ways to make the same goods. Goods made
+in another way are a type of their own that is `stored-as` the usual one: stonework counts as
+hammers, clothing of cloth as coats, grain drink as rum. A building may have several `<production>`
+elements; all who work in it use the same one. A `consumeOnlySurplusProduction` modifier with a
+scope on a goods type keeps a building from using the store of just those goods.
 `data/mods/africa` replaces the American native roster and adds African terrain
 bonuses and trade themes for use with an Africa map; it also works with Pirates.
 See each pack's README.txt. No previous FreeCol mod packs are converted.
@@ -115,6 +120,11 @@ and network specifications retain the flags.
   is randomized. All 29 base nation files expose it as 0; pirates use 8000. Loading
   a save never grants it again. Royal players receive the national grant at creation;
   natives retain their existing settlement economy when the grant is zero.
+- `plunderColonies`: how often, in percent, an AI player of this nation plunders a
+  colony that has no defenders left, instead of taking it over (default 10, pirates 90).
+  It carries off the goods to its nearest colonies with room for them, and gold, and
+  the colony stays with its owner. A human player always gets the choice. After a
+  plunder there is no gold to find for 20 turns. Saved as `plunder-colonies`.
 - `birthFood` and `birthUnits`: how much food a colony of this nation needs for a new
   colonist (0, the default, follows the unit type: 200), and who comes: one or more
   full unit IDs separated by commas, with equal chances. A conquered colony follows its
@@ -186,9 +196,10 @@ The game rules are kept one type per file under `data/base/rules/`:
 | `tiletype/` | `tile-types` | terrain |
 | `resourcetype/` | `resource-types` | tile resources |
 | `tileimprovementtype/` | `tile-improvement-types` | roads, plowing, ... |
-| `unitchangetype/` | `unit-change-types` | unit changes (education, capture, ...) |
+| `unitchangetype/` | `unit-change-types` | unit changes (education, capture, ...); with `required-option="<id>"` a change only counts when that yes/no game option is on |
 | `disaster/` | `disasters` | disasters |
 | `event/` | `events` | events |
+| `season/` | `seasons` | summer and winter: snow and yields |
 
 Each file is a small XML fragment whose root is the section, with one type, for example `rules/nationtype/trade.xml`:
 
@@ -209,6 +220,49 @@ Each file is a small XML fragment whose root is the section, with one type, for 
 - Remove: `<delete id="..."/>` inside the section removes a type.
 - Load order: base rules after the root rules set (classic), then each rules set's own folders, then mods in order. The `freecol` rules set extends classic and is applied after the base folders.
 
+## Turns per year and seasons
+
+Game Options > Year Options (options in `specification.xml`, kept in every save):
+
+- `model.option.earlySeasons`: turns per year at the start, 1 or 2 (default 1);
+- `model.option.seasonYear`: the year in which the number changes (default 1600);
+- `model.option.seasons`: turns per year from then on, 1 or 2 (default 2).
+
+A rules set, mod or save without one of them gets the default.
+
+With two turns a year the first is summer and the second winter. With one turn a year there is no season. `rules/season/summer.xml` and `winter.xml` say what a season does:
+
+```xml
+<seasons>
+  <season id="model.season.winter" snow-latitude="35" minimum-latitude="35">
+    <modifier id="model.goods.grain" type="percentage" value="-50"/>
+  </season>
+</seasons>
+```
+
+- `snow-latitude`: snow on the map from this latitude to the pole, thinner at the edge; over 90 is never.
+- `snow-edge` (default 5): how gradual that edge is, in degrees; snow starts so far before `snow-latitude` and is full twice as far beyond it.
+- `snow-variation` (default 0): each year the snow comes at most so many degrees further or less far, by chance but fixed for a game.
+- `<terrain id="model.tile.mountains" snow="10"/>` inside the season: this land has snow as if it lay 10 degrees nearer to the pole; a negative number is less snow.
+- `snow-color` (default `f2f8ff`) and `snow-opacity` (default 90, percent): how it looks. Snow is drawn over the normal terrain pictures. None of these change yields.
+- `minimum-latitude`: the modifiers count from this latitude to the pole.
+- Modifiers change what tiles in use yield. South of the equator the opposite season counts.
+
+In the base game the seasons have no snow and no effect on yields. See `data/mods/seasons`.
+
+A map has the latitude of its north and south edge (map editor > Tools > Map Latitudes; for random maps the map options). Snow, yields by season and the historical starts of nations follow from these two numbers, so give a map of one region its real ones. In files north is **negative**: a map from 78 north to 13 north has `minimumLatitude="-78" maximumLatitude="-13"`, and `preferredLatitude = -40` is a nation at 40 north. A nation whose latitude is not on the map starts at the height it would have on a map of the world.
+
+## Linked by road
+
+Finished roads and settlements in an unbroken row link places, always, without options (since 1.3.0alpha6). The numbers are constants at the top of `common/model/RoadNetwork.java`:
+
+- `PRODUCTION_BONUS`: 20 percent more from buildings in colonies of one owner that are linked (not bells or crosses);
+- `TRADE_BONUS`: 25 percent better prices from a linked native settlement;
+- `GOODWILL`: 5 points of tension less each turn between two European nations with linked colonies, unless there is war (once for each nation, on both sides); a linked native settlement is bothered 5 times 25 points less;
+- `FORT_SUPPLY`: 25 percent defence for a fort linked to a colony of its owner.
+
+Computer players build such roads too (`server/ai/RoadPlanner.java`): sooner with more `aiDevelopment` (to their own colonies), and with more `aiCommerce` and `aiCooperation` (to good neighbours). See `.codex/ROADS.md`.
+
 ## AI personalities (nations)
 
 A colonial nation file may say how the AI plays that nation, with six preferences from 1 (very low) to 5 (very high); 3 is neutral:
@@ -219,7 +273,7 @@ A colonial nation file may say how the AI plays that nation, with six preference
 | `aiDevelopment` | workshops, shipyards and schools first; pays to finish buildings |
 | `aiCommerce` | factories, custom houses, warehouses and wagon trains first; pays to finish them; keeps some ships for trade |
 | `aiNaval` | buys a ship sooner, builds drydocks sooner; from 4: a fleet in proportion to its ports; from 2: warships, twice as many in war |
-| `aiAggression` | larger army in peace; from 4: thin garrisons, a field army and attacks on settlements; with `aiCooperation` 3 or less it starts wars against weaker colonial neighbours, with 1 or 2 also against natives nearby |
+| `aiAggression` | larger army in peace; from 4: thin garrisons, a field army and attacks on settlements; with `aiCooperation` 3 or less it starts wars against weaker colonial neighbours, with 1 or 2 also against natives nearby; from 4: declares independence before it is sure to win the war (needs 58% of the royal strength, weighted with its support, with 5 only 52%, others 65%), but not again after a defeat; from 70% on the crown gives an AI nation its independence without a war |
 | `aiCooperation` | values peace and alliances higher, so it ends wars sooner and cheaper; from 4: never starts a war of conquest, gives in to native demands |
 
 - A missing key counts as 3. A wrong value gives a warning in the log and counts as 3.

@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<building-types>
+  <!-- Drink loosens tongues: twice as many bells for a worker as in the town
+       hall.  Works after the distiller (priority). -->
+  <building-type id="model.building.tavern" required-population="3"
+                 priority="680" upkeep="5">
+    <production>
+      <input goods-type="model.goods.rum" value="2"/>
+      <output goods-type="model.goods.bells" value="6"/>
+    </production>
+    <required-goods id="model.goods.hammers" value="52"/>
+  </building-type>
+</building-types>

@@ -70,6 +70,8 @@ public final class CornerMapControls extends MapControls {
     private final JPanel miniMapFrame = new JPanel(new BorderLayout());
     private final JPanel miniMapButtons = new JPanel(new FlowLayout(FlowLayout.CENTER));
     private final JScrollPane infoScroll;
+    /** How the War of Independence stands, the upper part of the hud. */
+    private final WarStatusPanel warStatus;
     private final MiniMapFreeColPanel editorMiniMap;
     private boolean editor;
     private Dimension miniMapSize;
@@ -118,7 +120,8 @@ public final class CornerMapControls extends MapControls {
                 super.paintChildren(graphics);
                 BufferedImage nail = lib.getScaledImage("image.ui.minimap.nail");
                 int inset = lib.scaleInt(7);
-                int[] rows = { inset, miniMapPanel.getY(), getHeight() - inset - 1 };
+                int[] rows = { inset, miniMapPanel.getY(), getHeight() - inset - 1,
+                    (warStatus.isVisible()) ? infoScroll.getY() : inset };
                 for (int y : rows) {
                     graphics.drawImage(nail, inset - nail.getWidth() / 2,
                         y - nail.getHeight() / 2, null);
@@ -147,6 +150,8 @@ public final class CornerMapControls extends MapControls {
         miniMapPanel.add(miniMapButtons, BorderLayout.SOUTH);
         hud.add(miniMapPanel, BorderLayout.SOUTH);
 
+        this.warStatus = new WarStatusPanel(lib);
+        hud.add(warStatus, BorderLayout.NORTH);
         this.editorMiniMap = new MiniMapFreeColPanel(freeColClient);
         editorMiniMap.setLayout(new BorderLayout());
         infoPanel.addPropertyChangeListener("preferredSize", event -> layoutHud());
@@ -163,13 +168,18 @@ public final class CornerMapControls extends MapControls {
         ImageUtils.fillTexture(g, frame, width - rail, 0, rail, height);
         ImageUtils.fillTexture(g, frame, rail, 0, width - 2 * rail, rail);
         ImageUtils.fillTexture(g, frame, rail, height - rail, width - 2 * rail, rail);
-        int seam = miniMapPanel.getY();
+        paintSeam(g, frame, miniMapPanel.getY(), width, rail);
+        if (warStatus.isVisible()) paintSeam(g, frame, infoScroll.getY(), width, rail);
+        g.dispose();
+    }
+
+    private static void paintSeam(Graphics2D g, BufferedImage frame, int seam,
+                                  int width, int rail) {
         ImageUtils.fillTexture(g, frame, rail, seam - rail / 2, width - 2 * rail, rail);
         g.setColor(new Color(0x885d3c));
         g.drawLine(rail, seam - rail / 2, width - rail, seam - rail / 2);
         g.setColor(new Color(0x382117));
         g.drawLine(rail, seam + rail / 2, width - rail, seam + rail / 2);
-        g.dispose();
     }
 
     @Override
@@ -239,7 +249,10 @@ public final class CornerMapControls extends MapControls {
         Dimension navigation = miniMapPanel.getPreferredSize();
         int width = Math.max(navigation.width, lib.scaleInt(250)) + insets.left + insets.right;
         int margin = lib.scaleInt(12);
-        int fixedHeight = navigation.height + insets.top + insets.bottom;
+        warStatus.update(getMyPlayer());
+        final int war = (warStatus.isVisible())
+            ? warStatus.getPreferredSize().height : 0;
+        int fixedHeight = war + navigation.height + insets.top + insets.bottom;
         int infoHeight = Math.min(infoPanel.getPreferredSize().height,
             Math.max(0, canvasSize.height - fixedHeight - lib.scaleInt(56)));
         int height = fixedHeight + infoHeight;

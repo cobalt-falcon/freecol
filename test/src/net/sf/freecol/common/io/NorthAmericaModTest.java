@@ -78,11 +78,9 @@ public class NorthAmericaModTest extends TestCase {
                     }
                 }
                 assertEquals(1, capitals);
-                if (Nation.FEWER_LARGER.equals(p.getNation().getSettlementPattern())) {
-                    assertEquals(0, sizes[0]); assertEquals(2, sizes[2]);
-                } else {
-                    assertEquals(2, sizes[1]); assertEquals(0, sizes[2]);
-                }
+                // Made for the map, whatever character the nation has now
+                assertTrue(sizes[0] == 0 && sizes[2] == 2
+                    || sizes[1] == 2 && sizes[2] == 0);
             }
             assertEquals(113, total);
         }

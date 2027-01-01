@@ -307,7 +307,7 @@ public final class InfoPanel extends FreeColPanel
                 if (owner == null) {
                     panel.add(new JLabel(), "span " + PRODUCTION);
                 } else {
-                    StringTemplate t = owner.getNationLabel();
+                    StringTemplate t = owner.getCountryLabel();
                     JLabel label = Utility.localizedLabel(t);
                     label.setFont(this.font);
                     panel.add(label, "span " + PRODUCTION);

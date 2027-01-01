@@ -28,6 +28,7 @@ import net.sf.freecol.common.io.FreeColXMLWriter;
 import net.sf.freecol.common.model.Ability;
 import net.sf.freecol.common.model.Colony;
 import net.sf.freecol.common.model.CombatModel;
+import net.sf.freecol.common.model.IndianSettlement;
 import net.sf.freecol.common.model.Location;
 import net.sf.freecol.common.model.Direction;
 import net.sf.freecol.common.model.PathNode;
@@ -392,6 +393,9 @@ public final class DefendSettlementMission extends Mission {
         // sole unit attacking because if it loses, the settlement
         // will collapse (and the combat model does not handle that).
         if (!unit.isOffensiveUnit()) {
+            if (settlement instanceof IndianSettlement) { // At work there
+                return lbWait(lb, ", unarmed at ", settlement);
+            }
             return lbFail(lb, false, "not-offensive-unit");
         }
 

@@ -25,17 +25,22 @@ import java.util.logging.Logger;
 
 import javax.swing.AbstractAction;
 import javax.swing.ImageIcon;
+import javax.swing.JButton;
 import javax.swing.JLabel;
 
 import net.miginfocom.swing.MigLayout;
 
 import net.sf.freecol.client.FreeColClient;
 import net.sf.freecol.client.gui.ImageLibrary;
+import net.sf.freecol.client.gui.MoodBead;
+import net.sf.freecol.client.gui.panel.report.ReportIndianPanel;
+import net.sf.freecol.common.debug.DebugUtils;
 import net.sf.freecol.common.i18n.Messages;
 import net.sf.freecol.common.model.GoodsType;
 import net.sf.freecol.common.model.IndianSettlement;
 import net.sf.freecol.common.model.Player;
 import net.sf.freecol.common.model.StringTemplate;
+import net.sf.freecol.common.model.RoadNetwork;
 import net.sf.freecol.common.model.Tension;
 import net.sf.freecol.common.model.Unit;
 import net.sf.freecol.common.model.UnitType;
@@ -77,8 +82,6 @@ public final class IndianSettlementPanel extends FreeColPanel {
                     : "indianSettlementPanel.indianSettlementSized")
                 .addStringTemplate("%nation%", indian.getNationLabel())
                 .add("%size%", is.getSizeNameKey()));
-        Tension tension = is.getAlarm(player);
-        if (tension != null) text += " (" + Messages.getName(tension) + ")";
         if (is.worthScouting(player)) {
             text += ResourceManager.getString("unscoutedIndianSettlement");
         }
@@ -92,6 +95,23 @@ public final class IndianSettlementPanel extends FreeColPanel {
                 JLabel.CENTER));
         }
 
+        if (is.isCapital()) {
+            add(Utility.localizedLabel("nativeLeader.lives"), "newline");
+            add(Utility.localizedLabel(indian.getChiefLabel()));
+        }
+
+        final Tension tension = MoodBead.getKnown(is, player);
+        if (tension != null) {
+            final boolean current = is.isAlarmCurrent(player);
+            final JLabel mood = MoodBead.decorate(new JLabel(), lib, tension, current);
+            if (!current) {
+                mood.setText(mood.getText() + " ("
+                    + ReportIndianPanel.knownSince(is, player) + ")");
+            }
+            add(Utility.localizedLabel("nativeTownPanel.mood"), "newline");
+            add(mood);
+        }
+
         add(Utility.localizedLabel("indianSettlementPanel.learnableSkill"),
             "newline");
         final UnitType skillType = is.getLearnableSkill();
@@ -101,14 +121,17 @@ public final class IndianSettlementPanel extends FreeColPanel {
                     : null),
                 JLabel.CENTER));
 
-        add(Utility.localizedLabel("indianSettlementPanel.mostHated"),
-            "newline");
-        final Player mostHated = is.getMostHated();
-        add(Utility.localizedLabel(is.getMostHatedLabel(contacted),
-                ((contacted && mostHated != null)
-                    ? new ImageIcon(lib.getSmallNationImage(mostHated))
-                    : null),
-                JLabel.CENTER));
+        // What they think of others takes a missionary to find out
+        if (is.hasMissionary(player) || DebugUtils.canShowNativeTown(freeColClient)) {
+            add(Utility.localizedLabel("indianSettlementPanel.mostHated"),
+                "newline");
+            final Player mostHated = is.getMostHated();
+            add(Utility.localizedLabel(is.getMostHatedLabel(contacted),
+                    ((contacted && mostHated != null)
+                        ? new ImageIcon(lib.getSmallNationImage(mostHated))
+                        : null),
+                    JLabel.CENTER));
+        }
 
         GoodsType gt;
         List<StringTemplate> wants = is.getWantedGoodsLabel(0, player);
@@ -137,7 +160,26 @@ public final class IndianSettlementPanel extends FreeColPanel {
             x = null;
         }
 
-        add(okButton, "newline 20, span, tag ok");
+        add(Utility.localizedLabel("roadNetwork.linkedTo"), "newline");
+        add(new JLabel(RoadNetwork.getLinkedNames(is, player)));
+
+        // To see all of the town takes a missionary there, or the debug mode
+        final boolean debug = DebugUtils.canShowNativeTown(freeColClient);
+        if (debug || (missionary != null && player.owns(missionary))) {
+            JButton town = Utility.localizedButton("nativeTownPanel.show");
+            town.addActionListener((ActionEvent ae) -> {
+                    okButton.doClick();
+                    if (debug) {
+                        DebugUtils.showNativeTown(freeColClient, is);
+                    } else {
+                        igc().viewNativeTown(is);
+                    }
+                });
+            add(town, "newline 20, span, split 2");
+            add(okButton, "tag ok");
+        } else {
+            add(okButton, "newline 20, span, tag ok");
+        }
 
         setEscapeAction(new AbstractAction() {
             @Override

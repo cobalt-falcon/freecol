@@ -28,9 +28,11 @@ import java.awt.event.ActionListener;
 import java.awt.image.BufferedImage;
 import java.io.File;
 import java.util.ArrayList;
-import java.util.Collections;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
+import java.util.function.Consumer;
 import java.util.logging.Logger;
 
 import javax.swing.ImageIcon;
@@ -42,12 +44,14 @@ import net.sf.freecol.client.FreeColClient;
 import net.sf.freecol.client.control.FreeColClientHolder;
 import net.sf.freecol.client.control.MapTransform;
 import net.sf.freecol.client.gui.SwingGUI.PopupPosition;
+import net.sf.freecol.client.gui.action.LedgerAction;
 import net.sf.freecol.client.gui.dialog.FreeColDialog;
 import net.sf.freecol.client.gui.dialog.Parameters;
 import net.sf.freecol.client.gui.mapviewer.MapAsyncPainter;
 import net.sf.freecol.client.gui.mapviewer.MapViewer;
 import net.sf.freecol.client.gui.mapviewer.MapViewerRepaintManager;
 import net.sf.freecol.client.gui.panel.FreeColPanel;
+import net.sf.freecol.client.gui.panel.InformationPanel;
 import net.sf.freecol.client.gui.panel.report.LabourData.UnitData;
 import net.sf.freecol.common.FreeColException;
 import net.sf.freecol.common.debug.FreeColDebugger;
@@ -63,9 +67,6 @@ import net.sf.freecol.common.model.Constants.ClaimAction;
 import net.sf.freecol.common.model.Constants.MissionaryAction;
 import net.sf.freecol.common.model.Constants.ScoutColonyAction;
 import net.sf.freecol.common.model.Constants.ScoutIndianSettlementAction;
-import net.sf.freecol.common.model.Constants.TradeAction;
-import net.sf.freecol.common.model.Constants.TradeBuyAction;
-import net.sf.freecol.common.model.Constants.TradeSellAction;
 import net.sf.freecol.common.model.DiplomaticTrade;
 import net.sf.freecol.common.model.Direction;
 import net.sf.freecol.common.model.Europe;
@@ -92,9 +93,11 @@ import net.sf.freecol.common.model.StringTemplate;
 import net.sf.freecol.common.model.Tension;
 import net.sf.freecol.common.model.Tile;
 import net.sf.freecol.common.model.TradeRoute;
+import net.sf.freecol.common.model.TradeTalk;
 import net.sf.freecol.common.model.TypeCountMap;
 import net.sf.freecol.common.model.Unit;
 import net.sf.freecol.common.model.UnitType;
+import net.sf.freecol.common.networking.NativeOrderMessage;
 import net.sf.freecol.common.option.Option;
 import net.sf.freecol.common.option.OptionGroup;
 import net.sf.freecol.common.resources.ResourceManager;
@@ -336,6 +339,8 @@ public class GUI extends FreeColClientHolder {
                 // Privateers can be attacked and remain at peace
                 return true;
             }
+            // Who raids us may be driven off our land without a war
+            if (Player.isRaider(defender, attacker.getOwner())) return true;
             enemy = defender.getOwner();
         }
 
@@ -435,20 +440,67 @@ public class GUI extends FreeColClientHolder {
     }
 
     /**
+     * Ask whether to submit to the crown now that the rebellion collapses.
+     *
+     * @return True to submit, false to fight on.
+     */
+    public boolean confirmSubmission() {
+        return confirm(null, StringTemplate.template("rebellionCollapse.text")
+            .addStringTemplate("%nation%", getMyPlayer().getMotherCountry()
+                .getNationLabel()),
+            (ImageIcon)null, "rebellionCollapse.submit", "rebellionCollapse.fight");
+    }
+
+    /**
+     * Ask whether to plunder a colony that has no defenders left.
+     *
+     * @param colony The {@code Colony} that fell.
+     * @param destination Our {@code Colony} that the goods go to, if any.
+     * @param amount The amount of goods to carry off.
+     * @return True to plunder it, false to take it over.
+     */
+    public boolean confirmPlunder(Colony colony, Colony destination,
+                                  int amount) {
+        final StringTemplate template = StringTemplate.template(
+            (destination == null) ? "fallenColony.gold" : "fallenColony.text")
+            .addName("%colony%", colony.getName())
+            .addStringTemplate("%nation%", colony.getOwner().getNationLabel())
+            .addAmount("%amount%", amount)
+            .addName("%destination%", (destination == null) ? ""
+                : destination.getName());
+        return confirm(colony.getTile(), template, colony,
+                       "fallenColony.plunder", "fallenColony.capture");
+    }
+
+    /**
      * Get the choice of what a user wants to do with an armed unit at
      * a foreign settlement.
      *
+     * @param unit The armed {@code Unit}.
      * @param settlement The {@code Settlement} to consider.
      * @return The chosen action, tribute, attack or cancel.
      */
     public ArmedUnitSettlementAction
-        getArmedUnitSettlementChoice(Settlement settlement) {
+        getArmedUnitSettlementChoice(Unit unit, Settlement settlement) {
         final Player player = getMyPlayer();
 
         List<ChoiceItem<ArmedUnitSettlementAction>> choices = new ArrayList<>();
-        String msg = Messages.message("armedUnitSettlement.tribute");
-        choices.add(new ChoiceItem<>(msg,
-                ArmedUnitSettlementAction.SETTLEMENT_TRIBUTE));
+        String msg;
+        if (player.isIndian() && unit.canCarryGoods()
+            && (unit.hasGoodsCargo() || player.getGold() > 0)
+            && !player.atWarWith(settlement.getOwner())) {
+            msg = Messages.message("armedUnitSettlement.trade");
+            choices.add(new ChoiceItem<>(msg,
+                    ArmedUnitSettlementAction.SETTLEMENT_TRADE));
+        }
+        msg = Messages.message((player.isIndian())
+            ? "armedUnitSettlement.demand" : "armedUnitSettlement.tribute");
+        // The natives do not give in to artillery without soldiers.
+        if (!(settlement instanceof IndianSettlement) || unit.isArmed()
+            || unit.hasAbility(Ability.DEMAND_TRIBUTE)) {
+            choices.add(new ChoiceItem<>(msg,
+                    ArmedUnitSettlementAction.SETTLEMENT_TRIBUTE));
+        }
         msg = Messages.message("armedUnitSettlement.attack");
         choices.add(new ChoiceItem<>(msg,
                 ArmedUnitSettlementAction.SETTLEMENT_ATTACK));
@@ -456,6 +508,28 @@ public class GUI extends FreeColClientHolder {
         return getChoice(settlement.getTile(),
                          settlement.getAlarmLevelLabel(player),
                          settlement, "cancel", choices);
+    }
+
+    /**
+     * Get the user choice of what to demand of a settlement of others, as
+     * a native nation.
+     *
+     * @param unit The {@code Unit} that demands it.
+     * @param settlement The {@code Settlement}.
+     * @return The {@code Demand}, or null.
+     */
+    public NativeOrderMessage.Demand getDemandChoice(Unit unit,
+                                                     Settlement settlement) {
+        final List<ChoiceItem<NativeOrderMessage.Demand>> choices = new ArrayList<>();
+        for (NativeOrderMessage.Demand d : NativeOrderMessage.Demand.values()) {
+            choices.add(new ChoiceItem<>(Messages.message("nativePlay.demand."
+                        + d.toString().toLowerCase(Locale.US)), d));
+        }
+        return getChoice(settlement.getTile(),
+                         StringTemplate.template("nativePlay.demand.what")
+                             .addStringTemplate("%settlement%",
+                                 settlement.getLocationLabelFor(getMyPlayer())),
+                         unit, "cancel", choices);
     }
 
     /**
@@ -481,38 +555,6 @@ public class GUI extends FreeColClientHolder {
                                      BoycottAction.BOYCOTT_DUMP_CARGO));
 
         return getChoice(null, template,
-                         goods.getType(), "cancel", choices);
-    }
-
-    /**
-     * Gets the user choice when negotiating a purchase from a settlement.
-     *
-     * @param unit The {@code Unit} that is buying.
-     * @param settlement The {@code Settlement} to buy from.
-     * @param goods The {@code Goods} to buy.
-     * @param gold The current negotiated price.
-     * @param canBuy True if buy is a valid option.
-     * @return The chosen action, buy, haggle, or cancel.
-     */
-    public TradeBuyAction getBuyChoice(Unit unit, Settlement settlement,
-                                       Goods goods, int gold, boolean canBuy) {
-        // Get Buy price on Europe Market for comparison
-        int euroPrice = unit.getOwner().getMarket()
-            .getBidPrice(goods.getType(), goods.getAmount());
-        StringTemplate nation = settlement.getOwner().getNationLabel();
-        StringTemplate template = StringTemplate.template("buy.text")
-            .addStringTemplate("%nation%", nation)
-            .addStringTemplate("%goods%", goods.getLabel(true))
-            .addAmount("%gold%", gold)
-            .addAmount("%euprice%", euroPrice);
-
-        List<ChoiceItem<TradeBuyAction>> choices = new ArrayList<>();
-        choices.add(new ChoiceItem<>(Messages.message("buy.takeOffer"),
-                                     TradeBuyAction.BUY, canBuy));
-        choices.add(new ChoiceItem<>(Messages.message("buy.moreGold"),
-                                     TradeBuyAction.HAGGLE));
-
-        return getChoice(unit.getTile(), template,
                          goods.getType(), "cancel", choices);
     }
 
@@ -673,42 +715,6 @@ public class GUI extends FreeColClientHolder {
 
         return getChoice(tile, template, owner,
                          "indianLand.cancel", choices);
-    }
-
-    /**
-     * Get the user choice when trading with a native settlement.
-     *
-     * @param settlement The native settlement to trade with.
-     * @param template A {@code StringTemplate} containing the message
-     *     to display.
-     * @param canBuy Show a "buy" option.
-     * @param canSell Show a "sell" option.
-     * @param canGift Show a "gift" option.
-     * @return The chosen action, buy, sell, gift or cancel.
-     */
-    public TradeAction getIndianSettlementTradeChoice(Settlement settlement,
-                                                      StringTemplate template,
-                                                      boolean canBuy,
-                                                      boolean canSell,
-                                                      boolean canGift) {
-        String msg;
-        ArrayList<ChoiceItem<TradeAction>> choices = new ArrayList<>();
-        if (canBuy) {
-            msg = Messages.message("tradeProposition.toBuy");
-            choices.add(new ChoiceItem<>(msg, TradeAction.BUY, canBuy));
-        }
-        if (canSell) {
-            msg = Messages.message("tradeProposition.toSell");
-            choices.add(new ChoiceItem<>(msg, TradeAction.SELL, canSell));
-        }
-        if (canGift) {
-            msg = Messages.message("tradeProposition.toGift");
-            choices.add(new ChoiceItem<>(msg, TradeAction.GIFT, canGift));
-        }
-        if (choices.isEmpty()) return null;
-
-        return getChoice(settlement.getTile(), template,
-                         settlement, "cancel", choices);
     }
 
     /**
@@ -886,42 +892,6 @@ public class GUI extends FreeColClientHolder {
     }
 
     /**
-     * Get the user choice for negotiating a sale to a settlement.
-     *
-     * @param unit The {@code Unit} that is selling.
-     * @param settlement The {@code Settlement} to sell to.
-     * @param goods The {@code Goods} to sell.
-     * @param gold The current negotiated price.
-     * @return The chosen action, sell, gift or haggle, or null.
-     */
-    public TradeSellAction getSellChoice(Unit unit, Settlement settlement,
-                                         Goods goods, int gold) {
-        //Get Sale price on Europe Market for comparison
-        int euroPrice = unit.getOwner().getMarket()
-            .getSalePrice(goods.getType(), goods.getAmount());
-        StringTemplate goodsTemplate = goods.getLabel(true);
-        StringTemplate nation = settlement.getOwner().getNationLabel();
-        StringTemplate template = StringTemplate.template("sell.text")
-            .addStringTemplate("%nation%", nation)
-            .addStringTemplate("%goods%", goodsTemplate)
-            .addAmount("%gold%", gold)
-            .addAmount("%euprice%", euroPrice);
-
-        List<ChoiceItem<TradeSellAction>> choices = new ArrayList<>();
-        choices.add(new ChoiceItem<>(Messages.message("sell.takeOffer"),
-                                     TradeSellAction.SELL));
-        choices.add(new ChoiceItem<>(Messages.message("sell.moreGold"),
-                                     TradeSellAction.HAGGLE));
-        choices.add(new ChoiceItem<>(Messages.message(StringTemplate
-                    .template("sell.gift")
-                    .addStringTemplate("%goods%", goodsTemplate)),
-                TradeSellAction.GIFT));
-
-        return getChoice(unit.getTile(), template,
-                         goods.getType(), "cancel", choices);
-    }
-
-    /**
      * Shows the current difficulty as an uneditable dialog.
      */
     public final void showDifficultyDialog() {
@@ -1006,6 +976,36 @@ public class GUI extends FreeColClientHolder {
      */
     public final FreeColPanel showInformationPanel(StringTemplate template) {
         return showInformationPanel(null, template);
+    }
+
+    /**
+     * Tell that the game is over.  The player can look back in the ledger
+     * first, and then comes back here.
+     *
+     * @param messageId The message key.
+     * @param end What to do when he is ready.
+     */
+    public final void showEndPanel(String messageId, Runnable end) {
+        final FreeColPanel panel = showInformationPanel(messageId);
+        if (panel == null) {
+            end.run();
+            return;
+        }
+        final boolean[] looking = { false };
+        panel.addClosingCallback(() -> {
+                if (!looking[0]) end.run();
+            });
+        if (!(panel instanceof InformationPanel)) return;
+        ((InformationPanel)panel).addButton("report.ledger.look", () -> {
+                looking[0] = true;
+                removeComponent(panel);
+                final FreeColPanel ledger = showLedgerPanel(LedgerAction.MAP);
+                if (ledger == null) {
+                    end.run();
+                } else {
+                    ledger.addClosingCallback(() -> showEndPanel(messageId, end));
+                }
+            });
     }
 
     /**
@@ -1387,6 +1387,28 @@ public class GUI extends FreeColClientHolder {
     }
 
     /**
+     * Let the player click on one of some tiles on the map.
+     *
+     * Used by: NativeTownPanel
+     *
+     * @param good The {@code Tile}s to choose from.
+     * @param hint What to choose a tile for.
+     * @param action What to do with the tile, not called if cancelled.
+     */
+    public void chooseTile(Set<Tile> good, StringTemplate hint,
+                           Consumer<Tile> action) {}
+
+    /**
+     * Handle a click on the map while the player chooses a tile.
+     *
+     * Used by: CanvasMouseListener
+     *
+     * @param tile The {@code Tile} clicked on, or null to choose none.
+     * @return True if the player was choosing.
+     */
+    public boolean tileChosen(Tile tile) { return false; }
+
+    /**
      * Perform an immediate goto to a tile with the active unit.
      *
      * Used by: TilePopup
@@ -1422,6 +1444,16 @@ public class GUI extends FreeColClientHolder {
      * @param start If true start a new goto if one is not underway.
      */
     public void updateGoto(int x, int y, boolean start) {}
+
+    /**
+     * Show whether a click at a position on the map does something special.
+     *
+     * Used by: CanvasMouseMotionListener
+     *
+     * @param x The x coordinate (pixels).
+     * @param y The y coordinate (pixels).
+     */
+    public void updateMapCursor(int x, int y) {}
 
     /**
      * Prepare a drag from the given coordinates.  This may turn into
@@ -2226,6 +2258,19 @@ public class GUI extends FreeColClientHolder {
     public FreeColPanel showIndianSettlementPanel(IndianSettlement is) { return null; }
 
     /**
+     * Show the town screen of a native settlement.
+     *
+     * Used by: DebugUtils.showNativeTown,
+     *     InGameController.spySettlementHandler
+     *
+     * @param is The {@code IndianSettlement} with all its details, that
+     *     of the server or a copy sent by it.
+     * @param away The braves of the settlement who are out.
+     * @return The panel shown.
+     */
+    public FreeColPanel showNativeTownPanel(IndianSettlement is, List<Unit> away) { return null; }
+
+    /**
      * Show an information message.
      *
      * @param displayObject Optional object for displaying as an icon.
@@ -2336,6 +2381,20 @@ public class GUI extends FreeColClientHolder {
                                  DialogHandler<String> handler) {}
 
     /**
+     * Ask the player for the name of the new land and its adjective.
+     *
+     * @param unit The {@code Unit} that landed.
+     * @param name The name to offer.
+     * @param adjective The adjective to offer.
+     * @param handler A callback for the name and its adjective.
+     */
+    public void showNewLandDialog(Unit unit, String name, String adjective,
+                                  DialogHandler<List<String>> handler) {
+        showNamingDialog(StringTemplate.key("newLand.text"), name, unit,
+            n -> handler.handle((n == null) ? null : List.of(n, "")));
+    }
+
+    /**
      * Show the native demand dialog.
      *
      * @param unit The demanding {@code Unit}.
@@ -2362,6 +2421,26 @@ public class GUI extends FreeColClientHolder {
                                                  FreeColGameObject other,
                                                  DiplomaticTrade agreement,
                                                  StringTemplate comment) { return null; }
+
+    /**
+     * Show the dialog to talk about trade with natives.
+     *
+     * @param talk The {@code TradeTalk} as it starts.
+     * @return True if the talk came to an end by itself.
+     */
+    public boolean showTradeTalkDialog(@SuppressWarnings("unused") TradeTalk talk) {
+        return false;
+    }
+
+    /**
+     * Show what the natives say in the dialog that is open.
+     *
+     * @param talk The {@code TradeTalk} with their answer.
+     * @return False if there is no dialog about it.
+     */
+    public boolean updateTradeTalkDialog(@SuppressWarnings("unused") TradeTalk talk) {
+        return false;
+    }
 
     /**
      * Show the NewPanel.
@@ -2445,6 +2524,14 @@ public class GUI extends FreeColClientHolder {
      * @return The panel shown.
      */
     public FreeColPanel showReportForeignAffairPanel() { return null; }
+
+    /**
+     * Show a part of the ledger.
+     *
+     * @param part The part, one of {@code LedgerAction.PARTS}.
+     * @return The panel shown.
+     */
+    public FreeColPanel showLedgerPanel(String part) { return null; }
 
     /**
      * Show the History Report.
@@ -2550,6 +2637,14 @@ public class GUI extends FreeColClientHolder {
     public File showSaveDialog(File directory, String defaultName) { return null; }
 
     /**
+     * Show the dialog for the latitudes of the map.
+     *
+     * @return The latitudes of the north and the south edge (north is
+     *     negative), or null if cancelled.
+     */
+    public int[] showMapLatitudeDialog() { return null; }
+
+    /**
      * Show the map scale dialog.
      *
      * @return The map scale as a {@code Dimension}.
@@ -2568,6 +2663,14 @@ public class GUI extends FreeColClientHolder {
     public int showSelectAmountDialog(GoodsType goodsType, int available,
                                       int defaultAmount,
                                       boolean needToPay) { return -1; }
+
+    /**
+     * Show a dialog to choose how much to split off a treasure.
+     *
+     * @param unit The treasure {@code Unit}.
+     * @return The amount of gold, negative if cancelled.
+     */
+    public int showSplitTreasureDialog(Unit unit) { return -1; }
 
     /**
      * Show a dialog allowing the user to select a destination for
@@ -2642,9 +2745,10 @@ public class GUI extends FreeColClientHolder {
      * Show the trade route input panel for a given trade route.
      *
      * @param tr The {@code TradeRoute} to display.
+     * @param unit An optional {@code Unit} that will follow it.
      * @return The panel shown.
      */
-    public FreeColPanel showTradeRouteInputPanel(TradeRoute tr) { return null; }
+    public FreeColPanel showTradeRouteInputPanel(TradeRoute tr, Unit unit) { return null; }
 
     /**
      * Show a panel to select a trade route for a unit.

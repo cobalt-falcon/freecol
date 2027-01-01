@@ -19,8 +19,10 @@
 
 package net.sf.freecol.server.ai.mission;
 
+import static net.sf.freecol.common.util.CollectionUtils.any;
 import static net.sf.freecol.common.util.CollectionUtils.count;
 
+import java.util.function.Predicate;
 import java.util.logging.Logger;
 
 import javax.xml.stream.XMLStreamException;
@@ -34,6 +36,7 @@ import net.sf.freecol.common.model.Direction;
 import net.sf.freecol.common.model.IndianSettlement;
 import net.sf.freecol.common.model.Location;
 import net.sf.freecol.common.model.PathNode;
+import net.sf.freecol.common.model.Player;
 import net.sf.freecol.common.model.Settlement;
 import net.sf.freecol.common.model.Tile;
 import net.sf.freecol.common.model.Unit;
@@ -214,8 +217,8 @@ public final class UnitSeekAndDestroyMission extends Mission {
         if (onlySettlements) {
             return Integer.MIN_VALUE;
         }
-        if (loc instanceof Unit) {
-            scoreUnitPath(aiUnit, path, (Unit) loc);
+        if (loc instanceof Unit && canSee(aiUnit, (Unit)loc)) {
+            return scoreUnitPath(aiUnit, path, (Unit) loc);
         }
         
         return Integer.MIN_VALUE;
@@ -251,6 +254,44 @@ public final class UnitSeekAndDestroyMission extends Mission {
             };
     }
 
+    /** Do not cheat, units out of sight are no target. */
+    private static boolean canSee(AIUnit aiUnit, Unit target) {
+        return target.getTile() != null
+            && aiUnit.getUnit().getOwner().canSee(target.getTile());
+    }
+
+    /**
+     * Is there something to attack that might be in range?  A cheap
+     * test to prevent searches that can not succeed.
+     *
+     * @param aiUnit The {@code AIUnit} to find a target for.
+     * @param range The number of turns.
+     * @param onlySettlements Only have settlements as targets.
+     * @param noNativeSettlements Ignore the native settlements.
+     * @return False if a search is of no use.
+     */
+    private static boolean hasTargetInRange(AIUnit aiUnit, int range,
+                                            boolean onlySettlements,
+                                            boolean noNativeSettlements) {
+        final Unit unit = aiUnit.getUnit();
+        if (unit.isNaval()) return false; // Can not attack settlements
+        // A unit without a ship stays on its own land, and moves at most
+        // one tile for every move point.
+        final Tile tile = (unit.getCarrier() == null) ? unit.getTile() : null;
+        final int reach = (range + 1) * Math.max(1, unit.getInitialMovesLeft());
+        final Predicate<Tile> near = t -> tile == null
+            || (t.getContiguity() == tile.getContiguity()
+                && t.getDistanceTo(tile) <= reach);
+        return any(unit.getGame().getLivePlayers(unit.getOwner()), p ->
+            (!(noNativeSettlements && p.isIndian())
+                && any(p.getSettlements(), s -> near.test(s.getTile())
+                    && invalidSettlementReason(aiUnit, s) == null))
+            || (!onlySettlements
+                && any(p.getUnits(), u -> u.hasTile() && near.test(u.getTile())
+                    && canSee(aiUnit, u)
+                    && invalidTargetReason(aiUnit, u) == null)));
+    }
+
     /**
      * Finds a suitable seek-and-destroy target path for an AI unit.
      *
@@ -262,6 +303,9 @@ public final class UnitSeekAndDestroyMission extends Mission {
     private static PathNode findTargetPath(AIUnit aiUnit, int range, boolean onlySettlements, boolean noNativeSettlements) {
         if (invalidAIUnitReason(aiUnit) != null) return null;
         final Unit unit = aiUnit.getUnit();
+        // Do not search without a target in range.
+        if (!hasTargetInRange(aiUnit, range, onlySettlements,
+                              noNativeSettlements)) return null;
         final Location start = unit.getPathStartLocation();
 
         // Can the unit legally reach a valid target from where it
@@ -322,7 +366,24 @@ public final class UnitSeekAndDestroyMission extends Mission {
             ? "unit-is-naval"
             : (settlement.getOwner() == unit.getOwner())
             ? Mission.TARGETOWNERSHIP
-            : invalidAttackReason(aiUnit, settlement.getOwner());
+            : (settlement instanceof Colony
+                && aiUnit.getAIOwner() instanceof EuropeanAIPlayer
+                && !((EuropeanAIPlayer)aiUnit.getAIOwner())
+                    .isWorthAttack((Colony)settlement))
+            ? "not-worth-attack"
+            : (unit.getOwner().isIndian() && !net.sf.freecol.server.model
+                .NativeKnowledge.knows(unit.getOwner(), settlement))
+            ? "settlement-unknown"
+            : (unit.getOwner().isIndian() && net.sf.freecol.server.model
+                .NativeRelations.isLoner(unit, settlement.getOwner())
+                && !net.sf.freecol.server.model
+                    .NativeRelations.isUnguarded(settlement.getTile()))
+            ? "settlement-not-angry"
+            : (unit.getOwner().isIndian() && settlement.getOwner().isIndian())
+            // Only a party goes to a village of other natives (alpha 10)
+            ? "needs-a-party"
+            : invalidAttackReason(aiUnit, settlement.getOwner(),
+                                  settlement.getTile());
     }
 
     /**
@@ -346,7 +407,9 @@ public final class UnitSeekAndDestroyMission extends Mission {
             ? "target-in-settlement"
             : (!aiUnit.getUnit().isTileAccessible(tile))
             ? "target-incompatible"
-            : invalidAttackReason(aiUnit, unit.getOwner());
+            : (Player.isRaider(unit, aiUnit.getUnit().getOwner()))
+            ? null // On our own land, needs no war
+            : invalidAttackReason(aiUnit, unit.getOwner(), tile);
     }
 
     /**
@@ -468,7 +531,15 @@ public final class UnitSeekAndDestroyMission extends Mission {
                 && (m = getAIPlayer().getDefendSettlementMission(aiUnit,
                         colony)) != null) {
                 return lbDone(lb, true, " capturing colony ", colony.getName());
-            }            
+            }
+            // The rebels attack on command, and do not run off alone.
+            if (getPlayer().isRebel() && getUnit().hasTile()
+                && (colony = getUnit().getTile().getColony()) != null
+                && getPlayer().owns(colony)
+                && (m = getAIPlayer().getDefendSettlementMission(aiUnit,
+                        colony)) != null) {
+                return lbDone(lb, true, " back to guard ", colony.getName());
+            }
             return retargetMission(reason, lb);
         } else if (reason != null) {
             return lbFail(lb, false, reason);

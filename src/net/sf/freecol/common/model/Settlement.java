@@ -24,6 +24,7 @@ import static net.sf.freecol.common.util.CollectionUtils.all;
 import static net.sf.freecol.common.util.CollectionUtils.any;
 import static net.sf.freecol.common.util.CollectionUtils.find;
 import static net.sf.freecol.common.util.CollectionUtils.minimize;
+import static net.sf.freecol.common.util.CollectionUtils.sort;
 import static net.sf.freecol.common.util.CollectionUtils.sum;
 
 import java.util.ArrayList;
@@ -39,6 +40,7 @@ import java.util.logging.Logger;
 import javax.xml.stream.XMLStreamException;
 
 import net.sf.freecol.client.gui.ImageLibrary;
+import net.sf.freecol.common.option.GameOptions;
 import net.sf.freecol.common.FreeColException;
 import net.sf.freecol.common.io.FreeColXMLReader;
 import net.sf.freecol.common.io.FreeColXMLWriter;
@@ -341,6 +343,28 @@ public abstract class Settlement extends GoodsLocation
         for (Tile t : getOwnedTiles()) {
             t.changeOwnership(newOwner, this);//-til
         }
+    }
+
+    /**
+     * Get the settlements and forts with an unbroken road from here.
+     *
+     * @return The other {@code Settlement}s, nearest first.
+     */
+    public List<Settlement> getLinkedSettlements() {
+        final Map map = getGame().getMap();
+        return (map == null) ? java.util.Collections.<Settlement>emptyList()
+            : map.getRoadNetwork().getLinked(this);
+    }
+
+    /**
+     * Is there a road from here to a colony of a player?
+     *
+     * @param player The {@code Player} to check.
+     * @return True if another settlement, a colony of the player, is linked.
+     */
+    public boolean isLinkedToColonyOf(Player player) {
+        return any(getLinkedSettlements(),
+                   s -> s instanceof Colony && s.getOwner() == player);
     }
 
     /**
@@ -807,6 +831,7 @@ public abstract class Settlement extends GoodsLocation
         Settlement o = copyInCast(other, Settlement.class);
         if (o == null || !super.copyIn(o)) return false;
         final Game game = getGame();
+        final Player oldOwner = this.owner;
         this.type = o.getType();
         this.owner = game.updateRef(o.getOwner());
         this.name = o.getName();
@@ -817,6 +842,8 @@ public abstract class Settlement extends GoodsLocation
         // Owner can be null when creating a Settlement known only by
         // its tile ownership.
         if (this.owner != null) this.owner.addSettlement(this);
+        // A captured settlement leaves the list of its previous owner
+        game.checkOwners(this, oldOwner);
         return true;
     }
 
@@ -856,7 +883,10 @@ public abstract class Settlement extends GoodsLocation
             // Settlement contents only visible to the owner by default.
             super.writeChildren(xw);
 
-            for (Ability ability : getSortedAbilities()) {
+            // Only our own abilities, not those of the owner: those of a
+            // rebel nation would stay behind when the rebellion fails.
+            for (Ability ability : sort(featureContainer.getAbilities(null,
+                                                                null, null))) {
                 if (ability.isIndependent()) ability.toXML(xw);
             }
 
@@ -917,7 +947,12 @@ public abstract class Settlement extends GoodsLocation
 
         if (Ability.TAG.equals(tag)) {
             Ability ability = new Ability(xr, spec);
-            if (ability.isIndependent()) addAbility(ability);
+            // Older saves copied the abilities of a rebel to its colonies.
+            if (ability.isIndependent()
+                && !Ability.INDEPENDENCE_DECLARED.equals(ability.getId())
+                && !Ability.INDEPENDENT_NATION.equals(ability.getId())) {
+                addAbility(ability);
+            }
 
         } else if (Modifier.TAG.equals(tag)) {
             Modifier modifier = new Modifier(xr, spec);

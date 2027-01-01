@@ -19,15 +19,23 @@
 
 package net.sf.freecol.server.model;
 
+import net.sf.freecol.common.model.Colony;
 import net.sf.freecol.common.model.Game;
 import net.sf.freecol.common.model.GoodsType;
 import net.sf.freecol.common.model.IndianSettlement;
 import net.sf.freecol.common.model.Direction;
+import net.sf.freecol.common.model.Player;
+import net.sf.freecol.common.model.Tension;
 import net.sf.freecol.common.model.Tile;
 import net.sf.freecol.common.model.TileType;
+import net.sf.freecol.common.model.Unit;
 import net.sf.freecol.common.model.UnitType;
+import net.sf.freecol.common.networking.ChangeSet;
+import net.sf.freecol.common.networking.Message;
+import net.sf.freecol.common.networking.SpySettlementMessage;
 import net.sf.freecol.server.ServerTestHelper;
 import net.sf.freecol.util.test.FreeColTestCase;
+import net.sf.freecol.util.test.FreeColTestUtils;
 
 
 public class ServerIndianSettlementTest extends FreeColTestCase {
@@ -239,5 +247,79 @@ public class ServerIndianSettlementTest extends FreeColTestCase {
         camp.setWantedGoods(0, toolsType);
         int p0 = camp.getPriceToBuy(toolsType, 50);
         assertTrue("Wanted 0: (" + p0 + " > " + p1 + ")",  p0 > p1);
+    }
+
+    /** A camp of five with a Dutch missionary, and a colony near. */
+    private IndianSettlement getMission(Game game) {
+        final Player dutch = game.getPlayerByNationId("model.nation.dutch");
+        final IndianSettlement camp
+            = new FreeColTestCase.IndianSettlementBuilder(game)
+                .initialBravesInCamp(5).build();
+        Player.makeContact(camp.getOwner(), dutch);
+        final Colony colony = FreeColTestUtils.getColonyBuilder().player(dutch)
+            .colonyTile(game.getMap().getTile(camp.getTile().getX(),
+                                              camp.getTile().getY() + 6))
+            .build();
+        assertNotNull(colony);
+        final Unit jesuit = new ServerUnit(game, camp.getTile(), dutch,
+            spec().getUnitType("model.unit.jesuitMissionary"),
+            spec().getRole("model.role.missionary"));
+        ((ServerIndianSettlement)camp).csChangeMissionary(jesuit,
+                                                          new ChangeSet());
+        return camp;
+    }
+
+    /**
+     * The turns until a convert that the town screen of the natives
+     * shows are those it takes.
+     */
+    public void testTurnsToConvert() {
+        for (int alarm : new int[] { 0, 300, 650 }) {
+            final Game game = ServerTestHelper.startServerGame(getTestMap());
+            final IndianSettlement camp = getMission(game);
+            final Player dutch = camp.getMissionary().getOwner();
+            camp.setAlarm(dutch, new Tension(alarm));
+            assertNotNull(camp.getConvertDestination());
+            assertTrue(camp.canSpareConvert());
+
+            final int expected = camp.getTurnsToConvert();
+            assertTrue("Turns: " + expected, expected > 1);
+            final int people = camp.getUnitCount();
+            int turns = 0;
+            while (camp.getUnitCount() == people && turns < 200) {
+                ((ServerIndianSettlement)camp)
+                    .csStartTurn(new java.util.Random(1), new ChangeSet());
+                turns++;
+            }
+            assertEquals("With alarm " + alarm, expected, turns);
+            ServerTestHelper.stopServerGame();
+        }
+    }
+
+    /**
+     * Only the owner of the missionary sees all of the settlement.
+     */
+    public void testViewNativeTown() {
+        final Game game = ServerTestHelper.startServerGame(getTestMap());
+        final IndianSettlement camp = getMission(game);
+        final Unit jesuit = camp.getMissionary();
+        final ServerPlayer dutch = (ServerPlayer)jesuit.getOwner();
+        final ServerPlayer french = (ServerPlayer)game
+            .getPlayerByNationId("model.nation.french");
+        final Unit other = new ServerUnit(game, camp.getTile().getNeighbourOrNull(Direction.N),
+            dutch, spec().getUnitType("model.unit.seasonedScout"),
+            spec().getRole("model.role.scout"));
+
+        assertTrue(tells(dutch, jesuit, camp));
+        assertFalse(tells(french, jesuit, camp));
+        assertFalse(tells(dutch, other, camp));
+        ((ServerIndianSettlement)camp).csChangeMissionary(null, new ChangeSet());
+        assertFalse(tells(dutch, jesuit, camp));
+    }
+
+    private boolean tells(ServerPlayer player, Unit unit, IndianSettlement is) {
+        final Message m = new SpySettlementMessage(unit, is)
+            .serverHandler(ServerTestHelper.getServer(), player).build(player);
+        return m.toString().contains(SpySettlementMessage.TAG);
     }
 }

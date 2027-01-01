@@ -53,6 +53,9 @@ import net.sf.freecol.client.gui.action.EuropeAction;
 import net.sf.freecol.client.gui.action.ExecuteGotoOrdersAction;
 import net.sf.freecol.client.gui.action.FindSettlementAction;
 import net.sf.freecol.client.gui.action.FortifyAction;
+import net.sf.freecol.client.gui.action.MergeTreasureAction;
+import net.sf.freecol.client.gui.action.SplitTreasureAction;
+import net.sf.freecol.client.gui.action.FreeColAction;
 import net.sf.freecol.client.gui.action.GotoAction;
 import net.sf.freecol.client.gui.action.GotoTileAction;
 import net.sf.freecol.client.gui.action.LoadAction;
@@ -70,6 +73,7 @@ import net.sf.freecol.client.gui.action.ReportEducationAction;
 import net.sf.freecol.client.gui.action.ReportExplorationAction;
 import net.sf.freecol.client.gui.action.ReportForeignAction;
 import net.sf.freecol.client.gui.action.ReportHighScoresAction;
+import net.sf.freecol.client.gui.action.LedgerAction;
 import net.sf.freecol.client.gui.action.ReportHistoryAction;
 import net.sf.freecol.client.gui.action.ReportIndianAction;
 import net.sf.freecol.client.gui.action.ReportLabourAction;
@@ -145,7 +149,11 @@ public class InGameMenuBar extends FreeColMenuBar {
         buildViewMenu();
         buildOrdersMenu();
         buildReportMenu();
+        buildLedgerMenu();
         buildColopediaMenu();
+        final net.sf.freecol.common.model.Player player
+            = this.freeColClient.getMyPlayer();
+        if (player != null && player.isIndian()) removeEuropean();
 
         if (FreeColDebugger.isInDebugMode(FreeColDebugger.DebugMode.MENUS)) {
             add(new DebugMenu(this.freeColClient));
@@ -153,6 +161,34 @@ public class InGameMenuBar extends FreeColMenuBar {
 
         add(this.status);
         update();
+    }
+
+    /** Leave out what a native nation has no use for. */
+    private void removeEuropean() {
+        for (Component c : getComponents()) {
+            if (!(c instanceof JMenu)) continue;
+            final JMenu menu = (JMenu)c;
+            boolean separate = false;
+            for (Component item : menu.getMenuComponents()) {
+                if (item instanceof javax.swing.JMenuItem) {
+                    final javax.swing.Action action
+                        = ((javax.swing.JMenuItem)item).getAction();
+                    if (action instanceof FreeColAction
+                        && !((FreeColAction)action).isForNatives()) {
+                        menu.remove(item);
+                    } else {
+                        separate = true;
+                    }
+                } else if (separate) { // One line between two groups
+                    separate = false;
+                } else {
+                    menu.remove(item);
+                }
+            }
+            final int n = menu.getMenuComponentCount();
+            if (n > 0 && !separate) menu.remove(n - 1);
+            if (menu.getMenuComponentCount() == 0) remove(menu);
+        }
     }
 
     private void buildGameMenu() {
@@ -300,6 +336,8 @@ public class InGameMenuBar extends FreeColMenuBar {
 
         menu.add(getMenuItem(LoadAction.id));
         menu.add(getMenuItem(UnloadAction.id));
+        menu.add(getMenuItem(SplitTreasureAction.id));
+        menu.add(getMenuItem(MergeTreasureAction.id));
 
         menu.addSeparator();
 
@@ -312,6 +350,18 @@ public class InGameMenuBar extends FreeColMenuBar {
         menu.add(getMenuItem(ClearOrdersAction.id));
         menu.add(getMenuItem(RenameAction.id));
         menu.add(getMenuItem(DisbandUnitAction.id));
+
+        add(menu);
+    }
+
+    /** How it came to be as it is. */
+    private void buildLedgerMenu() {
+        final JMenu menu = Utility.localizedMenu("menuBar.ledger");
+        menu.setOpaque(false);
+        menu.setMnemonic(KeyEvent.VK_L);
+
+        for (String part : LedgerAction.PARTS) menu.add(getMenuItem(part));
+        menu.add(getMenuItem(ReportHistoryAction.id));
 
         add(menu);
     }
@@ -337,7 +387,6 @@ public class InGameMenuBar extends FreeColMenuBar {
         menu.add(getMenuItem(ReportRequirementsAction.id));
         menu.add(getMenuItem(ReportCargoAction.id));
         menu.add(getMenuItem(ReportExplorationAction.id));
-        menu.add(getMenuItem(ReportHistoryAction.id));
         menu.add(getMenuItem(ReportProductionAction.id));
         menu.add(getMenuItem(ReportEducationAction.id));
         menu.add(getMenuItem(ShowDifficultyAction.id));

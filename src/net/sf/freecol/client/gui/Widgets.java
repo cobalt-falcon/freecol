@@ -22,6 +22,7 @@ package net.sf.freecol.client.gui;
 import java.awt.Dimension;
 import java.awt.event.ActionListener;
 import java.io.File;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.logging.Logger;
@@ -55,15 +56,19 @@ import net.sf.freecol.client.gui.dialog.MapSizeDialog;
 import net.sf.freecol.client.gui.dialog.MonarchDialog;
 import net.sf.freecol.client.gui.dialog.NativeDemandDialog;
 import net.sf.freecol.client.gui.dialog.NegotiationDialog;
+import net.sf.freecol.client.gui.dialog.NewLandDialog;
 import net.sf.freecol.client.gui.dialog.Parameters;
 import net.sf.freecol.client.gui.dialog.ParametersDialog;
 import net.sf.freecol.client.gui.dialog.PreCombatDialog;
 import net.sf.freecol.client.gui.dialog.RiverStyleDialog;
 import net.sf.freecol.client.gui.dialog.SaveDialog;
+import net.sf.freecol.client.gui.dialog.MapLatitudeDialog;
 import net.sf.freecol.client.gui.dialog.ScaleMapSizeDialog;
 import net.sf.freecol.client.gui.dialog.SelectAmountDialog;
+import net.sf.freecol.client.gui.dialog.SplitTreasureDialog;
 import net.sf.freecol.client.gui.dialog.SelectDestinationDialog;
 import net.sf.freecol.client.gui.dialog.SelectTributeAmountDialog;
+import net.sf.freecol.client.gui.dialog.TradeTalkDialog;
 import net.sf.freecol.client.gui.dialog.VictoryDialog;
 import net.sf.freecol.client.gui.dialog.WarehouseDialog;
 import net.sf.freecol.client.gui.panel.AboutPanel;
@@ -78,6 +83,7 @@ import net.sf.freecol.client.gui.panel.FindSettlementPanel;
 import net.sf.freecol.client.gui.panel.FreeColPanel;
 import net.sf.freecol.client.gui.panel.IndianSettlementPanel;
 import net.sf.freecol.client.gui.panel.InformationPanel;
+import net.sf.freecol.client.gui.panel.NativeTownPanel;
 import net.sf.freecol.client.gui.panel.NewPanel;
 import net.sf.freecol.client.gui.panel.PurchasePanel;
 import net.sf.freecol.client.gui.panel.RecruitPanel;
@@ -101,6 +107,12 @@ import net.sf.freecol.client.gui.panel.report.ReportExplorationPanel;
 import net.sf.freecol.client.gui.panel.report.ReportForeignAffairPanel;
 import net.sf.freecol.client.gui.panel.report.ReportHighScoresPanel;
 import net.sf.freecol.client.gui.panel.report.ReportHistoryPanel;
+import net.sf.freecol.client.gui.panel.report.LedgerComparePanel;
+import net.sf.freecol.client.gui.panel.report.LedgerEconomyPanel;
+import net.sf.freecol.client.gui.panel.report.LedgerMapPanel;
+import net.sf.freecol.client.gui.panel.report.LedgerPanel;
+import net.sf.freecol.client.gui.panel.report.LedgerTreatiesPanel;
+import net.sf.freecol.client.gui.action.LedgerAction;
 import net.sf.freecol.client.gui.panel.report.ReportIndianPanel;
 import net.sf.freecol.client.gui.panel.report.ReportLabourDetailPanel;
 import net.sf.freecol.client.gui.panel.report.ReportLabourPanel;
@@ -131,6 +143,7 @@ import net.sf.freecol.common.model.Specification;
 import net.sf.freecol.common.model.StringTemplate;
 import net.sf.freecol.common.model.Tile;
 import net.sf.freecol.common.model.TradeRoute;
+import net.sf.freecol.common.model.TradeTalk;
 import net.sf.freecol.common.model.TypeCountMap;
 import net.sf.freecol.common.model.Unit;
 import net.sf.freecol.common.model.UnitType;
@@ -648,9 +661,28 @@ public final class Widgets {
      */
     public FreeColPanel showIndianSettlementPanel(IndianSettlement is,
                                                   PopupPosition pos) {
+        if (this.freeColClient.getMyPlayer() != null // Our own people
+            && this.freeColClient.getMyPlayer().owns(is)) {
+            return showNativeTownPanel(is, is.getAwayUnits(), pos);
+        }
         IndianSettlementPanel panel
             = new IndianSettlementPanel(this.freeColClient, is);
         return this.canvas.showFreeColPanel(panel, pos, true);
+    }
+
+    /**
+     * Show the town screen of the given native settlement.
+     *
+     * @param is The {@code IndianSettlement} with all its details.
+     * @param away The braves of the settlement who are out.
+     * @param pos A {@code PopupPosition} for the panel.
+     * @return The panel shown.
+     */
+    public FreeColPanel showNativeTownPanel(IndianSettlement is,
+                                            List<Unit> away,
+                                            PopupPosition pos) {
+        return this.canvas.showFreeColPanel(
+            new NativeTownPanel(this.freeColClient, is, away), pos, true);
     }
 
     /**
@@ -669,7 +701,8 @@ public final class Widgets {
             = new InformationPanel(this.freeColClient,
                                    new String[] { Messages.message(tmpl) },
                                    new FreeColObject[] { displayObject },
-                                   new ImageIcon[] { icon });
+                                   new ImageIcon[] { icon },
+                                   Adviser.get(tmpl));
         return this.canvas.showFreeColPanel(panel, pos, false);
     }
 
@@ -792,6 +825,24 @@ public final class Widgets {
     }
 
     /**
+     * Show the dialog to name the new land.
+     *
+     * @param nationId The nation that landed.
+     * @param defaultName The name to offer.
+     * @param adjective Its adjective.
+     * @param pos A {@code PopupPosition} for the dialog.
+     * @param handler A {@code DialogHandler} for the name and its adjective.
+     */
+    public void showNewLandDialog(String nationId, String defaultName,
+                                  String adjective, PopupPosition pos,
+                                  DialogHandler<List<String>> handler) {
+        new DialogCallback<>(new NewLandDialog(this.freeColClient, getFrame(),
+                                               nationId, defaultName,
+                                               adjective),
+                             pos, handler);
+    }
+
+    /**
      * Show a dialog to handle a native demand to a colony.
      *
      * @param unit The demanding {@code Unit}.
@@ -831,6 +882,43 @@ public final class Widgets {
             = new NegotiationDialog(this.freeColClient, getFrame(),
                                     our, other, agreement, comment);
         return this.canvas.showFreeColDialog(dialog, pos);
+    }
+
+    /** The talks about trade with natives that are open, more if several
+     *  traders come at once. */
+    private final List<TradeTalkDialog> tradeTalkDialogs = new ArrayList<>();
+
+    /**
+     * Show the dialog to talk about trade with natives.
+     *
+     * @param talk The {@code TradeTalk} as it starts.
+     * @param pos A {@code PopupPosition} for the dialog.
+     * @return True if the talk came to an end by itself.
+     */
+    public boolean showTradeTalkDialog(TradeTalk talk, PopupPosition pos) {
+        final TradeTalkDialog dialog
+            = new TradeTalkDialog(this.freeColClient, getFrame(), talk);
+        this.tradeTalkDialogs.add(dialog);
+        try {
+            return this.canvas.showFreeColDialog(dialog, pos);
+        } finally {
+            this.tradeTalkDialogs.remove(dialog);
+        }
+    }
+
+    /**
+     * Show what the natives say in the dialog that is open.
+     *
+     * @param talk The {@code TradeTalk} with their answer.
+     * @return False if there is no dialog about it.
+     */
+    public boolean updateTradeTalkDialog(TradeTalk talk) {
+        for (TradeTalkDialog dialog : this.tradeTalkDialogs) {
+            if (!dialog.isAbout(talk)) continue;
+            dialog.update(talk);
+            return true;
+        }
+        return false;
     }
 
     /**
@@ -955,6 +1043,17 @@ public final class Widgets {
     }
 
     /**
+     * Show the dialog for the latitudes of the map.
+     *
+     * @return The latitudes of the north and south edge, or null.
+     */
+    public int[] showMapLatitudeDialog() {
+        MapLatitudeDialog dialog
+            = new MapLatitudeDialog(this.freeColClient, getFrame());
+        return this.canvas.showFreeColDialog(dialog, null);
+    }
+
+    /**
      * Show the scale map size dialog.
      * 
      * @return The response returned by the dialog.
@@ -981,6 +1080,18 @@ public final class Widgets {
                                      goodsType, available,
                                      defaultAmount, needToPay);
         Integer result = this.canvas.showFreeColDialog(dialog, null);
+        return (result == null) ? -1 : result;
+    }
+
+    /**
+     * Show the dialog to split a treasure.
+     *
+     * @param unit The treasure {@code Unit}.
+     * @return The amount of gold to split off, negative if cancelled.
+     */
+    public int showSplitTreasureDialog(Unit unit) {
+        Integer result = this.canvas.showFreeColDialog(
+            new SplitTreasureDialog(this.freeColClient, getFrame(), unit), null);
         return (result == null) ? -1 : result;
     }
 
@@ -1071,11 +1182,12 @@ public final class Widgets {
      * Show the trade route input panel for a given trade route.
      *
      * @param newRoute The {@code TradeRoute} to display.
+     * @param unit An optional {@code Unit} that will follow it.
      * @return The panel shown.
      */
-    public FreeColPanel showTradeRouteInputPanel(TradeRoute newRoute) {
+    public FreeColPanel showTradeRouteInputPanel(TradeRoute newRoute, Unit unit) {
         TradeRouteInputPanel panel
-            = new TradeRouteInputPanel(this.freeColClient, newRoute);
+            = new TradeRouteInputPanel(this.freeColClient, newRoute, unit);
         return this.canvas.showFreeColPanel(panel, PopupPosition.CENTERED,
                                             true);
     }
@@ -1213,6 +1325,32 @@ public final class Widgets {
             = this.canvas.getExistingFreeColPanel(ReportForeignAffairPanel.class);
         if (panel == null) {
             panel = new ReportForeignAffairPanel(this.freeColClient);
+            this.canvas.showFreeColPanel(panel, PopupPosition.CENTERED, true);
+        }
+        return panel;
+    }
+
+    /**
+     * Show a part of the ledger.
+     *
+     * @param part The part, one of {@code LedgerAction.PARTS}.
+     * @return The panel shown.
+     */
+    public FreeColPanel showLedgerPanel(String part) {
+        final Class<? extends LedgerPanel> type
+            = (LedgerAction.COMPARE.equals(part)) ? LedgerComparePanel.class
+            : (LedgerAction.ECONOMY.equals(part)) ? LedgerEconomyPanel.class
+            : (LedgerAction.TREATIES.equals(part)) ? LedgerTreatiesPanel.class
+            : LedgerMapPanel.class;
+        LedgerPanel panel = this.canvas.getExistingFreeColPanel(type);
+        if (panel == null) {
+            panel = (type == LedgerComparePanel.class)
+                ? new LedgerComparePanel(this.freeColClient)
+                : (type == LedgerEconomyPanel.class)
+                ? new LedgerEconomyPanel(this.freeColClient)
+                : (type == LedgerTreatiesPanel.class)
+                ? new LedgerTreatiesPanel(this.freeColClient)
+                : new LedgerMapPanel(this.freeColClient);
             this.canvas.showFreeColPanel(panel, PopupPosition.CENTERED, true);
         }
         return panel;

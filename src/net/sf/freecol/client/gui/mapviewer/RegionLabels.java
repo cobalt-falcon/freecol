@@ -108,6 +108,22 @@ final class RegionLabels {
         }
     }
 
+    /**
+     * Get the region whose name is drawn at a point.
+     *
+     * @param x The x coordinate in the map view.
+     * @param y The y coordinate in the map view.
+     * @param focus The current focus of the map view.
+     * @return The {@code Region}, or null if there is no name there.
+     */
+    synchronized Region at(int x, int y, Point focus) {
+        if (cachedFocus == null || focus == null) return null;
+        // The names are drawn shifted by the same amount
+        final int lx = x + focus.x - cachedFocus.x, ly = y + focus.y - cachedFocus.y;
+        for (Label label : labels) if (label.bounds.contains(lx, ly)) return label.region;
+        return null;
+    }
+
     private void layout(net.sf.freecol.common.model.Map map, Player player,
             MapViewerBounds viewport, Dimension size, float scale) {
         labels.clear();

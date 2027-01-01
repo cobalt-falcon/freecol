@@ -32,6 +32,7 @@ import java.util.logging.Logger;
 
 import net.sf.freecol.common.model.Ability;
 import net.sf.freecol.common.model.Colony;
+import net.sf.freecol.common.model.Goods;
 import net.sf.freecol.common.model.Europe;
 import net.sf.freecol.common.model.Location;
 import net.sf.freecol.common.model.Player;
@@ -39,12 +40,14 @@ import net.sf.freecol.common.model.Settlement;
 import net.sf.freecol.common.model.Tile;
 import net.sf.freecol.common.model.Unit;
 import static net.sf.freecol.common.util.CollectionUtils.*;
+import net.sf.freecol.server.ai.AIMessage;
 import net.sf.freecol.server.ai.AIUnit;
 import net.sf.freecol.server.ai.EuropeanAIPlayer;
 import net.sf.freecol.server.ai.mission.InvasionMission;
 import net.sf.freecol.server.ai.mission.Mission;
 import net.sf.freecol.server.ai.mission.NavalMission;
 import net.sf.freecol.server.ai.mission.SmugglingMission;
+import net.sf.freecol.server.ai.mission.TreasureFleetMission;
 import net.sf.freecol.server.ai.mission.UnitSeekAndDestroyMission;
 
 /**
@@ -81,6 +84,24 @@ public final class NavalCoordinator {
     /** The most ships to blockade one port. */
     private static final int BLOCKADE_SHIPS = 2;
 
+    /** The most ships to attack one treasure fleet. */
+    private static final int SQUADRON = 3;
+
+    /** How far a squadron goes for a treasure fleet that is in sight. */
+    private static final int TREASURE_RANGE = 24;
+
+    /** A fleet this close was in sight when it passed, in its own turn. */
+    private static final int WAKE_RANGE = 8;
+
+    /** Pirates smell gold from further away. */
+    private static final int PIRATE_WAKE_RANGE = 12;
+
+    /** A port that we do not know yet is worth so much less. */
+    private static final double UNKNOWN = 15;
+
+    /** Treasure within this distance of a port will be shipped there. */
+    private static final int LOOKOUT_RANGE = 3;
+
     /** The size of a colony that is worth a raid. */
     private static final int RAID_SIZE = 3;
 
@@ -91,6 +112,12 @@ public final class NavalCoordinator {
     private final List<AIUnit> landUnits;
     private final List<AIUnit> transports;
     private final List<AIUnit> warships;
+
+    /** The others that have treasure to ship, which we may take. */
+    private final List<Player> treasureOwners;
+
+    /** The pirate ships that left their trade for treasure. */
+    private final Set<AIUnit> lured = new LinkedHashSet<>();
 
     /** The warships without a task yet. */
     private final Set<AIUnit> ready = new LinkedHashSet<>();
@@ -107,6 +134,9 @@ public final class NavalCoordinator {
         this.enemies = aiPlayer.getColonialEnemies();
         this.ports = sort(player.getConnectedPortList(),
             Comparator.comparingInt(Colony::getUnitCount).reversed());
+        this.treasureOwners = transform(player.getGame()
+            .getLiveEuropeanPlayerList(player), p -> p.isColonial()
+                && NavalMission.mayRaid(player, p) && hasTreasure(p));
         final Comparator<AIUnit> bySize = Comparator
             .comparingInt((AIUnit au) -> au.getUnit().getCargoCapacity()).reversed()
             .thenComparing(AIUnit::getId);
@@ -130,26 +160,43 @@ public final class NavalCoordinator {
      */
     public void determineMissions() {
         planInvasion();
+        if (aiPlayer.isPirate()) dropEverything();
 
         // Somebody has to keep the colonies supplied.
         final List<AIUnit> fleet = new ArrayList<>(warships);
         if (transports.isEmpty() && !fleet.isEmpty()) {
-            final AIUnit trader = fleet.remove(fleet.size() - 1);
-            if (trader.hasMission(NavalMission.class)) trader.changeMission(null);
+            final AIUnit trader = fleet.get(fleet.size() - 1);
+            if (!lured.contains(trader)) {
+                fleet.remove(trader);
+                if (trader.hasMission(NavalMission.class)) trader.changeMission(null);
+            }
         }
         for (AIUnit au : fleet) {
             if (au.hasMission(InvasionMission.class)
+                || au.hasMission(TreasureFleetMission.class)
                 || au.hasMission(SmugglingMission.class)) continue;
-            // A ship in port may have something to sell.
-            if (!au.hasMission(NavalMission.class)
-                && aiPlayer.getSmugglingMission(au) != null) continue;
+            // A ship in port may have something to sell, also between
+            // two raids.
+            if (!isHunter(au) && (!au.hasMission(NavalMission.class)
+                    || au.getMission().getTarget() instanceof Colony)) {
+                final Mission m = aiPlayer.getSmugglingMission(au);
+                if (m != null) {
+                    au.changeMission(m);
+                    continue;
+                }
+            }
             if (au.getUnit().hasCargo()) {
-                if (!enemies.isEmpty() || isRaider(au)) aiPlayer.callUp(au);
+                if (!enemies.isEmpty() || isRaider(au) || isHunter(au)) {
+                    aiPlayer.callUp(au);
+                }
             } else {
                 ready.add(au);
             }
         }
 
+        huntTreasure();
+        ambush();
+        escortTreasure();
         final List<Unit> threats = getThreats();
         if (aiPlayer.isPirate()) chase();
         hunt(threats);
@@ -302,6 +349,176 @@ public final class NavalCoordinator {
     }
 
     /**
+     * A warship for every place with treasure ships, the richest first:
+     * those that are loaded, or are loading.
+     */
+    private void escortTreasure() {
+        final Map<Tile, Unit> convoys = new HashMap<>();
+        for (AIUnit au : transports) {
+            final TreasureFleetMission tf = au.getMission(TreasureFleetMission.class);
+            final Unit ship = au.getUnit();
+            if (tf == null || !ship.hasTile()
+                || (TreasureFleetMission.getGold(ship) <= 0
+                    && !ship.isAtLocation(tf.getTarget()))) continue;
+            convoys.merge(ship.getTile(), ship, (a, b) ->
+                (TreasureFleetMission.getGold(a)
+                    >= TreasureFleetMission.getGold(b)) ? a : b);
+        }
+        for (Unit ship : sort(convoys.values(), Comparator
+                .comparingInt(TreasureFleetMission::getGold).reversed()
+                .thenComparing(Unit::getId))) {
+            assign(ship, 2 * THREAT_RANGE, null);
+        }
+    }
+
+    /**
+     * With a treasure fleet near, a pirate forgets about trade: the goods
+     * go overboard to make room for gold.
+     */
+    private void dropEverything() {
+        for (AIUnit au : transform(warships, NavalCoordinator::isPrivateer)) {
+            final Unit ship = au.getUnit();
+            if (!ship.hasTile() || ship.getUnitCount() > 0
+                || au.hasMission(InvasionMission.class)
+                || !isTreasureNear(au)) continue;
+            for (Goods g : ship.getCompactGoodsList()) {
+                AIMessage.askUnloadGoods(g.getType(), g.getAmount(), au);
+            }
+            if (ship.hasCargo()) continue;
+            if (!au.hasMission(NavalMission.class)) au.changeMission(null);
+            lured.add(au);
+        }
+    }
+
+    /** Is there a treasure fleet near that a ship may attack? */
+    private boolean isTreasureNear(AIUnit au) {
+        final Unit ship = au.getUnit();
+        return any(ship.getTile().getSurroundingTiles(1, PIRATE_WAKE_RANGE), t ->
+            !t.isLand() && any(t.getUnits(), u -> u.isNaval()
+                && NavalMission.mayAttack(ship, u)
+                && any(u.getUnits(), TreasureFleetMission::isTreasure)));
+    }
+
+    /**
+     * Take the treasure fleets of others, like Piet Hein did.  Privateers
+     * do so in peace as well, warships only from an enemy.  An escort has
+     * to be beaten first, so that takes a squadron.
+     */
+    private void huntTreasure() {
+        if (ready.isEmpty()) return;
+        // Every fleet once, by its defender
+        final Map<Tile, Unit> fleets = new java.util.LinkedHashMap<>();
+        for (Player p : player.getGame().getLiveEuropeanPlayerList(player)) {
+            for (Unit u : sort(p.getUnitSet(), Comparator.comparing(Unit::getId))) {
+                if (u.isNaval() && u.hasTile() && !u.getTile().isLand()
+                    && (player.canSee(u.getTile())
+                        || any(ready, au -> isPursuing(au, u)))
+                    && any(u.getUnits(), TreasureFleetMission::isTreasure)) {
+                    fleets.putIfAbsent(u.getTile(), u);
+                }
+            }
+        }
+        fleets.forEach((tile, ship) -> {
+                final java.util.function.Predicate<Unit> suits = u -> {
+                    if (!player.canSee(tile)) {
+                        return isPursuing(aiPlayer.getAIMain().getAIUnit(u), ship);
+                    }
+                    final Unit defender = NavalMission.getEnemyShip(u, tile);
+                    return defender != null
+                        && TreasureFleetMission.isTreasureFleet(u, tile)
+                        && NavalMission.isWorthAttacking(aiPlayer, u, defender);
+                };
+                final boolean escorted = player.canSee(tile) && any(tile.getUnits(), u -> u != ship
+                    && u.isNaval() && u.isOffensiveUnit() && !u.isDamaged());
+                if (escorted && !aiPlayer.isPirate() && count(ready, au -> suits.test(au.getUnit())
+                        && getDistance(au.getUnit(), tile) <= TREASURE_RANGE) < 2) {
+                    return; // Alone we can only beat the escort
+                }
+                int n = 0;
+                while (n < SQUADRON && assign(ship, TREASURE_RANGE, suits)) n++;
+                if (n > 0) {
+                    logger.info("AI " + player.getNation().getSuffix()
+                        + " treasure hunt, turn "
+                        + player.getGame().getTurn().getNumber() + ": " + n
+                        + " ships after the " + ship.getType().getSuffix() + " of "
+                        + ship.getOwner().getNation().getSuffix()
+                        + ((escorted) ? ", with an escort" : ""));
+                }
+            });
+    }
+
+    /**
+     * Can a ship go after a treasure fleet that is out of sight?  Either
+     * it does so already, or the fleet just passed nearby.
+     */
+    private boolean isPursuing(AIUnit au, Unit prey) {
+        if (NavalMission.mayAttack(au.getUnit(), prey)
+            && getDistance(au.getUnit(), prey.getTile())
+                <= ((aiPlayer.isPirate()) ? PIRATE_WAKE_RANGE : WAKE_RANGE)) {
+            return true;
+        }
+        final NavalMission nm = au.getMission(NavalMission.class);
+        return nm != null && nm.getTarget() == prey && nm.isPursuing();
+    }
+
+    /**
+     * Lie in wait, together, off a port of somebody who has treasure to
+     * ship.  Half of our privateers do that, the others are for our own
+     * ships.  Those who live by it send everything they have.  A port that we
+     * only know by name has to be found first.
+     */
+    private void ambush() {
+        if (!any(ready, this::isHunter)) return;
+        final Map<Colony, Double> values = new HashMap<>();
+        for (Player p : treasureOwners) {
+            for (Colony c : p.getConnectedPortList()) {
+                if (!isGuarded(c)) {
+                    values.put(c, getValue(c)
+                        - ((c.getTile().isExploredBy(player)) ? 0 : UNKNOWN));
+                }
+            }
+        }
+        for (Colony c : byValue(values)) {
+            int n = 0;
+            while (n < SQUADRON && assign(c, ANYWHERE, u ->
+                    isHunter(aiPlayer.getAIMain().getAIUnit(u))
+                    && (!c.getTile().isExploredBy(player)
+                        || !NavalMission.getBlockadeTiles(u, c).isEmpty()))) n++;
+            // Pirates have a squadron for every port, if they have the ships
+            if (n > 0 && !aiPlayer.isPirate()) return;
+        }
+    }
+
+    /** Is this one of the privateers that go for treasure? */
+    private boolean isHunter(AIUnit au) {
+        if (treasureOwners.isEmpty() || !isPrivateer(au)) return false;
+        final List<AIUnit> privateers
+            = transform(warships, NavalCoordinator::isPrivateer);
+        return aiPlayer.isPirate()
+            || privateers.indexOf(au) < (privateers.size() + 1) / 2;
+    }
+
+    /**
+     * Does a player have treasure to ship?  The world knows who found or
+     * plundered a city.
+     */
+    private static boolean hasTreasure(Player other) {
+        return any(other.getUnits(), u -> TreasureFleetMission.isTreasure(u)
+            && !u.isInEurope());
+    }
+
+    /**
+     * Is there treasure in or near a port, or a ship with it?  The spies
+     * in the taverns know that, but not how much it is.
+     */
+    private boolean isTreasurePort(Colony colony) {
+        return any(colony.getTile().getSurroundingTiles(0, LOOKOUT_RANGE), t ->
+            any(t.getUnits(), u ->
+                colony.getOwner().owns(u) && (TreasureFleetMission.isTreasure(u)
+                    || any(u.getUnits(), TreasureFleetMission::isTreasure))));
+    }
+
+    /**
      * Shut the ports of the enemies whose fleet is not stronger than
      * ours, beginning where our troops will land.
      */
@@ -335,7 +552,9 @@ public final class NavalCoordinator {
                 ours.getTile().getDistanceTo(colony.getTile()));
         }
         return colony.getUnitCount() - 0.3 * distance
-            + ((isBlockaded(colony)) ? 5 : 0);
+            + ((isBlockaded(colony)) ? 5 : 0)
+            + ((isTreasurePort(colony)) ? 20 : 0)
+            + ((hasTreasure(colony.getOwner())) ? 5 : 0);
     }
 
     private static List<Colony> byValue(Map<Colony, Double> values) {
@@ -484,7 +703,9 @@ public final class NavalCoordinator {
         if (transports.isEmpty()) carriers.addAll(warships);
         for (AIUnit au : carriers) {
             if (space >= force) break;
-            if (isInvading(au)) continue;
+            if (isInvading(au) || au.hasMission(TreasureFleetMission.class)) {
+                continue;
+            }
             space += au.getUnit().getCargoCapacity();
             if (au.getUnit().hasCargo()) {
                 aiPlayer.callUp(au);

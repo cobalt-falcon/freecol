@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- replaces: saved games and maps made with that older mod use this one. -->
+<mod id="new-nations" version="0.2.0" name="New Nations"
+ description="More European powers: Brandenburg, Courland and the Ottoman Empire."
+ replaces="brandenburg@0.1.0"/>

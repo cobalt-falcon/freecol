@@ -43,6 +43,7 @@ import net.sf.freecol.common.util.LogBuilder;
 import net.sf.freecol.server.ai.AIMain;
 import net.sf.freecol.server.ai.AIMessage;
 import net.sf.freecol.server.ai.AIUnit;
+import net.sf.freecol.server.model.NativeQuestion;
 
 
 /**
@@ -279,6 +280,8 @@ public final class MissionaryMission extends Mission {
             ? "target-is-uncontacted"
             : (is.getOwner().atWarWith(owner))
             ? "target-at-war"
+            : (NativeQuestion.isRefused(owner, NativeQuestion.Kind.MISSION, is))
+            ? "target-does-not-want-one"
             : (is.hasMissionary(owner))
             ? "target-has-our-mission"
             : null;
@@ -411,7 +414,12 @@ public final class MissionaryMission extends Mission {
         Direction d = unit.getTile().getDirection(getTarget().getTile());
         assert d != null;
         IndianSettlement is = (IndianSettlement)getTarget();
+        final Player owner = unit.getOwner();
+        if (NativeQuestion.mustWait(owner, is.getOwner(),
+                NativeQuestion.Kind.MISSION, is)) return lbWait(lb);
         AIMessage.askEstablishMission(aiUnit, d, is.hasMissionary());
+        if (!unit.isInMission() && NativeQuestion.mustWait(owner, is.getOwner(),
+                NativeQuestion.Kind.MISSION, is)) return lbWait(lb, ", asked");
         return (is.hasMissionary(unit.getOwner()) && unit.isInMission())
             ? lbDone(lb, false, "established")
             : lbFail(lb, false, "establish");

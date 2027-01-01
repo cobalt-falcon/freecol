@@ -65,6 +65,10 @@ public class Tension implements Named {
     public static final int BREAK_ALLIANCE_BETRAYED = 300;
     public static final int BREAK_ALLIANCE_WITNESS = 100;
 
+    /** Breaking a border agreement: the other side, natives that hear of it. */
+    public static final int BREAK_BORDER = 200;
+    public static final int BREAK_BORDER_WITNESS = 50;
+
     /** Goodwill on both sides when a trade agreement is made. */
     public static final int TRADE_AGREEMENT_GOODWILL = -50;
 
@@ -83,10 +87,6 @@ public class Tension implements Named {
     public static final int WAR_MODIFIER = Level.HATEFUL.limit;
     public static final int RESUME_WAR_MODIFIER = 750; // War from cease fire
 
-    /** Tension level to set when surrendering. */
-    public static final int SURRENDERED
-        = (Level.CONTENT.limit + Level.HAPPY.limit) / 2;
-    
     /** 
      * Constants for describing alarm levels.
      */
@@ -117,6 +117,49 @@ public class Tension implements Named {
         }
     }
     
+    /**
+     * The attitude of natives towards a player runs over the same range,
+     * but its levels are elsewhere: they are sooner displeased.  These
+     * are the points where it meets the scale used here.
+     */
+    private static final int[]
+        ATTITUDE = { 0, 100, 250, 500, 700, 1000, 1100 },
+        SCALE = { 0, 100, 600, 700, 800, 1000, 1100 };
+
+    /** How low what they hold against a player must be to end a war. */
+    public static final int CEASE_FIRE_GRUDGE = 590, PEACE_GRUDGE = 90;
+
+    /**
+     * Convert the attitude of natives to this scale, so that all that
+     * works with levels need not know the difference.
+     *
+     * @param attitude The attitude, 0 to 1100.
+     * @return The tension with the matching level.
+     */
+    public static int fromAttitude(int attitude) {
+        return convert(attitude, ATTITUDE, SCALE);
+    }
+
+    /**
+     * The other way around, see {@link #fromAttitude}.
+     *
+     * @param tension The tension.
+     * @return The attitude of natives.
+     */
+    public static int toAttitude(int tension) {
+        return convert(tension, SCALE, ATTITUDE);
+    }
+
+    private static int convert(int value, int[] from, int[] to) {
+        for (int i = 1; i < from.length; i++) {
+            if (value > from[i]) continue;
+            final int more = Math.max(0, value - from[i-1]);
+            return to[i-1] + (int)Math.ceil((double)more
+                * (to[i] - to[i-1]) / (from[i] - from[i-1]));
+        }
+        return to[to.length - 1];
+    }
+
     private int value;
 
 

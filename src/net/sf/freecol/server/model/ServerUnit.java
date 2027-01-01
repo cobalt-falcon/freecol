@@ -47,8 +47,8 @@ import net.sf.freecol.common.model.LostCityRumour.RumourType;
 import net.sf.freecol.common.model.Map;
 import net.sf.freecol.common.model.ModelMessage;
 import net.sf.freecol.common.model.Modifier;
+import net.sf.freecol.common.model.NativeDeed;
 import net.sf.freecol.common.model.Player;
-import net.sf.freecol.common.model.Stance;
 import net.sf.freecol.common.model.Region;
 import net.sf.freecol.common.model.Resource;
 import net.sf.freecol.common.model.ResourceType;
@@ -383,6 +383,50 @@ public class ServerUnit extends Unit implements TurnTaker {
     }
 
     /**
+     * Split off a part of this treasure to a new unit at the same place.
+     *
+     * -vis: Safe, there is already a unit of the owner here.
+     *
+     * @param amount The amount of gold to split off.
+     * @return The new treasure.
+     */
+    public ServerUnit splitTreasure(int amount) {
+        final Unit carrier = getCarrier();
+        final int moves = (carrier == null) ? 0 : carrier.getMovesLeft();
+        setTreasureAmount(getTreasureAmount() - amount);
+        ServerUnit ret = createTreasure(getGame(), getLocation(), getOwner(),
+                                        getType(), amount);
+        ret.setNationality(getNationality());
+        ret.setEthnicity(getEthnicity());
+        ret.setMovesLeft(getMovesLeft());
+        ret.setEntryLocation(getEntryLocation());
+        if (carrier != null) carrier.setMovesLeft(moves);
+        return ret;
+    }
+
+    /**
+     * Create a treasure.  The amount is set before the unit is placed, as
+     * it decides how much room it needs aboard a ship.
+     *
+     * -vis: Visibility issues depending on location.
+     *
+     * @param game The {@code Game} in which this unit belongs.
+     * @param location The {@code Location} to place this at.
+     * @param owner The {@code Player} owning this unit.
+     * @param type The type of the unit.
+     * @param amount The amount of gold.
+     * @return The new treasure.
+     */
+    public static ServerUnit createTreasure(Game game, Location location,
+                                            Player owner, UnitType type,
+                                            int amount) {
+        ServerUnit ret = new ServerUnit(game, null, owner, type);
+        ret.setTreasureAmount(amount);
+        ret.setLocation(location);//-vis
+        return ret;
+    }
+
+    /**
      * Repair a unit.
      *
      * @param cs A {@code ChangeSet} to update.
@@ -471,9 +515,7 @@ public class ServerUnit extends Unit implements TurnTaker {
         final Tile tile = getTile();
         final Player indianPlayer = tile.getOwner();
         ((ServerPlayer)owner).csContact(indianPlayer, cs);
-        ((ServerPlayer)indianPlayer).csModifyTension(owner,
-            Tension.Level.HATEFUL.getLimit(), cs);//+til
-        ((ServerPlayer)owner).csChangeStance(Stance.WAR, indianPlayer, true, cs);
+        NativeRelations.csBurial(indianPlayer, (ServerPlayer)owner, cs);//+til
         cs.addMessage(owner,
             new ModelMessage(ModelMessage.MessageType.LOST_CITY_RUMOUR,
                              RumourType.BURIAL_GROUND.getDescriptionKey(),
@@ -518,7 +560,7 @@ public class ServerUnit extends Unit implements TurnTaker {
             }
             break;
         case LEARN:
-            if (getUnitChange(UnitChangeType.LOST_CITY) != null) {
+            if (getUnitChange(UnitChangeType.LOST_CITY) == null) {
                 rumour = RumourType.NOTHING;
             }
             break;
@@ -620,6 +662,7 @@ public class ServerUnit extends Unit implements TurnTaker {
         case CIBOLA:
             String cityName = NameCache.getNextCityOfCibola();
             if (cityName != null) {
+                ((ServerPlayer)owner).csShowEvent("elDorado", null, cs);
                 int treasureAmount = randomInt(logger,
                     "Base treasure amount", random, dx * 600) + dx * 300;
                 unitType = getRandomMember(logger, "Choose train",
@@ -667,8 +710,8 @@ public class ServerUnit extends Unit implements TurnTaker {
             ((ServerPlayer)owner).csShowEvent("fountainOfYouth", null, cs);
             ServerEurope europe = (ServerEurope)owner.getEurope();
             if (europe == null) {
-                // FoY should now be disabled for non-colonial
-                // players, but leave this in for now as it is harmless.
+                // Rebels have no harbour and should not find a FoY, but
+                // leave this in for now as it is harmless.
                 cs.addMessage(owner,
                     new ModelMessage(ModelMessage.MessageType.LOST_CITY_RUMOUR,
                                      rumour.getAlternateDescriptionKey("noEurope"),
@@ -682,6 +725,9 @@ public class ServerUnit extends Unit implements TurnTaker {
                     ((ServerPlayer)owner).setRemainingEmigrants(dx);
                     cs.add(See.only(owner),
                            new FountainOfYouthMessage(dx));
+                }
+                if (owner.hasWorldMarket()) {
+                    key = rumour.getAlternateDescriptionKey("worldMarket");
                 }
                 cs.addMessage(owner,
                      new ModelMessage(ModelMessage.MessageType.LOST_CITY_RUMOUR,
@@ -741,7 +787,7 @@ public class ServerUnit extends Unit implements TurnTaker {
                     }
                 } else {
                     if (other.isIndian()) {
-                        ; // Do nothing
+                        ; // Settled already
                     } else {
                         other.csNativeFirstContact(owner, null, cs);
                     }
@@ -1001,6 +1047,9 @@ public class ServerUnit extends Unit implements TurnTaker {
             serverPlayer.csNativeFirstContact(owner, null, cs);
         }
         is.setVisited(serverPlayer);
+        if (is.isCapital() && scout >= 0) {
+            owner.getAim().setVisit(serverPlayer, getGame().getTurn().getNumber());
+        }
         if (scout > 0 || (scout == 0 && getGame().getSpecification()
                 .getBoolean(GameOptions.SETTLEMENT_ACTIONS_CONTACT_CHIEF))) {
             is.setScouted(serverPlayer);
@@ -1123,7 +1172,10 @@ public class ServerUnit extends Unit implements TurnTaker {
                         ? 2 : 1;
                     int turns = ti.getTurnsToComplete();
                     if ((turns -= amount) < 0) turns = 0;
+                    final RoadLinks links = (turns == 0 && ti.isRoad())
+                        ? new RoadLinks(ti.getTile()) : null;
                     ti.setTurnsToComplete(turns);
+                    if (links != null) links.csTell(cs);
                     setWorkLeft(turns);
                     if (ti.isRoad() && ti.isComplete()) {
                         ti.updateRoadConnections(true);
